@@ -1,6 +1,5 @@
 package graycolonycraft.growth
 
-import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Job
 import graycolonycraft.building.Store
 import graycolonycraft.building.jobsOf
@@ -72,6 +71,7 @@ private class Growth(private val shared: Shared) : Running {
 
     private val colonies = shared.colonies
     private val newcomers = Newcomers(colonies)
+    private val visitors = Visitors(shared, { clockOf(it).stays != null }, ::showAnswers)
 
     /** By the id of the colony. */
     private val clocks = HashMap<UUID, Clock>()
@@ -156,24 +156,27 @@ private class Growth(private val shared: Shared) : Running {
         if (stays != null) {
             clock.stays = stays - 1
             if (stays > 1) return
-            leave(clock)
+            leave(colony, clock)
             tell(colony, "The traveler at the Town Hall of ${colony.name} has moved on.")
             return
         }
         if (clock.untilTraveller > 0) clock.untilTraveller--
         if (clock.untilTraveller > 0 || newcomers.isBusy(colony) || !newcomers.hasRoom(colony)) return
-        if (colonies.buildingsOf(colony).none { it.type == Blueprints.TOWN_HALL.name && it.isInUse }) return
+        val hall = shared.townHallOf(colony) ?: return
         clock.stays = DAY_MINUTES
+        val at = hall.lectern()?.let { " at ${it.x}, ${it.y}, ${it.z}" }.orEmpty()
+        val how = if (visitors.look(colony)) "Right-click the traveler near the lectern$at, or use the lectern," else "Use the lectern$at"
         tell(
             colony,
             "A traveler has arrived at the Town Hall of ${colony.name} and would like to stay, in exchange for ${Price.entries.joinToString(" or ", transform = ::describe)}. " +
-                "Use the lectern there to answer within $DAY_MINUTES minutes.",
+                "$how to answer within $DAY_MINUTES minutes.",
         )
     }
 
-    private fun leave(clock: Clock) {
+    private fun leave(colony: Colony, clock: Clock) {
         clock.stays = null
         clock.untilTraveller = BETWEEN_TRAVELLERS
+        visitors.leave(colony.id)
     }
 
     private fun describe(price: Price) = "${price.count} ${price.title}"
@@ -196,7 +199,7 @@ private class Growth(private val shared: Shared) : Running {
             return player.refuse("You need ${price.count - there} more ${price.title}: the traveler wants ${price.count}, and there are only $there in ${store.name}.")
         }
         // From here on nobody can pay for the same one again.
-        leave(clock)
+        leave(colony, clock)
         var result = StoreResult.STORED
         val comes = newcomers.join(colony, child = false, failed = { result = it }) { new ->
             if (new != null) {
@@ -228,11 +231,14 @@ private class Growth(private val shared: Shared) : Running {
         val stays = clockOf(colony).stays ?: return emptyList()
         val lines = "Would like to stay, and will wait ${minutes(stays)}. Click to answer.".inLines()
         return listOf(
-            MenuEntry(picture(Material.LEATHER_BOOTS, "A traveler", lines)) { player ->
-                shared.open(player, ClickMenu(shared.plugin.server, "A traveler", colony.owner) { answers(colony) })
-            },
+            MenuEntry(picture(Material.LEATHER_BOOTS, "A traveler", lines)) { showAnswers(it, colony) },
         )
     }
+
+    private fun showAnswers(player: Player, colony: Colony) =
+        shared.open(player, ClickMenu(shared.plugin.server, "A traveler", colony.owner) { answers(colony) })
+
+    override fun close() = visitors.close()
 
     override fun calls(colony: Colony): List<Call> {
         val stays = clockOf(colony).stays ?: return emptyList()
@@ -248,7 +254,7 @@ private class Growth(private val shared: Shared) : Running {
         }
         return prices + MenuEntry(picture(Material.BARRIER, "Send away", emptyList())) {
             val clock = clockOf(colony)
-            if (clock.stays != null) leave(clock)
+            if (clock.stays != null) leave(colony, clock)
         }
     }
 
