@@ -28,6 +28,15 @@ class Person(private val newBody: (Location) -> Body?) {
             field = value.coerceIn(0.1, 4.0)
         }
 
+    /** How fast it walks: never slower than usual, and not so fast that it misses a door. */
+    var walkingSpeed = 1.0
+        set(value) {
+            val new = value.coerceIn(1.0, 1.3)
+            if (new == field) return
+            field = new
+            body?.hurries(new)
+        }
+
     /** What it does instead of work, as in "sleeps". Who works with it finishes the step, lets go, and does not begin another. */
     var calledAway: String? = null
 
@@ -42,7 +51,7 @@ class Person(private val newBody: (Location) -> Body?) {
     fun appear(place: Location): Boolean {
         vanish()
         if (Bukkit.getCurrentTick() - gone < GAP) return true
-        body = newBody(place.orSafePlace() ?: return true)
+        body = newBody(place.orSafePlace() ?: return true)?.also { if (walkingSpeed != 1.0) it.hurries(walkingSpeed) }
         return body != null
     }
 

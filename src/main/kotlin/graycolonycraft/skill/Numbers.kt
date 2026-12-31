@@ -38,8 +38,8 @@ enum class Act(val points: Double, val most: Double? = null) {
     /** Whatever was on the hook, when it is kept: about 2.6. */
     FISH_CAUGHT(0.75),
 
-    /** The courier has put a stack, or what there was of it, where it belongs: about 4. */
-    STACK_DELIVERED(0.5),
+    /** The courier has put a stack, or what there was of it, where it belongs: about 4. At a large hut he carries 45 at once. */
+    STACK_DELIVERED(0.5, most = 3.0),
 
     /** One step at the table of a trade, however many pieces come out of it: about 12. */
     PIECE_MADE(0.17),

@@ -25,6 +25,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.LookOnly
+import graycolonycraft.skill.diggingFactorOf
 import graycolonycraft.skill.workFactorOf
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -504,9 +505,10 @@ internal class FoodTest {
         begin(farm)
         chest.addItem(ItemStack.of(Material.BREAD, 6))
         val speed = (shared.workFactorOf(people.first()) * 100).roundToInt()
+        val digging = (shared.diggingFactorOf(people.first()) * 100).roundToInt()
         assertEquals(listOf("Food: enough for 1.5 days", "Kinds of food that are missing: meat, fish, vegetables and fruit, sweets"), food.info(colony))
         assertEquals(
-            listOf("Food: 20 of 20", "Happiness: 5 of 10: enough to eat (+2), no home and no bed (-2), something to do (+1)", "Speed of work: $speed%", "Eaten in the last day: nothing"),
+            listOf("Food: 20 of 20", "Happiness: 5 of 10: enough to eat (+2), no home and no bed (-2), something to do (+1)", "Speed of work: $speed%, and $digging% when it digs", "Eaten in the last day: nothing"),
             food.about(people.first()),
         )
         service.change(people.first()) { it.copy(food = 20.0, lived = 100, meals = mapOf("cooked_beef" to 90, "carrot" to 100, "bread" to 50)) }

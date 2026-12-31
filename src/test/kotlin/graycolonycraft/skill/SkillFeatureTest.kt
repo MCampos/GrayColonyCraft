@@ -231,4 +231,41 @@ internal class SkillFeatureTest {
         assertEquals(listOf("Strength: level 23 (main skill)", "Stamina: level 1 (second skill, gift)", "Athletics: level 1"), lines.take(3))
         assertTrue("Mana: level 4 (weakness)" in lines)
     }
+
+    @Test
+    fun `the builder places by his main skill and digs by the second one, and a courier walks faster`() {
+        val builder = worker("builder", building("builders_hut", 0))
+        val courier = worker("courier", building("couriers_hut", 20))
+        begin()
+        val skills = mapOf(Skill.ADAPTABILITY to pointsAt(50), Skill.ATHLETICS to pointsAt(20), Skill.AGILITY to pointsAt(60))
+        listOf(builder, courier).forEach { service.skills.set(it, Skills(skills, Skill.FOCUS, Skill.MANA)) }
+        ticks(101)
+        val usual = speedOf(service.lifeOf(builder))
+        val person = shared.people.personOf(builder)!!
+        assertEquals(usual * workFactorAt(50), person.speed, 1e-9)
+        assertEquals(usual * workFactorAt(20), person.diggingSpeed, 1e-9)
+        assertEquals(1.0, person.walkingSpeed)
+        assertEquals(walkFactorAt(60), shared.people.personOf(courier)!!.walkingSpeed, 1e-9)
+        assertTrue(shared.running.flatMap { it.about(builder) }.any { it.startsWith("Speed of work: ") && it.endsWith("% when it digs") })
+        assertTrue(shared.running.flatMap { it.about(courier) }.any { it.startsWith("Speed of work: ") && it.endsWith("% when it walks") })
+    }
+
+    @Test
+    fun `acts with a limit teach no more than that in any minute`() {
+        val smelter = worker("smelter", building("smeltery", 0))
+        begin()
+        val learnt = Learnt(service, smelter)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 20)
+        learnt.assertIs(2.0)
+        ticks(600)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 20)
+        learnt.assertIs(3.0)
+        ticks(599)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 20)
+        learnt.assertIs(3.0)
+        // The first two are a minute ago now, the third is not.
+        ticks(1)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 40)
+        learnt.assertIs(5.0)
+    }
 }

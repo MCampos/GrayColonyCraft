@@ -44,6 +44,9 @@ interface Body {
     /** Whether it flees. Then it walks through water at once, and not only after a walk that has failed. */
     fun flees(yes: Boolean) = Unit
 
+    /** So many times the usual speed it goes from its next walk on, but not when it only strolls. */
+    fun hurries(times: Double) = Unit
+
     /** Stops and is at [place] at once, whatever is there: see [putSafely]. */
     fun putAt(place: Location)
 

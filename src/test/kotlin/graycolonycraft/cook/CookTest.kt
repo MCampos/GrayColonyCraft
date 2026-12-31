@@ -24,6 +24,8 @@ import graycolonycraft.food.FOODS
 import graycolonycraft.food.FoodFeature
 import graycolonycraft.food.pantriesOf
 import graycolonycraft.npc.Population
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import graycolonycraft.warehouse.WarehouseFeature
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
@@ -810,5 +812,23 @@ internal class CookTest {
         assertEquals(0, cookhouse.keeps(kitchen, Material.STONE))
         assertEquals(0, cookhouse.keeps(hut, Material.COOKED_BEEF))
         assertFalse(cookhouse.requests(colony).any())
+    }
+
+    @Test
+    fun `it learns by each piece that is done and by each dish, and not by raw food`() {
+        val learnt = Learnt(service, people.first())
+        chest.put(Material.BEEF, 3)
+        chest.put(Material.COAL, 1)
+        ticks(400)
+        assertEquals(3, ovens.sumOf { it.count(Material.BEEF) })
+        learnt.assertIs(0.0)
+        burn()
+        ticks(300)
+        assertEquals(3, barrel.count(Material.COOKED_BEEF))
+        learnt.assertIs(3 * Act.MEAL_COOKED.points)
+        chest.put(Material.WHEAT, 6)
+        ticks(400)
+        assertEquals(2, barrel.count(Material.BREAD))
+        learnt.assertIs(5 * Act.MEAL_COOKED.points)
     }
 }

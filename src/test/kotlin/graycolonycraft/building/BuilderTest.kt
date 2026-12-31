@@ -5,6 +5,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
@@ -69,6 +70,11 @@ class BuilderTest {
 
         override fun release() {
             released++
+        }
+
+        val learnt = mutableListOf<Act>()
+        override fun learns(act: Act) {
+            learnt += act
         }
     }
 
@@ -271,4 +277,37 @@ class BuilderTest {
 
     private fun said(): String? =
         player.nextComponentMessage()?.let(PlainTextComponentSerializer.plainText()::serialize)
+
+    @Test
+    fun `it learns by each block that stays, once, however often somebody breaks it`() {
+        tick(STEP)
+        builder.answers[0](true)
+        assertEquals(listOf(Act.BLOCK_PLACED), builder.learnt)
+        first.type = Material.AIR
+        tick(STEP)
+        val asked = builder.asked.size
+        builder.answers.last()(true)
+        tick(STEP)
+        if (builder.asked.size > asked) builder.answers.last()(true)
+        val up = world.getBlockAt(2, 70, 3)
+        assertEquals(listOf(Material.COBBLESTONE_STAIRS, Material.COBBLESTONE), listOf(first.type, up.type))
+        assertEquals(List(2) { Act.BLOCK_PLACED }, builder.learnt)
+    }
+
+    @Test
+    fun `it learns nothing by a block that is refused`() {
+        server.pluginManager.registerEvents(
+            object : Listener {
+                @EventHandler
+                fun on(event: BlockPlaceEvent) {
+                    event.isCancelled = true
+                }
+            },
+            plugin,
+        )
+        tick(STEP)
+        builder.answers[0](true)
+        assertEquals(Material.AIR, first.type)
+        assertEquals(emptyList<Act>(), builder.learnt)
+    }
 }

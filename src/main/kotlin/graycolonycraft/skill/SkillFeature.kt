@@ -35,6 +35,12 @@ internal fun Shared.diggingFactorOf(who: Colonist): Double {
     return neededNowBy(who)?.let { workFactorAt(colonies.skills.levelOf(who, it.second)) } ?: 1.0
 }
 
+/** How many times faster [who] walks. Only a courier does, for his main skill. */
+internal fun Shared.walkFactorOf(who: Colonist): Double {
+    if (colonies.lifeOf(who).job != COURIER) return 1.0
+    return neededNowBy(who)?.let { walkFactorAt(colonies.skills.levelOf(who, it.main)) } ?: 1.0
+}
+
 /** As [Learning.neededBy], with what a guard has in its hand. */
 internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
     val isGuard = colonies.lifeOf(who).job == GuardFeature.GUARD.id
@@ -42,7 +48,7 @@ internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
     return colonies.skills.neededBy(who, bow)
 }
 
-private const val COURIER = "courier"
+internal const val COURIER = "courier"
 
 private class SkillsAtWork(private val shared: Shared) : Running {
     private val colonies = shared.colonies

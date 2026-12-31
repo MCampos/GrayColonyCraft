@@ -83,6 +83,9 @@ internal class Wading {
         return if (flees || failed) CHEAP else DEAR
     }
 
+    /** Who has not got there in a hurry, because of a door or a corner, tries it again at the usual pace. */
+    fun paceOf(hurry: Float): Float = if (failed) 1f else hurry
+
     /** Its last walk leads to about [place] already, and it is not to stop [here]. */
     fun leadsTo(place: Location, here: Location): Boolean = goal?.isWithin(SAME, place) == true && !here.isWithin(HERE, place)
 

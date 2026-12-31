@@ -1,7 +1,11 @@
 package graycolonycraft.upgrade
 
+import graycolonycraft.building.Builder
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Builds
+import graycolonycraft.building.InstantBuilder
 import graycolonycraft.command.STEP
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -271,5 +275,25 @@ class UpgradePathTest : UpgradeTest() {
         put(Depot.more)
         tick(STEP * (Depot.STEPS + 2))
         assertFinished()
+    }
+
+    @Test
+    fun `the builder learns by each block that he takes down and by each that he places`() {
+        begin()
+        put(Depot.more)
+        val learnt = mutableListOf<Act>()
+        val own = Builds(plugin, colonies, { 6000 }) { _, _, _ ->
+            object : Builder by InstantBuilder {
+                override fun learns(act: Act) {
+                    learnt += act
+                }
+            }
+        }
+        var started = false
+        own.upgrade(world, depot, { error(it) }) { started = true }
+        waitUntil { started }
+        tick(STEP * (Depot.STEPS + 2))
+        assertStands(Depot.level2)
+        assertEquals(mapOf(Act.BLOCK_PLACED to 4, Act.BLOCK_TAKEN_DOWN to 2), learnt.groupingBy { it }.eachCount())
     }
 }
