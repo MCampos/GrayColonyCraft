@@ -160,7 +160,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         if (!hasTold) {
             val what = if (untaught.isEmpty()) "." else ", and this is wanted: ${untaught.inWords()}."
             val why = if (knowsNothing) "The ${at.title} of the $title knows no recipe yet$what" else "Nobody has taught the $title what is wanted: ${untaught.inWords()}."
-            owner.sendMessage(text("$why You teach it at the Town Hall, under \"$title: recipes\" or under \"Requests\".", NamedTextColor.YELLOW))
+            owner.sendMessage(text("$why You teach it at the sign beside its door or at the Town Hall, under \"$title: recipes\" or under \"Requests\".", NamedTextColor.YELLOW))
             hasTold = true
         }
         waits(if (untaught.isEmpty()) "it knows no recipe yet" else "nobody has taught it what is wanted: ${untaught.inWords()}", brief = "must be taught")
