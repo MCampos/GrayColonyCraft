@@ -2,6 +2,7 @@ package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.ToolLimit
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import java.util.logging.Level
@@ -38,6 +39,9 @@ interface Builder {
 
     /** [tool] is seen in its hand from now on; null: nothing. */
     fun hold(tool: ItemStack?) = Unit
+
+    /** Which tools it may use. */
+    val toolLimit: ToolLimit get() = ToolLimit.NONE
 
     /** It has done [act], and learns by that. Only for what is really done, see [Act]. */
     fun learns(act: Act) = Unit

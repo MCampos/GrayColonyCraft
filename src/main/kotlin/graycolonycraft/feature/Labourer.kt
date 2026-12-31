@@ -24,6 +24,10 @@ import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.life.isFoe
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.ToolLimit
+import graycolonycraft.skill.oneOf
+import graycolonycraft.skill.toolLimitOf
+import graycolonycraft.skill.words
 import graycolonycraft.work.WHO_WORKS_WHERE
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -169,7 +173,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         get() = waiting?.let { "the ${at.title} waits: ${it.reason}" + carried?.let { load -> ". It has $load in its hands" }.orEmpty() } ?: doing
 
     /** For the owner, wherever he reads of it. */
-    val report: WorkNow get() = WorkNow(state, hands.tool, needs(), waiting?.brief)
+    val report: WorkNow get() = WorkNow(state, hands.tool, needs(), waiting?.brief, tool, tooGood)
 
     /** For who has to go there. A store has a longer name, which says too where its other containers are. */
     protected val house: String get() = "the ${at.building.design?.title ?: "hut"}"
@@ -177,9 +181,9 @@ internal abstract class Labourer(protected val at: Workshop) {
     private fun needs(): Call? {
         val who = at.title.replaceFirstChar(Char::uppercase)
         waiting?.takeIf { it.told || it.todo != null }?.let { return Call("$who: ${it.brief ?: "needs you"}", "The ${at.title} waits: ${it.reason}${it.advice}.", it.todo, it.stops) }
-        val name = lackingTool?.name?.lowercase()?.replace('_', ' ') ?: return null
-        val one = if (name == "shears") name else if (name.first() in "aeiou") "an $name" else "a $name"
-        return Call("$who: no $name", "The ${at.title} has no $name and $withoutTool.", "Put $one into $house", stops = !worksByHand)
+        val kind = lackingTool ?: return null
+        val words = "The ${at.title} has no ${kind.words} and $withoutTool.${tooGood?.let { " $it." }.orEmpty()}"
+        return Call("$who: no ${kind.words}", words, "Put ${oneOf(kind, toolLevel)} into $house", stops = !worksByHand)
     }
 
     /** Every [LOOK_TICKS]. */
@@ -285,6 +289,9 @@ internal abstract class Labourer(protected val at: Workshop) {
         release()
         waiting = null
         pause = 0
+        // The next one may use other tools.
+        toolPause = 0
+        tooGood = null
     }
 
     /**
@@ -343,9 +350,31 @@ internal abstract class Labourer(protected val at: Workshop) {
      */
     protected open fun canWalkToChest(world: World): Boolean = true
 
+    /** Which tools of this [kind] who works here now may use. */
+    protected fun limitFor(kind: Tool): ToolLimit = at.whoIs()?.let { at.colonies.skills.toolLimitOf(it, kind) } ?: ToolLimit.NONE
+
+    /** It may use the tools that are allowed at this level. */
+    val toolLevel: Int get() = tool?.let(::limitFor)?.level ?: ToolLimit.NONE.level
+
+    /** For the owner: a better tool is there, and why it does not take that. As it was at its last look for one. */
+    var tooGood: String? = null
+        protected set
+
+    /**
+     * Whose tool it has in its hand: who has taken it, or who may use it. After a start it is who works here. One that somebody has left at this post, and that
+     * is too good for who works here now, is used only until there is one that this one may use. But nobody gives his own away when his skill falls.
+     */
+    private var toolOf: UUID? = null
+
+    private fun isLeft(mine: ItemStack, limit: ToolLimit): Boolean {
+        val me = at.whoIs()?.id
+        if (toolOf == null || limit.allows(mine.type)) toolOf = me
+        return toolOf != me
+    }
+
     /**
      * Goes for a better tool to the chest that has it, and brings one that is almost broken back. What it had goes into its own hut, and somewhere else
-     * only when that is full. True: it is busy with that.
+     * only when that is full. It takes only what it may use, see [limitFor]. True: it is busy with that.
      */
     private fun changesTool(world: World, owner: Player): Boolean {
         val kind = tool ?: return false
@@ -354,9 +383,13 @@ internal abstract class Labourer(protected val at: Workshop) {
         val store = storeOrNull(world) ?: return false
         val mine = hands.tool
         val home = at.building.id
-        var better = store.placeWith(kind)?.takeIf { mine == null || !mine.isUsable || it.bestTool(kind)!!.worth > mine.worth }
+        val limit = limitFor(kind)
+        if (mine == null) toolOf = null
+        val worth = if (mine == null || !mine.isUsable || isLeft(mine, limit)) null else mine.worth
+        tooGood = limit.tooGoodIn(store, kind, inUse)
+        var better = store.placeWith(kind, limit.level)?.takeIf { worth == null || it.bestTool(kind, limit.level)!!.worth > worth }
         // A courier brings it: until then it works with what it has.
-        toolIsBrought = better?.building?.id != home && (better != null || inUse == null) && at.stores.carrier.bringsTool(at.building, kind, inUse?.worth ?: 0.0)
+        toolIsBrought = better?.building?.id != home && (better != null || inUse == null) && at.stores.carrier.bringsTool(at.building, kind, worth ?: 0.0, limit.level)
         if (toolIsBrought) better = null
         val back = if (mine == null || better == null && mine.isUsable) null else store.into.find { it.hasRoom() }
         if (better == null && back == null) {
@@ -369,7 +402,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         if (!canWalkToChest(world) || !isAt(world, place)) return true
         swingAt(world, place.chest)
         shownOn = null
-        hands.tool = if (place === better) place.takeTool(kind) else null
+        hands.tool = if (place === better) place.takeTool(kind, limit.level) else null
         // After it has put the old one away it goes for the better one at once.
         toolPause = if (hands.tool == null) 0 else TOOL_TICKS
         if (hands.tool != null) isByHand = false
@@ -405,9 +438,10 @@ internal abstract class Labourer(protected val at: Workshop) {
     private fun saysByHand(world: World, kind: Tool, owner: Player) {
         if (inUse != null || isByHand) return
         isByHand = true
-        val name = kind.name.lowercase().replace('_', ' ')
         val where = at.stores.ownOf(world, at.building)?.name ?: "its hut"
-        owner.sendMessage(text("The ${at.title} has no $name and $withoutTool. Put ${if (kind == Tool.SHEARS) "some" else "one"} into $where.", NamedTextColor.YELLOW))
+        val one = if (kind == Tool.SHEARS) "some" else limitFor(kind).one
+        val why = tooGood?.let { " $it." }.orEmpty()
+        owner.sendMessage(text("The ${at.title} has no ${kind.words} and $withoutTool.$why Put $one into $where.", NamedTextColor.YELLOW))
     }
 
     /** For the owner, while it works by hand: what it lacks. Null also when a courier brings one, and when nobody works here any more. */

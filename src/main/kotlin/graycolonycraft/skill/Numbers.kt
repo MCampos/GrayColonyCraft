@@ -1,5 +1,7 @@
 package graycolonycraft.skill
 
+import org.bukkit.Material
+
 // Every number of the skills is in this file.
 
 /** The levels go from 1 to this. */
@@ -117,6 +119,24 @@ internal val BEGINNER = STARS[1]
 
 /** An exchange is proposed when the main skills of those at work are higher by so many levels after it. */
 internal const val CLEARLY = 10
+
+/** What tools and armour are made of, and from which level in the main skill on somebody may use them. Everything else is for everybody. */
+private val EQUIPMENT = listOf("iron" to 8, "diamond" to 20, "netherite" to 35)
+
+/** From this level on somebody may use [item], a tool or a piece of armour. */
+internal fun levelFor(item: Material): Int = EQUIPMENT.find { (of, _) -> item.key.key.startsWith("${of}_") }?.second ?: 1
+
+/** All that [level] allows is allowed at this one too, which is the lowest such. So two who may use the same have the same one. */
+internal fun tierOf(level: Int): Int = EQUIPMENT.lastOrNull { level >= it.second }?.second ?: 1
+
+/** What [bestMaterialAt] says when it is none of [EQUIPMENT]. */
+internal const val SIMPLE = "simple"
+
+/** The best material that somebody may use at [level]. Null: there is no better one. */
+internal fun bestMaterialAt(level: Int): String? = if (level >= EQUIPMENT.last().second) null else EQUIPMENT.lastOrNull { level >= it.second }?.first ?: SIMPLE
+
+/** The next better material than those that [level] allows, and from which level on. Null: there is none. */
+internal fun nextMaterialAfter(level: Int): Pair<String, Int>? = EQUIPMENT.find { it.second > level }
 
 /** From 4 at level 1 to 100 at level 99, faster at first. */
 private fun percentAt(level: Int): Double = (level + 1).let { 2.0 * it - (it / 10.0) * (it / 10.0) }

@@ -2,6 +2,7 @@ package graycolonycraft.skill
 
 import graycolonycraft.building.Building
 import graycolonycraft.building.Job
+import graycolonycraft.building.Tool
 import graycolonycraft.building.jobsOf
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -11,8 +12,10 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.food.fasterBy
 import graycolonycraft.food.isHungry
 import graycolonycraft.food.speedOf
+import graycolonycraft.food.storeOf
 import graycolonycraft.food.topOf
 import graycolonycraft.food.worldOf
+import graycolonycraft.guard.GuardFeature
 import graycolonycraft.placing.Clickable
 import graycolonycraft.placing.ColonyMenu
 import graycolonycraft.placing.inLines
@@ -127,14 +130,39 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             2 to MenuEntry(speed(who, needed)),
             4 to MenuEntry(picture(Material.NAME_TAG, "Good at", suits(who).take(3).flatMap { "${it.title}: ${skills.markOf(who, it.skills)}".inLines() })),
             6 to MenuEntry(home(colony, who, needed)),
-            tool(who)?.let { 8 to it },
+            tool(colony, who)?.let { 8 to it },
             back,
         ).toMap() + SKILL_SLOTS.zip(sorted).associate { (slot, skill) -> slot to MenuEntry(picture(who, skill, needed)) }
     }
 
-    /** The next better tool, and the level for it. Null: there is nothing to say, because everybody takes the best tool there is. */
-    @Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
-    private fun tool(who: Colonist): MenuEntry? = null
+    /** The tool that it works with, the next better kind, and the level for that. Null: its work takes none. */
+    private fun tool(colony: Colony, who: Colonist): MenuEntry? {
+        val job = colonies.lifeOf(who).job
+        val work = shared.running.firstNotNullOfOrNull { it.workOf(who) }
+        val isBuilder = job == Job.BUILDER.id
+        val kind = work?.kind ?: if (isBuilder) Tool.PICKAXE else if (job == GuardFeature.GUARD.id) Tool.SWORD else return null
+        val what = if (isBuilder) "tool" else kind.words
+        val limit = skills.toolLimitOf(who, kind)
+        val world = shared.worldOf(colony)
+        val hut = colonies.lifeOf(who).workplace?.let { buildingOf(colony, it) }
+        val inUse = if (isBuilder) world?.let { hut?.site?.let { site -> shared.builds.handsAt(it, site) } }?.tool else work?.tool
+        // The builder has three kinds, and only at work one of them in his hand.
+        val store = if (isBuilder) world?.let { shared.storeOf(it, colony) } else null
+        val tooGood = if (store == null) listOfNotNull(work?.tooGood) else listOf(Tool.PICKAXE, Tool.AXE, Tool.SHOVEL).mapNotNull { limit.tooGoodIn(store, it, null) }
+        val next = if (kind.hasLimit) nextMaterialAfter(limit.level) else null
+        val best = bestMaterialAt(limit.level)
+        val may = when {
+            !kind.hasLimit -> "Any $what is good enough for ${who.name}, and ${who.name} for any."
+            best == null -> "${who.name} may use every $what there is."
+            best == SIMPLE -> "${who.name} may use a $what of wood, gold, stone or copper."
+            else -> "${who.name} may use a $what of up to $best."
+        }
+        val then = next?.let { (material, level) -> "Of $material from ${skills.neededBy(who)?.main?.title} $level on. It is ${limit.level} now." }
+        val name = inUse?.type?.key?.key?.replace('_', ' ')
+        val lines = may.inLines() + then?.inLines().orEmpty().map { it.color(NamedTextColor.AQUA) } + tooGood.flatMap { "$it.".inLines() }.map { it.color(NamedTextColor.YELLOW) }
+        val title = if (name != null) "Works with: $name" else if (isBuilder) "Tools" else "Has no $what now"
+        return MenuEntry(picture(inUse?.type ?: PLAIN.getValue(kind), title, lines))
+    }
 
     private fun picture(who: Colonist, skill: Skill, needed: JobSkills?): ItemStack {
         val its = skills.of(who)
@@ -218,6 +246,10 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
         const val ON_A_PAGE = 45
         const val BACK = 36
         const val BAR = 40
+        val PLAIN = mapOf(
+            Tool.AXE to Material.WOODEN_AXE, Tool.PICKAXE to Material.WOODEN_PICKAXE, Tool.HOE to Material.WOODEN_HOE, Tool.SHOVEL to Material.WOODEN_SHOVEL,
+            Tool.SWORD to Material.WOODEN_SWORD, Tool.BOW to Material.BOW, Tool.FISHING_ROD to Material.FISHING_ROD, Tool.SHEARS to Material.SHEARS,
+        )
         val SKILL_SLOTS = (19..25) + (28..31)
         val ICONS = mapOf(
             Skill.ATHLETICS to Material.LEATHER, Skill.DEXTERITY to Material.STRING, Skill.STRENGTH to Material.ANVIL, Skill.AGILITY to Material.FEATHER,

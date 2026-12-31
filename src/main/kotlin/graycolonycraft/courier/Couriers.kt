@@ -11,6 +11,10 @@ import graycolonycraft.colony.Colony
 import graycolonycraft.courier.Courier.Companion.MINUTE
 import graycolonycraft.feature.Goods
 import graycolonycraft.feature.Shared
+import graycolonycraft.skill.TOP_LEVEL
+import graycolonycraft.skill.fits
+import graycolonycraft.skill.levelFor
+import graycolonycraft.skill.tierOf
 import graycolonycraft.warehouse.WAREHOUSE
 import org.bukkit.Location
 import org.bukkit.Material
@@ -36,11 +40,14 @@ internal class Couriers(private val shared: Shared) : Carrier {
         var kind: Tool? = null
         var worth = 0.0
 
+        /** Who wants a tool may use those that are allowed at this level. */
+        var level = TOP_LEVEL
+
         /** Nobody has brought it, so he goes himself. */
         var goesHimself = false
     }
 
-    /** By the id of the building and the item, or the kind of tool. */
+    /** By the id of the building and the item, or the kind of tool with the tier: several may work there, and may use others. */
     private val wants = HashMap<Pair<UUID, String>, Want>()
 
     private class Brought(val count: Int, val until: Int)
@@ -95,10 +102,17 @@ internal class Couriers(private val shared: Shared) : Carrier {
         }
     }
 
-    override fun bringsTool(building: Building, kind: Tool, worth: Double): Boolean =
-        waits(building, kind.name, { it.kind = kind; it.worth = worth }, { it.tool?.type?.let(kind.all::isTagged) == true }, { it.carries(kind) }) { survey ->
-            survey.all.find { it.building.id == building.id }?.let { it.empty > 0 } == true && survey.toolsFor(building, kind, worth).isNotEmpty()
+    override fun bringsTool(building: Building, kind: Tool, worth: Double, level: Int): Boolean =
+        waits(
+            building, "${kind.name} ${tierOf(level)}", { it.kind = kind; it.worth = worth; it.level = level },
+            { errand -> errand.tool?.let { kind.fits(it, level) } == true }, { it.carries(kind, level) },
+        ) { survey ->
+            survey.all.find { it.building.id == building.id }?.let { it.empty > 0 } == true && survey.toolsFor(building, kind, worth, level).isNotEmpty()
         }
+
+    /** Those in [to] who want such a [tool]. */
+    private fun wantsFor(to: Building, tool: Material): Set<Want> =
+        wants.values.filter { it.to.id == to.id && it.kind?.all?.isTagged(tool) == true && levelFor(tool) <= it.level }.toSet()
 
     /**
      * Whether somebody in [building] goes on waiting for [what]: a minute until a courier has come to it, and another one for its way. He [goesFor] it, or
@@ -158,7 +172,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
 
     private fun noteCome(errand: Errand, type: Material, count: Int) {
         wants.remove(errand.to.id to type.key.key)
-        Tool.entries.filter { it.all.isTagged(type) }.forEach { wants.remove(errand.to.id to it.name) }
+        wants.values.removeAll(wantsFor(errand.to, type))
         // What is over in the Builder's Hut may go at once: an order may have been cancelled.
         if (errand.to.type == WAREHOUSE || errand.to.type == Blueprints.BUILDERS_HUT.name) return
         brought.values.removeIf { it.until <= now }
@@ -171,8 +185,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
     fun isOver(errand: Errand) {
         surveys.remove(errand.from.colony)
         for (type in errand.items.keys - errand.arrived) wants[errand.to.id to type.key.key]?.goesHimself = true
-        val tool = errand.tool?.type?.takeIf { it !in errand.arrived }
-        if (tool != null) Tool.entries.filter { it.all.isTagged(tool) }.forEach { wants[errand.to.id to it.name]?.goesHimself = true }
+        errand.tool?.type?.takeIf { it !in errand.arrived }?.let { wantsFor(errand.to, it) }?.forEach { it.goesHimself = true }
         if (errand.arrived.isNotEmpty()) return
         inVain.values.removeIf { it <= now }
         for (type in errand.items.keys + listOfNotNull(errand.tool?.type)) inVain[errand.from.id to type] = now + MINUTE / 2
@@ -228,7 +241,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
             return maxOf(forBuildings, (waiting.mapNotNull(::lackOf) + survey.asked + survey.stocks).here().maxOfOrNull { it.count } ?: 0)
         }
 
-        fun isWanted(to: Building, tool: ItemStack) = waiting.any { it.to.id == to.id && it.kind?.all?.isTagged(tool.type) == true && tool.worth > it.worth }
+        fun isWanted(to: Building, tool: ItemStack) = waiting.any { it.to.id == to.id && it.kind?.fits(tool, it.level) == true && tool.worth > it.worth }
 
         /** The builder has waited long enough, and is on his way. */
         private fun goesHimself(lack: Lack) = wants[lack.to.id to lack.type.key.key]?.goesHimself == true
@@ -286,9 +299,9 @@ internal class Couriers(private val shared: Shared) : Carrier {
 
         private fun tool(): Errand? = waiting.filter { it.kind != null }.sortedBy { it.since }.firstNotNullOfOrNull { want ->
             val kind = want.kind!!
-            if (others.any { it.errand!!.to.id == want.to.id && it.errand!!.tool?.type?.let(kind.all::isTagged) == true }) return@firstNotNullOfOrNull null
+            if (others.any { it.errand!!.to.id == want.to.id && it.errand!!.tool?.let { tool -> kind.fits(tool, want.level) } == true }) return@firstNotNullOfOrNull null
             if (survey.all.none { it.building.id == want.to.id && it.empty > 0 }) return@firstNotNullOfOrNull null
-            survey.toolsFor(want.to, kind, want.worth).find { (place, tool) -> !isTaken(place, tool) }
+            survey.toolsFor(want.to, kind, want.worth, want.level).find { (place, tool) -> !isTaken(place, tool) }
                 ?.let { (place, tool) -> Errand(place.building, want.to, mutableMapOf(), tool) }
         }
 

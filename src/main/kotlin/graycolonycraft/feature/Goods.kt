@@ -21,6 +21,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.cook.COOKHOUSE
 import graycolonycraft.cook.Dish
+import graycolonycraft.skill.fits
 import graycolonycraft.warehouse.WAREHOUSE
 import org.bukkit.Material
 import org.bukkit.World
@@ -262,9 +263,10 @@ internal class Goods(private val shared: Shared) {
         val inHuts = HashMap<UUID, Counts>()
         fun inHut(hut: Building) = inHuts.getOrPut(hut.id) { Together(containersOf(world, hut).map { it.counted(looks) }) }
         val others = HashMap<UUID, List<Pair<Building, Counts>>>()
-        val hasTool = HashMap<Pair<BlockPosition, Tool>, Boolean>()
+        val hasTool = HashMap<Triple<BlockPosition, Tool, Int>, Boolean>()
         // Only a container itself shows to everybody the same.
-        fun shows(store: Store, kind: Tool) = if (store is Stock) hasTool.getOrPut(store.chest to kind) { store.bestTool(kind) != null } else store.bestTool(kind) != null
+        fun shows(store: Store, kind: Tool, level: Int) =
+            if (store is Stock) hasTool.getOrPut(Triple(store.chest, kind, level)) { store.bestTool(kind, level) != null } else store.bestTool(kind, level) != null
         val shorts by lazy(LazyThreadSafetyMode.NONE) { shortsIn(colony, ::inHut) }
         // Many may ask for tools, and all of them look at the same chests.
         val tools by lazy(LazyThreadSafetyMode.NONE) {
@@ -275,11 +277,13 @@ internal class Goods(private val shared: Shared) {
         return requests.mapNotNull { request ->
             val to = request.to ?: return@mapNotNull null
             val type = Material.matchMaterial(request.item)
+            // One tool may do for some who may use better ones, and for others who may not.
+            val thing = request.kind?.name ?: request.item
             // Never below 0: of what another one has used there, this one may see nothing.
-            fun open(ready: Ready) = maxOf(0, ready.count - (used[Triple(request.isOfFeature, ready.key, request.what)] ?: 0))
+            fun open(ready: Ready) = maxOf(0, ready.count - (used[Triple(request.isOfFeature, ready.key, thing)] ?: 0))
             fun sees() = seen.getOrPut(to.id) { seenBy(world, to) }
             val places = when {
-                request.kind != null -> toolsReady(isCarried(colony), tools, request.kind, sees().filter { shows(it, request.kind) }) + onTheWayFor(to, ways) { if (it.tool?.let { tool -> request.kind.isOne(tool) } == true) 1 else 0 }
+                request.kind != null -> toolsReady(isCarried(colony), tools, request, sees().filter { shows(it, request.kind, request.level) }) + onTheWayFor(to, ways) { if (it.tool?.let { tool -> request.isTool(tool) } == true) 1 else 0 }
                 type == null -> emptyList()
                 else -> (if (request.isOfFeature) materialReady(type, others.getOrPut(to.id) { othersIn(to, sees(), looks) }, ::inHut) else emptyList()) + onTheWayFor(to, ways) { it.things[type] ?: 0 }
             }
@@ -290,7 +294,7 @@ internal class Goods(private val shared: Shared) {
             val turn = askers[request.what].orEmpty()
             for (ready in places.sortedBy { if (it.owner.id == to.id) 0 else if (it.owner.id in turn) 1 else 2 }) {
                 val share = minOf(left, open(ready))
-                used.merge(Triple(request.isOfFeature, ready.key, request.what), share, Int::plus)
+                used.merge(Triple(request.isOfFeature, ready.key, thing), share, Int::plus)
                 left -= share
             }
             if (some == request.count) null else request.with(request.count - some)
@@ -334,18 +338,18 @@ internal class Goods(private val shared: Shared) {
     private fun onTheWayFor(to: Building, ways: List<Load>, count: (Load) -> Int): List<Ready> =
         ways.filter { it.to.id == to.id || isCommon(it.to) }.map { Ready(it, it.to, count(it)) }
 
-    /** Those of all [tools] that are of this [kind] and get to him: he [sees] one there and takes it himself, or a courier brings one. Each counts once, however it gets there. */
-    private fun toolsReady(isCarried: Boolean, tools: List<Pair<Building, List<Pair<BlockPosition, List<ItemStack>>>>>, kind: Tool, sees: List<Store>): List<Ready> {
+    /** Those of all [tools] that [request] asks for and that get to him: he [sees] one there and takes it himself, or a courier brings one. Each counts once, however it gets there. */
+    private fun toolsReady(isCarried: Boolean, tools: List<Pair<Building, List<Pair<BlockPosition, List<ItemStack>>>>>, request: Request, sees: List<Store>): List<Ready> {
         val seen = sees.mapTo(HashSet()) { it.chest }
         return tools.map { (place, chests) ->
             Ready(place.id, place, chests.sumOf { (chest, inside) ->
                 // While nobody carries anything, one in another hut gets to nobody, but one that is made now would not either.
-                inside.count { kind.isOne(it) && (chest in seen || if (isCarried) isBrought(place, it) else isInHut(place) && !isKept(place, it)) }
+                inside.count { request.isTool(it) && (chest in seen || if (isCarried) isBrought(place, it) else isInHut(place) && !isKept(place, it)) }
             })
         }
     }
 
-    private fun Tool.isOne(tool: ItemStack) = all.isTagged(tool.type) && tool.isUsable
+    private fun Request.isTool(tool: ItemStack) = kind?.fits(tool, level) == true
 
     private fun isInHut(place: Building) = place.type in Features.workplaces && !isCommon(place)
 

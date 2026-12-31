@@ -3,7 +3,6 @@ package graycolonycraft.guard
 import graycolonycraft.building.Building
 import graycolonycraft.building.Job
 import graycolonycraft.building.Tool
-import graycolonycraft.building.isUsable
 import graycolonycraft.building.Workplace
 import graycolonycraft.building.designs.GUARD_TOWER_LEVELS
 import graycolonycraft.colony.Colonist
@@ -22,6 +21,11 @@ import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.picture
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.TOP_LEVEL
+import graycolonycraft.skill.anyOf
+import graycolonycraft.skill.fits
+import graycolonycraft.skill.levelFor
+import graycolonycraft.skill.tierOf
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.World
@@ -137,10 +141,19 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val own = shared.stores.containersOf(world, tower)
         if (own.isEmpty()) return@flatMap emptyList()
         val guards = all.filter { it.building.id == tower.id && it.who != null }
-        // One that lies there already is taken from there.
-        val bare = guards.count { it.lacksWeapon } - own.sumOf { chest -> chest.tools().count { Tool.SWORD.all.isTagged(it.type) && it.isUsable } }
-        val arrows = if (guards.any { it.shoots } || Weapons.of(world, tower) == Tool.BOW) ARROWS - own.sumOf { it.count("arrow") } else 0
-        listOf(Request("iron_sword", bare, "$NAME. Any sword will do", tower, Tool.SWORD), Request("arrow", arrows, NAME, tower)).filter { it.count > 0 }
+        val wantsBow = Weapons.of(world, tower) == Tool.BOW
+        val there = own.flatMap { it.tools() }.toMutableList()
+        // One that lies there already is taken from there. Who may use the fewest chooses first.
+        val bare = guards.filter { it.lacksWeapon }.sortedBy { it.swordLevel }.filterNot { guard -> guard.choosesOf(there)?.let(there::remove) == true }
+        val swords = bare.groupBy { tierOf(it.swordLevel) }.map { (level, all) ->
+            val why = all.mapNotNull { it.tooGood }.distinct().joinToString("") { ". $it" }
+            val item = if (level >= levelFor(Material.IRON_SWORD)) "iron_sword" else "stone_sword"
+            Request(item, all.size, "$NAME. ${anyOf(Tool.SWORD, level)}$why", tower, Tool.SWORD, level = level)
+        }
+        val bows = if (wantsBow) guards.count { !it.shoots } - there.count { Tool.BOW.fits(it, TOP_LEVEL) } else 0
+        val arrows = if (guards.any { it.shoots } || wantsBow) ARROWS - own.sumOf { it.count("arrow") } else 0
+        val others = listOf(Request("bow", bows, "$NAME. ${anyOf(Tool.BOW, TOP_LEVEL)}", tower, Tool.BOW), Request("arrow", arrows, NAME, tower))
+        swords + others.filter { it.count > 0 }
     }
 
     // ---- The menu
