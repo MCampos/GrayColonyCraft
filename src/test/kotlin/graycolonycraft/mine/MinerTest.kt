@@ -1047,7 +1047,7 @@ internal class MinerTest {
         others = listOf(Shelter(shared))
         until("it is deep down") { shaft.opened >= 10 && body!!.y < 62 }
         world.setStorm(true)
-        until("it is out", 20) { state.startsWith("the miner waits: it does not work, because it rains or snows") }
+        until("it is out", 20) { state.startsWith("the miner waits: it is not working, because it is raining or snowing") }
         val count = broken.size
         val stored = barrel.contents.filterNotNull().sumOf { it.amount }
         seconds(60)

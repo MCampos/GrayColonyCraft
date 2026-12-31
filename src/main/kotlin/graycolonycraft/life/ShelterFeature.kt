@@ -46,8 +46,8 @@ internal class Shelter(private val shared: Shared) : Running {
     private inner class Reason(
         why: String,
         override val priority: Int = Activity.INSIDE,
-        one: String = "does not work",
-        all: String = "do not work",
+        one: String = "is not working",
+        all: String = "are not working",
         val isThere: (Colonist, Colony, World) -> Boolean,
     ) : Activity {
         override val what = "$one, because $why"
@@ -76,13 +76,13 @@ internal class Shelter(private val shared: Shared) : Running {
     private val monsters = Monsters(shared) { who, world -> flights[who.id]?.house?.takeIf { it.isLoaded(world) }?.beforeDoor(world) }
 
     private val reasons = listOf(
-        Reason("there is a monster near", Activity.FLEE, "hides", "hide") { who, colony, world ->
+        Reason("there is a monster nearby", Activity.FLEE, "is hiding", "are hiding") { who, colony, world ->
             monsters.near(who)?.place?.world == world && !monsters.sleepsOn(who, colony, world)
         },
-        Reason("there is an alarm", Activity.SHELTER, "hides", "hide") { _, colony, _ -> shared.alarm.isOn(colony) },
+        Reason("there is an alarm", Activity.SHELTER, "is hiding", "are hiding") { _, colony, _ -> shared.alarm.isOn(colony) },
         Reason("there is a thunderstorm") { _, _, world -> Weather.isThunder(world) },
         // Who is inside does not go out for a minute in which it is about to rain or to be night.
-        Reason("it rains or snows") { who, colony, world ->
+        Reason("it is raining or snowing") { who, colony, world ->
             Weather.isWet(world, colony.centre) || (Weather.isWet(world, colony.centre, soon = MINUTE) && shared.isSentInside(who))
         },
         Reason("it is night") { who, _, world -> Day.isNight(world) || (Day.isNight(world, soon = MINUTE) && shared.isSentInside(who)) },

@@ -392,9 +392,9 @@ internal class DeathTest {
         untilGone(who)
         assertEquals(1 to 1, lying(Material.DIRT) to lying(Material.STONE_SHOVEL))
         assertEquals(3 to 2, gone() to stacksIn(Material.DIRT))
-        val lost = messages().single { "fell too deep" in it }
-        assertTrue(lost.startsWith("Your pumper ${who.name} fell too deep at "), lost)
-        assertTrue(lost.endsWith("What ${who.name} carried lies there."), lost)
+        val lost = messages().single { "died in a fall" in it }
+        assertTrue(lost.startsWith("Your pumper ${who.name} died in a fall at "), lost)
+        assertTrue(lost.endsWith("Everything ${who.name} was carrying is there."), lost)
         assertEquals(3, storage.colonists.size)
         assertFalse(storage.lives.containsKey(who.id))
         assertNotEquals(who, worker)
@@ -522,7 +522,7 @@ internal class DeathTest {
         assertNull(people.personOf(who))
         assertNotEquals(who, worker)
         assertFalse(storage.lives.containsKey(who.id))
-        assertEquals(1, messages().count { "fell too deep" in it })
+        assertEquals(1, messages().count { "died in a fall" in it })
         assertNull(dead.location)
         dropsNot = null
         seconds(61)
@@ -788,7 +788,7 @@ internal class DeathTest {
         messages()
         kill(dead)
         val lost = messages().single { dead.name in it }
-        assertTrue(lost.startsWith("Your child ${dead.name} fell too deep at "), lost)
+        assertTrue(lost.startsWith("Your child ${dead.name} died in a fall at "), lost)
         assertFalse("carried" in lost, lost)
         assertEquals(5, service.colonistsOf(home).size)
 

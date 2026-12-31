@@ -67,25 +67,25 @@ class WorkMenuTest : HallTest() {
         val (farmer, miner) = listOf(who("farm")!!, who("mine")!!)
         player.inventory.setItemInMainHand(null)
         use(spot)
-        assertEquals("Nobody, or too few: Cookhouse. Click to choose who works where", words("Who works where"))
+        assertEquals("Workers needed: Cookhouse. Click to choose who works where", words("Who works where"))
         click("Who works where")
         // Nobody works there, so it is the first.
         assertEquals(listOf("Cookhouse, level 1", "Farm, level 1", "Mine, level 1", "Fisher's Hut, level 1"), names())
         assertTrue(words("Cookhouse, level 1").endsWith("Nobody works here Click to choose somebody"))
-        assertTrue(words("Farm, level 1").endsWith("Here works $farmer Click to choose somebody else"))
+        assertTrue(words("Farm, level 1").endsWith("$farmer works here Click to choose somebody else"))
         click("Cookhouse, level 1")
         assertEquals(4, names().size)
-        assertTrue(words(farmer).startsWith("Farmer, in the Farm Just now: "), words(farmer))
-        assertTrue(words(farmer).endsWith("Click to send $farmer to the Cookhouse. The Farm has one fewer then."), words(farmer))
+        assertTrue(words(farmer).startsWith("Farmer, in the Farm Right now: "), words(farmer))
+        assertTrue(words(farmer).endsWith("Click to send $farmer to the Cookhouse. The Farm will have one fewer worker."), words(farmer))
         click(farmer)
-        assertEquals("$farmer works in the Cookhouse from now on.", answer())
+        assertEquals("$farmer now works in the Cookhouse.", answer())
         assertEquals(listOf(null, farmer), listOf(who("farm"), who("cookhouse")))
         // The list is open, as it is now.
         assertTrue("Nobody works here" in words("Farm, level 1"))
         click("Mine, level 1")
-        assertTrue(words(farmer).endsWith("Click to send $farmer to the Mine. $miner goes to the Cookhouse."), words(farmer))
+        assertTrue(words(farmer).endsWith("Click to send $farmer to the Mine. $miner will move to the Cookhouse."), words(farmer))
         click(farmer)
-        assertEquals("$farmer works in the Mine from now on. $miner works in the Cookhouse.", answer())
+        assertEquals("$farmer now works in the Mine. $miner now works in the Cookhouse.", answer())
         restart()
         assertEquals(listOf(null, farmer, miner), listOf("farm", "mine", "cookhouse").map(::who))
     }
@@ -101,8 +101,8 @@ class WorkMenuTest : HallTest() {
         }
         val (builder, child) = colonies.jobsOf(colony).run { first { it.second.id == "builder" }.first.name to last().first.name }
         openPage()
-        val stays = "The builder stays: there is only one, and nothing goes up without him."
-        assertTrue(words("Builder's Hut, level 1").endsWith("Here works $builder $stays"))
+        val stays = "The builder stays: there is only one, and nothing gets built without them."
+        assertTrue(words("Builder's Hut, level 1").endsWith("$builder works here $stays"))
         click("Builder's Hut, level 1")
         assertTrue("Farm, level 1" in names())
         click("Farm, level 1")

@@ -209,7 +209,7 @@ internal class GrowthTest {
         assertEquals(5, people.size)
         assertEquals(Job.CHILD, service.jobsOf(colony).last().second)
         assertNull(service.lifeOf(child).job)
-        assertEquals(1, messages().count { it == "A child is born in Alpha: ${child.name}. It is grown up in 5 days." })
+        assertEquals(1, messages().count { it == "${child.name} was born in Alpha! Ready to work in 5 days." })
         assertEquals("Grows up in 5.0 days", growth.about(child).single())
     }
 
@@ -313,7 +313,7 @@ internal class GrowthTest {
     @Test
     fun `a colony with fewer than four gets one after each day, without beds and food`() {
         begin(colonists = 2)
-        assertEquals("Somebody joins the colony in 20 minutes", growth.info(colony).single())
+        assertEquals("Somebody will join the colony in 20 minutes", growth.info(colony).single())
         minutes(DAY_MINUTES - 1)
         assertEquals(2, people.size)
         minutes(1)
@@ -335,7 +335,7 @@ internal class GrowthTest {
     @Test
     fun `when there are only children, somebody who is grown up comes after a day, once, and works`() {
         beginWithChildren(*residence(3))
-        assertTrue("Somebody joins the colony in 20 minutes" in growth.info(colony))
+        assertTrue("Somebody will join the colony in 20 minutes" in growth.info(colony))
         minutes(DAY_MINUTES - 1)
         assertEquals(4, people.size)
         minutes(1)
@@ -351,7 +351,7 @@ internal class GrowthTest {
         beginWithChildren()
         minutes(DAY_MINUTES + 5)
         assertEquals(4, people.size)
-        assertTrue("Nobody is grown up, and nobody can join: all 4 places are taken" in growth.info(colony))
+        assertTrue("There are no adults, and nobody can join: all 4 places are taken" in growth.info(colony))
         residence(3).forEach { service.add(it) {} }
         minutes(1)
         assertEquals(1, (people - children).size)
@@ -391,12 +391,13 @@ internal class GrowthTest {
         beginWithTraveller(*residence(3))
         minutes(DAY_MINUTES - 1)
         val told = messages()
-        assertEquals(1, told.count { "A traveller has come to the Town Hall of Alpha" in it }, "$told")
-        assertEquals("A traveller waits at the Town Hall for 1 more minutes", growth.info(colony).single())
-        assertEquals("A traveller waits" to "Answer the traveller at the Town Hall", growth.calls(colony).single().let { it.brief to it.todo })
+        assertEquals(1, told.count { "A traveler has arrived at the Town Hall of Alpha" in it }, "$told")
+        assertEquals(1, told.count { "Use the lectern there to answer within 20 minutes." in it }, "$told")
+        assertEquals("A traveler will wait at the Town Hall for 1 more minute", growth.info(colony).single())
+        assertEquals("A traveler waits" to "Answer the traveler at the Town Hall", growth.calls(colony).single().let { it.brief to it.todo })
         minutes(1)
         assertTrue(growth.menu(colony).isEmpty())
-        assertEquals(listOf("The traveller at the Town Hall of Alpha has moved on."), messages())
+        assertEquals(listOf("The traveler at the Town Hall of Alpha has moved on."), messages())
         assertEquals(emptyList<Any>(), growth.calls(colony))
         minutes(BETWEEN_TRAVELLERS - 1)
         assertTrue(growth.menu(colony).isEmpty())
@@ -460,8 +461,8 @@ internal class GrowthTest {
         assertEquals(listOf(6, 14), listOf(Material.IRON_INGOT, Material.BREAD).map(::count))
         assertEquals(
             listOf(
-                "2 iron ingots are missing: the traveller wants 8, and in the chest of the Builder's Hut are 6.",
-                "2 bread are missing: the traveller wants 16, and in the chest of the Builder's Hut are 14.",
+                "You need 2 more iron ingots: the traveler wants 8, and there are only 6 in the chest of the Builder's Hut.",
+                "You need 2 more bread: the traveler wants 16, and there are only 14 in the chest of the Builder's Hut.",
             ),
             messages(),
         )

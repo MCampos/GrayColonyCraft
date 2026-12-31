@@ -255,7 +255,7 @@ internal class BoardTest : HallTest() {
             tick(20)
         }
         lookHoused()
-        assertEquals("Everybody has all that it needs", attention().joinToString(" "))
+        assertEquals("Everybody has all they need", attention().joinToString(" "))
         assertEquals(Mood.WELL, moodOf("Attention"))
         calls = listOf(Call("Farmer: no seeds", "The farmer waits: it needs seeds in the barrel of the Farm.", "Put seeds into the Farm"))
         lookHoused()

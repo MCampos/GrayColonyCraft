@@ -65,7 +65,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import org.bukkit.enchantments.Enchantment
 
-private const val UNARMED = "It has no weapon, and can only raise the alarm"
+private const val UNARMED = "No weapon, so the guard can only raise the alarm"
 
 /** A Guard Tower at 0, 70, 0 with all its blocks, and its guards with bodies that are fakes. These stop at a wall and at a closed door. */
 internal class GuardTest {
@@ -1124,11 +1124,11 @@ internal class GuardTest {
             return opened!!.inventory.contents.filterNotNull().flatMap { it.lore().orEmpty() }
                 .joinToString(" ") { net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it) }
         }
-        assertTrue("too little armour" in lines(), lines())
+        assertTrue("not enough armor" in lines(), lines())
         put(ItemStack.of(Material.IRON_BOOTS))
         until("it wears all") { bodyOf().worn.size == 4 }
-        assertFalse("too little armour" in lines(), lines())
-        assertTrue(messages().none { "armour" in it })
+        assertFalse("not enough armor" in lines(), lines())
+        assertTrue(messages().none { "armor" in it })
     }
 
     // ---- Hurt, and at night

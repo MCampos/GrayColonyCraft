@@ -64,9 +64,11 @@ internal fun isFoe(who: Entity): Boolean = who is Mob && isHostile(who) && who.c
 /** Whether it helps to walk away from where it stands. */
 internal fun isPlace(cause: DamageCause): Boolean = cause in places
 
-private fun nameOf(killer: Entity): String {
-    val by = (killer as? Projectile)?.shooter as? Entity ?: killer
-    val name = by.type.key.key.replace('_', ' ')
+private fun nameOf(killer: Entity): String = withArticle((killer as? Projectile)?.shooter as? Entity ?: killer)
+
+/** As in "a zombie" and "an enderman". */
+internal fun withArticle(who: Entity): String {
+    val name = who.type.key.key.replace('_', ' ')
     return (if (name.first() in "aeiou") "an " else "a ") + name
 }
 
@@ -74,14 +76,14 @@ private fun nameOf(killer: Entity): String {
 internal fun describe(event: EntityDamageEvent): String {
     if (event is EntityDamageByEntityEvent && event.damager !is LightningStrike) return "was killed by ${nameOf(event.damager)}"
     return when (event.cause) {
-        DamageCause.FALL -> "fell too deep"
+        DamageCause.FALL -> "died in a fall"
         DamageCause.LAVA -> "died in lava"
-        DamageCause.FIRE, DamageCause.FIRE_TICK, DamageCause.CAMPFIRE, DamageCause.HOT_FLOOR -> "burnt to death"
+        DamageCause.FIRE, DamageCause.FIRE_TICK, DamageCause.CAMPFIRE, DamageCause.HOT_FLOOR -> "burned to death"
         DamageCause.DROWNING -> "drowned"
         DamageCause.FREEZE -> "froze to death"
         DamageCause.POISON, DamageCause.MAGIC, DamageCause.WITHER -> "was poisoned"
         DamageCause.LIGHTNING -> "was struck by lightning"
         DamageCause.VOID -> "fell out of the world"
-        else -> "died of the injuries"
+        else -> "died of their injuries"
     }
 }

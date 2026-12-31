@@ -83,9 +83,9 @@ private class Needs(private val shared: Shared) : Running {
         val starving = lives.any { shared.isStarving(world, colony, it) }
         if (!known.add(starving)) return
         val message = if (starving) {
-            "Colonists are starving and have stopped working. They go on as soon as there is food, such as bread, in ${store.name}."
+            "Your colonists are starving and have stopped working. They will start again as soon as there is food, such as bread, in ${store.name}."
         } else {
-            "Colonists are hungry and work more slowly: there is no food, such as bread, in ${store.name}."
+            "Your colonists are hungry and working more slowly: there is no food, such as bread, in ${store.name}."
         }
         shared.plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
     }
@@ -114,7 +114,7 @@ private class Needs(private val shared: Shared) : Running {
         val starving = lives.count { shared.isStarving(world, colony, it) }
         return listOfNotNull(
             "Food: enough for $days days" + (if (hungry > 0) ", $hungry of ${lives.size} are hungry" else "") +
-                if (starving > 0) ", $starving starve and do not work" else "",
+                if (starving > 0) ", $starving too hungry to work" else "",
             lacking.takeIf { it.isNotEmpty() }?.let { "Kinds of food that are missing: ${it.joinToString { kind -> kind.title }}" },
         )
     }
@@ -222,7 +222,7 @@ private class Eating(private val shared: Shared) : Activity {
 
 /** Does no work, and walks about. [Eating] goes first as soon as there is food. */
 private class Starving(private val shared: Shared) : Activity {
-    override val what = "is starving and needs food in the store of the colony"
+    override val what = "is starving and needs food in the colony's store"
     override val priority = Activity.EAT - 1
 
     override fun wants(who: Colonist, colony: Colony, world: World) = shared.isStarving(world, colony, shared.colonies.lifeOf(who))
