@@ -708,6 +708,8 @@ internal class GrowthTest {
         assertEquals(1, there.size)
         growth.close()
         assertTrue(there.isEmpty())
+        seconds(2)
+        assertTrue(there.isEmpty())
     }
 
     // ---- The limit

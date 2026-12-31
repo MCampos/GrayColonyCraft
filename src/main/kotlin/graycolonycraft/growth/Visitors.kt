@@ -20,6 +20,7 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
+import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.inventory.EquipmentSlot
@@ -65,10 +66,10 @@ internal class Visitors(
     private val leftOver = mutableListOf<Pair<UUID, Body>>()
     private var told = false
 
+    private val looks = shared.plugin.server.scheduler.runTaskTimer(shared.plugin, Runnable(::look), LOOK_TICKS, LOOK_TICKS)
+
     init {
-        val server = shared.plugin.server
-        server.pluginManager.registerEvents(this, shared.plugin)
-        server.scheduler.runTaskTimer(shared.plugin, Runnable(::look), LOOK_TICKS, LOOK_TICKS)
+        shared.plugin.server.pluginManager.registerEvents(this, shared.plugin)
     }
 
     private fun look() {
@@ -113,6 +114,7 @@ internal class Visitors(
         }
         val buildings = shared.colonies.buildingsOf(colony)
         val spot = visitor.spot?.takeIf { world.isGood(it, buildings) } ?: world.spotAt(hall, lectern, buildings)
+        val isNew = spot != visitor.spot
         visitor.spot = spot
         if (spot == null) {
             vanish(colony.id, visitor)
@@ -133,7 +135,8 @@ internal class Visitors(
             else -> {
                 visitor.missing = 0
                 visitor.lost = 0
-                if (max(abs(here.x - place.x), abs(here.z - place.z)) > AWAY || abs(here.y - place.y) > AWAY) body.putSafely(place)
+                // A new place can be right beside the old one.
+                if (isNew || max(abs(here.x - place.x), abs(here.z - place.z)) > AWAY || abs(here.y - place.y) > AWAY) body.putSafely(place)
             }
         }
         return true
@@ -223,6 +226,8 @@ internal class Visitors(
 
     /** Nobody is left in any world. For the end of the plugin. */
     fun close() {
+        looks.cancel()
+        HandlerList.unregisterAll(this)
         visitors.keys.toList().forEach(::leave)
         removeLeftOver()
     }
