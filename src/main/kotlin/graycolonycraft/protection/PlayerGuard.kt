@@ -2,6 +2,7 @@ package graycolonycraft.protection
 
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.BuildingItem
+import graycolonycraft.hutsign.isHutSign
 import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.block.Block
@@ -81,7 +82,10 @@ internal class PlayerGuard(private val claims: Claims) : Listener {
             (hands.itemInMainHand.isEmpty && (hands.itemInOffHand.isEmpty || event.hand == EquipmentSlot.HAND))
         if (usesBlock && block.type.isInteractable) {
             if (isWay(block.type) || isTownHall(block)) return
-            if (claims.refuses(player, claims.of(block)) || claims.refuses(player, otherHalf(block)?.let(claims::of))) {
+            // Our signs only show a page, and everybody may read it. The item in the hand is refused already when that has happened.
+            val isRead = block.isHutSign()
+            if (isRead && event.useItemInHand() == Event.Result.DENY) return
+            if (!isRead && (claims.refuses(player, claims.of(block)) || claims.refuses(player, otherHalf(block)?.let(claims::of)))) {
                 event.isCancelled = true
                 return
             }

@@ -3,6 +3,7 @@ package graycolonycraft.building
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Claim
 import graycolonycraft.herd.Pen
+import graycolonycraft.hutsign.isHutSign
 import graycolonycraft.lumber.PlacedLogs
 import graycolonycraft.lumber.JUDGED
 import graycolonycraft.lumber.TreeKind
@@ -258,7 +259,7 @@ internal class Surveyor(
     }
 
     private fun whyNotIn(block: Block, cell: Cell): String? {
-        if (block.isEmpty) return null
+        if (block.isEmpty || block.isHutSign()) return null
         // The core is put down by the player, so what stands there is somebody's.
         if (cell == blueprint.core?.cell) return if (block.isFree()) null else noRoom(block)
         // Right blocks may stand there already, as after a cancelled build.

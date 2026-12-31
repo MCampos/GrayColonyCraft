@@ -22,6 +22,7 @@ import graycolonycraft.food.hasFoodForAll
 import graycolonycraft.food.item
 import graycolonycraft.mine.workingLevel
 import graycolonycraft.placing.ClickMenu
+import graycolonycraft.placing.Clickable
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
@@ -99,9 +100,11 @@ private class Herders(private val shared: Shared, private val crews: List<Runnin
     /** The huts after the first [skipped] ones. When there are more than a page has places, its last picture opens the next one. */
     private fun page(colony: Colony, skipped: Int = 0): ClickMenu = ClickMenu(shared.plugin.server, PAGE, colony.owner) {
         val huts = hutsOf(colony).drop(skipped)
-        if (huts.size <= PLACES) huts.map(::entry)
-        else huts.take(PLACES - 1).map(::entry) + MenuEntry(picture(Material.ARROW, "More huts", "Shows the next ones.".inLines())) { player -> shared.open(player, page(colony, skipped + PLACES - 1)) }
+        if (huts.size <= PLACES) huts.flatMap(::menuOf)
+        else huts.take(PLACES - 1).flatMap(::menuOf) + MenuEntry(picture(Material.ARROW, "More huts", "Shows the next ones.".inLines())) { player -> shared.open(player, page(colony, skipped + PLACES - 1)) }
     }
+
+    override fun menuOf(building: Building): List<MenuEntry> = if (Kind.of(building.type) == null) emptyList() else listOf(entry(building))
 
     private fun entry(hut: Building): MenuEntry {
         val kind = Kind.of(hut.type)!!
@@ -124,7 +127,7 @@ private class Herders(private val shared: Shared, private val crews: List<Runnin
         shared.colonies.letSlaughter(hut, on) { result ->
             val now = shared.plugin.server.getPlayer(colony.owner) ?: return@letSlaughter
             if (result != StoreResult.STORED) now.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be stored, so nothing has changed for the ${shared.builds.title(hut)}. Please try again later.")
-            (now.openInventory.topInventory.holder as? ClickMenu)?.takeIf { it.title == PAGE }?.let { shared.open(now, it.again()) }
+            (now.openInventory.topInventory.holder as? Clickable)?.takeIf { it !is ClickMenu || it.title == PAGE }?.let { shared.open(now, it.again()) }
         }
     }
 

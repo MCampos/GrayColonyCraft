@@ -12,7 +12,10 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Features
+import graycolonycraft.feature.NOBODY_HAS_IT
 import graycolonycraft.feature.Shared
+import graycolonycraft.feature.WorkNow
+import graycolonycraft.feature.readyOf
 import graycolonycraft.feature.whyPaused
 import graycolonycraft.food.DAY
 import graycolonycraft.food.FOODS
@@ -31,7 +34,6 @@ import graycolonycraft.growth.DAY_MINUTES
 import graycolonycraft.growth.ageOf
 import graycolonycraft.home.bedsOf
 import graycolonycraft.life.isSentInside
-import graycolonycraft.request.Requests
 import graycolonycraft.skill.isBeginner
 import graycolonycraft.skill.levelsOf
 import graycolonycraft.skill.neededNowBy
@@ -52,6 +54,21 @@ import kotlin.math.roundToInt
 /** The page of the Town Hall's menu that belongs to a sign. */
 internal enum class Page { COLONY, REQUESTS, UPGRADES }
 
+internal fun sentence(words: String) = words.replaceFirstChar(Char::uppercase)
+
+/** With what the owner should do. */
+internal fun wordsOf(call: Call) = call.words + call.todo?.let { " $it." }.orEmpty()
+
+/** What [who] does just now, without the word for the [job]: the [work], or what goes on in the [place] where it is done. */
+internal fun Shared.doingOf(who: Colonist, job: Job, work: WorkNow?, place: Building?): String = people.personOf(who)?.calledAway
+    ?: (work?.state ?: place?.let(builds::state) ?: "has nothing to do").removePrefix("the ${job.title.lowercase()} ")
+
+/** What others say in one long sentence. A sign gets [brief], or as many of its clauses as fit, or says that a click tells the rest. */
+internal fun long(words: String, brief: String? = null): Entry {
+    val beginnings = listOf(". ", ", ", " (").map { words.substringBefore(it) }.filter { it != words }.distinct().sortedByDescending { it.length }
+    return Entry(words, *(listOfNotNull(brief) + beginnings + Entry.MORE).toTypedArray())
+}
+
 /** What the signs of a board say, all of it asked from those who know it. It only looks, and loads no chunk. Server thread only. */
 internal class Topics(private val shared: Shared) {
     /** [say] gets the colony, its world and what it remembers. */
@@ -59,7 +76,6 @@ internal class Topics(private val shared: Shared) {
 
     private val colonies = shared.colonies
     private val builds = shared.builds
-    private val requests = Requests(shared)
     private val upgrades = Upgrades(shared)
 
     /** In the order of the signs in front: six for level 1, three more for level 3, and three more for level 4. */
@@ -163,20 +179,28 @@ internal class Topics(private val shared: Shared) {
     }
 
     private fun missing(colony: Colony): SignText {
-        val missing = requests.missing(colony)
-        val byItem = missing.requests.groupBy { it.item }.map { (item, all) ->
-            val short = "${all.sumOf { it.count }} ${item.replace('_', ' ')}"
-            Entry("$short, for ${all.map { it.who }.distinct().joinToString()}", short)
+        val missing = shared.wanted.answer(colony)
+        // What the owner has to see to comes first.
+        val byItem = missing.all.filter { it.nobody > 0 }.groupBy { it.request.item }.map { (item, all) ->
+            val short = "${all.sumOf { it.nobody }} ${item.replace('_', ' ')}"
+            Entry("$short, for ${all.map { it.request.who }.distinct().joinToString()}: $NOBODY_HAS_IT", short)
         }
+        // These lie somewhere already, and only have to get there.
+        val ready = missing.all.flatMap { one -> shared.readyOf(colony, one).map { one.request to it } }
+            .groupBy { (request, where) -> request.item to where.words }.map { (what, all) ->
+                val short = "${all.sumOf { (_, where) -> where.count }} ${what.first.replace('_', ' ')}"
+                val where = all.first().second
+                Entry("$short, for ${all.map { it.first.who }.distinct().joinToString()}: ${where.words}", "$short: ${where.brief}", "${sentence(where.brief)}: ${what.first.replace('_', ' ')}")
+            }
         val unknown = missing.unknown.map { Entry("Not known for $it", "Not all is known") }
         // Nobody has to do anything about it.
-        val made = missing.made.groupBy { (request, maker) -> request.item to titleOf(maker) }.map { (what, all) ->
-            val short = "${all.sumOf { it.first.count }} ${what.first.replace('_', ' ')}"
+        val made = missing.all.flatMap { one -> one.made.map { (maker, count) -> (one.request.item to titleOf(maker)) to count } }.groupBy({ it.first }, { it.second }).map { (what, counts) ->
+            val short = "${counts.sum()} ${what.first.replace('_', ' ')}"
             Entry("The ${what.second} makes $short", "Makes $short", short)
         }
         return when {
-            byItem.isNotEmpty() -> SignText("Missing", moodFor(callsOf(colony)), byItem + made + unknown)
-            made.isNotEmpty() || unknown.isNotEmpty() -> SignText("Missing", Mood.WELL, made + unknown)
+            byItem.isNotEmpty() -> SignText("Missing", moodFor(callsOf(colony)), byItem + ready + made + unknown)
+            ready.isNotEmpty() || made.isNotEmpty() || unknown.isNotEmpty() -> SignText("Missing", Mood.WELL, ready + made + unknown)
             else -> SignText("Missing", Mood.WELL, Entry("Nothing is missing"))
         }
     }
@@ -208,8 +232,6 @@ internal class Topics(private val shared: Shared) {
 
     /** For what is asked of the owner, whether or not anybody waits for it. */
     private fun moodFor(calls: List<Call>) = if (calls.any { it.stops }) Mood.NEEDS_OWNER else Mood.COULD_DO
-
-    private fun wordsOf(call: Call) = call.words + call.todo?.let { " $it." }.orEmpty()
 
     /** False too when no store can be used: then nobody gets hungrier. */
     private fun hasNoFood(colony: Colony, world: World): Boolean {
@@ -372,10 +394,8 @@ internal class Topics(private val shared: Shared) {
             return SignText(name, Mood.PAUSED, Entry("Paused, because nobody is near the hut", "Paused: nobody is near"))
         }
         val work = workOf(who)
-        val state = shared.people.personOf(who)?.calledAway
-            ?: (work?.state ?: place?.let(builds::state) ?: "has nothing to do").removePrefix("the ${job.title.lowercase()} ")
+        val state = shared.doingOf(who, job, work, place)
         val needs = work?.needs
-        fun sentence(words: String) = words.replaceFirstChar(Char::uppercase)
         val first = needs?.let { Entry(wordsOf(it), *listOfNotNull(it.todo, sentence(it.brief.substringAfter(": "))).toTypedArray()) }
             ?: long(sentence(state), work?.brief?.let(::sentence))
         val hungry = isHungry(life)
@@ -408,12 +428,6 @@ internal class Topics(private val shared: Shared) {
     private fun both(tool: ItemStack, food: Int): Entry {
         val left = leftOf(tool)?.let { " $it%" }.orEmpty()
         return Entry("${nameOf(tool)}$left, food $food of ${FULL.toInt()}", "Tool$left, food $food", "Food $food of ${FULL.toInt()}")
-    }
-
-    /** What others say in one long sentence. A sign gets [brief], or as many of its clauses as fit, or says that a click tells the rest. */
-    private fun long(words: String, brief: String? = null): Entry {
-        val beginnings = listOf(". ", ", ", " (").map { words.substringBefore(it) }.filter { it != words }.distinct().sortedByDescending { it.length }
-        return Entry(words, *(listOfNotNull(brief) + beginnings + Entry.MORE).toTypedArray())
     }
 
     private companion object {

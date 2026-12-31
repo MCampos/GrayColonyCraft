@@ -1,6 +1,7 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.hutsign.isHutSign
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.World
@@ -37,8 +38,8 @@ internal fun World.hasLoaded(site: Site, blueprint: Blueprint): Boolean {
 
 internal fun World.blockAt(position: BlockPosition): Block = getBlockAt(position.x, position.y, position.z)
 
-/** Air, or something a player can build over. Not water or lava: it would flow into the building. */
-internal fun Block.isFree(): Boolean = isReplaceable && !holdsLiquid()
+/** Air, something a player can build over, or a sign of ours, which makes way. Not water or lava: it would flow into the building. */
+internal fun Block.isFree(): Boolean = isReplaceable && !holdsLiquid() || isHutSign()
 
 // These have water in them without being called a liquid.
 internal val waterPlants = setOf(Material.SEAGRASS, Material.TALL_SEAGRASS, Material.KELP, Material.KELP_PLANT)

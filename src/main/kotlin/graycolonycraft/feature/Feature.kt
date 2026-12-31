@@ -66,11 +66,17 @@ internal interface Running {
     /** Pictures in the menu of the Town Hall. */
     fun menu(colony: Colony): List<MenuEntry> = emptyList()
 
+    /** Pictures for one [building] alone: what the owner can see and change there. The pages of the Town Hall show the same ones. */
+    fun menuOf(building: Building): List<MenuEntry> = emptyList()
+
     /** What [who] does just now. Null: it does not work in this feature. */
     fun workOf(who: Colonist): WorkNow? = null
 
     /** What waits for the owner besides the workers, who say it in [workOf]. The most urgent first. */
     fun calls(colony: Colony): List<Call> = emptyList()
+
+    /** Those of the [calls] that are about [building]. */
+    fun callsOf(building: Building): List<Call> = emptyList()
 
     /** From now on nobody holds the land of [colony] loaded any more, see [StayLoaded]: it pauses, unless a player is near. */
     fun letGo(colony: Colony) = Unit
@@ -194,9 +200,9 @@ internal class WorkNow(val state: String, val tool: ItemStack? = null, val needs
 /**
  * Something that the owner has to see to: [words] say in whole sentences what the matter is, [todo] what he should do about it, in a few words and
  * without a full stop, and [brief] is short enough for one line of a sign, as in "Farmer: no seeds". Without [stops] the work goes on meanwhile, or
- * by itself later.
+ * by itself later. [over] is the news when the matter is settled; without it they name the matter.
  */
-internal class Call(val brief: String, val words: String, val todo: String? = null, val stops: Boolean = true)
+internal class Call(val brief: String, val words: String, val todo: String? = null, val stops: Boolean = true, val over: String? = null)
 
 /**
  * Why nobody can work in [building] of [colony] now, whatever there is to do: its owner is away, or nobody is near. Null: work goes on. This is the

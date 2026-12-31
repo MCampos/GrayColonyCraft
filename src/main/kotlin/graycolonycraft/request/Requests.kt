@@ -7,6 +7,7 @@ import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Wanted
+import graycolonycraft.feature.readyOf
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
@@ -24,25 +25,26 @@ private const val SLOTS = 54
  * then for the buildings that wait for the builder. It only looks, and loads no chunk. Server thread only.
  */
 internal class Requests(private val shared: Shared) : Running {
-    internal fun missing(colony: Colony): Wanted.Missing = shared.wanted.missing(colony)
-
     override fun menu(colony: Colony): List<MenuEntry> {
-        val missing = missing(colony)
+        val missing = shared.wanted.answer(colony)
+        val open = missing.all.count { it.nobody > 0 }
         val lines = when {
-            missing.requests.isNotEmpty() -> listOf(line("Missing: ${missing.requests.size}", NamedTextColor.RED), line("Click to see what and for whom"))
+            open > 0 -> listOf(line("Missing: $open", NamedTextColor.RED), line("Click to see what and for whom"))
             missing.unknown.isNotEmpty() -> listOf(line("Click to see what is not known"))
-            missing.made.isNotEmpty() -> listOf(line("All that is missing is being made", NamedTextColor.GREEN), line("Click to see it"))
+            missing.all.any { it.there.isNotEmpty() } -> listOf(line("All that is missing is there or being made", NamedTextColor.GREEN), line("Click to see it"))
+            missing.all.isNotEmpty() -> listOf(line("All that is missing is being made", NamedTextColor.GREEN), line("Click to see it"))
             else -> listOf(line("Nothing is missing", NamedTextColor.GREEN))
         }
         return listOf(
             MenuEntry(picture(Material.WRITABLE_BOOK, "Requests", lines)) { player ->
-                shared.open(player, ClickMenu(player.server, "Requests", colony.owner) { page(colony, missing(colony)) })
+                shared.open(player, ClickMenu(player.server, "Requests", colony.owner) { page(colony, shared.wanted.answer(colony)) })
             },
         )
     }
 
-    private fun page(colony: Colony, missing: Wanted.Missing): List<MenuEntry> {
-        val all = missing.requests.map { entry(colony, it) } + missing.made.map { (request, maker) -> made(request, maker) } + missing.unknown.map { MenuEntry(picture(Material.PAPER, "Not known", it.inLines())) }
+    private fun page(colony: Colony, missing: Wanted.Answer): List<MenuEntry> {
+        val all = missing.all.filter { it.nobody > 0 }.map { entry(colony, it.request.with(it.nobody)) } +
+            missing.all.flatMap { one -> one.made.map { (maker, count) -> made(one.request.with(count), maker) } } + missing.all.flatMap { ready(colony, it) } + missing.unknown.map { MenuEntry(picture(Material.PAPER, "Not known", it.inLines())) }
         return when {
             all.isEmpty() -> listOf(MenuEntry(picture(Material.PAPER, "Nothing is missing", emptyList())))
             all.size <= SLOTS -> all
@@ -55,6 +57,12 @@ internal class Requests(private val shared: Shared) : Running {
         val lines = listOf(line("Missing: ${request.count}", NamedTextColor.RED)) + "For ${request.who}".inLines() +
             hint?.words?.inLines().orEmpty().map { it.color(NamedTextColor.YELLOW) }
         return MenuEntry(pictureOf(request, lines), hint?.click)
+    }
+
+    /** Nobody has to do anything about it. */
+    private fun ready(colony: Colony, one: Wanted.Standing): List<MenuEntry> = shared.readyOf(colony, one).map { where ->
+        val lines = "${where.count} ${where.words}".inLines().map { it.color(NamedTextColor.GREEN) } + "For ${one.request.who}".inLines()
+        MenuEntry(pictureOf(one.request.with(where.count), lines))
     }
 
     private fun made(request: Request, maker: Building): MenuEntry =

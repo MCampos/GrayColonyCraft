@@ -150,7 +150,11 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         val knowsNothing = shared.colonies.taughtIn(hut).isEmpty()
         if (untaught.isEmpty() && !knowsNothing) {
             hasTold = false
-            if (desk.lacking.isEmpty()) waits("nobody asks for anything that it can make")
+            if (desk.lacking.isEmpty()) {
+                val enough = desk.readyInWarehouse()
+                if (enough.isEmpty()) waits("nobody asks for anything that it can make", brief = "nothing to make")
+                waits("nothing to make: the Warehouse has enough ${enough.inWords()}", brief = "store has enough")
+            }
             waits("it needs ${desk.lacking.toList().inWords()}, and nobody can spare any", brief = "no ${desk.lacking.first().words}")
         }
         if (!hasTold) {

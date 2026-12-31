@@ -136,7 +136,9 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         return listOf(MenuEntry(picture(Material.SHIELD, "Guards", lines)) { player -> shared.open(player, page(colony)) })
     }
 
-    private fun page(colony: Colony) = ClickMenu(server, "Guards", colony.owner) { towersOf(colony).mapNotNull(::entry) }
+    private fun page(colony: Colony) = ClickMenu(server, "Guards", colony.owner) { towersOf(colony).flatMap(::menuOf) }
+
+    override fun menuOf(building: Building): List<MenuEntry> = if (building.type == GuardFeature.TYPE && building.isInUse) listOfNotNull(entry(building)) else emptyList()
 
     private fun entry(tower: Building): MenuEntry? {
         val world = worldOf(tower) ?: return null

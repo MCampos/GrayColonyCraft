@@ -164,8 +164,10 @@ internal class Repairs(private val shared: Shared) : Running {
 
     override fun info(colony: Colony): List<String> = damaged(colony).map { (building, damage) -> "${wordsOf(building, damage)} $HOW." }
 
-    override fun calls(colony: Colony): List<Call> = damaged(colony).map { (building, damage) ->
-        Call("${builds.title(building)}: ${damage.blocks} missing", wordsOf(building, damage), HOW, stops = false)
+    override fun calls(colony: Colony): List<Call> = shared.colonies.buildingsOf(colony).flatMap(::callsOf)
+
+    override fun callsOf(building: Building): List<Call> = listOfNotNull(known[building.id].takeIf { building.state == BuildingState.FINISHED }).map { damage ->
+        Call("${builds.title(building)}: ${damage.blocks} missing", wordsOf(building, damage), HOW, stops = false, over = "The damage was mended")
     }
 
     // ---- The page
@@ -175,6 +177,9 @@ internal class Repairs(private val shared: Shared) : Running {
         val lines = "Shows each damaged building, what is missing and what the repair costs.".inLines()
         return listOf(MenuEntry(picture(Material.BRICKS, "Repairs", lines)) { player -> shared.open(player, page(colony)) })
     }
+
+    /** Its last look is enough for the picture: the page looks anew. */
+    override fun menuOf(building: Building): List<MenuEntry> = if (building.id !in known || building.state != BuildingState.FINISHED) emptyList() else menu(builds.colonyOf(building))
 
     /** As it is now, without waiting for the next look. Null beside a building that is mended already. */
     private fun onPage(colony: Colony): List<Pair<Building, Damage?>> = shared.colonies.buildingsOf(colony).mapNotNull { building ->
