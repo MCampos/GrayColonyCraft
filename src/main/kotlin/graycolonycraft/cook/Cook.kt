@@ -18,6 +18,7 @@ import graycolonycraft.food.PER_POINT
 import graycolonycraft.food.contentsOf
 import graycolonycraft.food.foodIn
 import graycolonycraft.food.item
+import graycolonycraft.skill.Act
 import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.World
@@ -209,6 +210,7 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
         return Errand("makes ${dish.product.words}", things, at.building.site.at(table), dish.product) {
             things.forEach { (type, count) -> check(hands.take(type, count)) }
             hands.add(dish.product, dish.makes * times)
+            learns(Act.MEAL_COOKED, times)
         }
     }
 
@@ -227,6 +229,7 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
             val food = oven.done ?: oven.raw?.takeIf { !oven.burns && !rules.mayMake(Dish.ofRaw.getValue(it.type).product, listOf(it.type)) } ?: return@let
             if (oven.done != null) oven.inventory.result = null else oven.inventory.smelting = null
             hands.add(food.type, food.amount)
+            if (oven.done != null) learns(Act.MEAL_COOKED, food.amount)
         }
     }
 

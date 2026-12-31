@@ -24,6 +24,8 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.ClickMenu
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import java.time.Instant
 import java.util.UUID
 import java.util.logging.Handler
@@ -1029,5 +1031,57 @@ internal class HerderTest {
             assertEquals(setOf(pen.gate.x - 3..pen.gate.x + 3), setOf(pen.cells.minOf { it.x }..pen.cells.maxOf { it.x }))
         }
         assertNull(Pen.of(home.design!!))
+    }
+
+    @Test
+    fun `it learns by each animal that it feeds, once in five minutes`() {
+        begin(Kind.COWS)
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        val two = listOf(animal(-2, 3), animal(2, 6))
+        until("both are fed") { two.all { it.isLoveMode } }
+        learnt.assertIs(2 * Act.ANIMAL_FED.points)
+        two.forEach { it.loveModeTicks = 0 }
+        until("both are fed again") { two.all { it.isLoveMode } }
+        learnt.assertIs(2 * Act.ANIMAL_FED.points)
+    }
+
+    @Test
+    fun `it learns nothing by a feeding that is refused`() {
+        begin(Kind.COWS)
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        animal(-2, 3)
+        animal(2, 6)
+        var heard = 0
+        hears(object : Listener {
+            @EventHandler
+            fun on(event: EntityEnterLoveModeEvent) {
+                heard++
+                event.isCancelled = true
+            }
+        })
+        until("somebody has refused it") { heard > 0 }
+        learnt.assertIs(0.0)
+    }
+
+    @Test
+    fun `it learns by the blow that kills and not by those before`() {
+        begin(Kind.COWS, feed = 0)
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        repeat(3) { animal(it - 1, 4) }
+        blow = { it.health = maxOf(0.0, it.health - 4) }
+        until("it has struck twice") { struck.size == 2 }
+        learnt.assertIs(0.0)
+        until("it is dead") { struck.size == 3 }
+        seconds(1)
+        learnt.assertIs(Act.ANIMAL_SLAUGHTERED.points)
+    }
+
+    @Test
+    fun `it learns by each sheep that it shears`() {
+        begin(Kind.SHEEP, feed = 0, more = arrayOf(ItemStack.of(Material.SHEARS)))
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        val two = List(2) { animal(it, 4) as Sheep }
+        until("both are shorn") { two.all { it.isSheared } }
+        learnt.assertIs(2 * Act.ANIMAL_SHORN.points)
     }
 }

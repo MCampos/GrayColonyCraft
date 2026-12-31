@@ -23,6 +23,7 @@ import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.lumber.position
+import graycolonycraft.skill.Act
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
@@ -304,10 +305,18 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
         if (breaks(ore) && tunnel.whyNotOpen(ore, at.colony.claim) == null) takesOut(owner, ore, Holes)
     }
 
+    /** [takeAway], and it learns by that. Not by the cobblestone that a miner has put there: it could dig that again and again. */
+    protected fun mines(block: Block, owner: Player): Boolean {
+        val isOwn = block in OwnStones
+        if (!takeAway(block, owner, ItemStack.of(Material.IRON_PICKAXE))) return false
+        if (!isOwn) learns(Act.BLOCK_MINED)
+        return true
+    }
+
     /** That it was the miner is written down in the same tick, also after an error. */
     private fun takesOut(owner: Player, block: Block, into: Marks) {
         try {
-            if (!takeAway(block, owner, ItemStack.of(Material.IRON_PICKAXE))) throw Ends("another plugin or a protected area refuses ${block.describe()}")
+            if (!mines(block, owner)) throw Ends("another plugin or a protected area refuses ${block.describe()}")
         } finally {
             if (!Shaft.isWall(block)) into.add(block)
         }

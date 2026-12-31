@@ -79,6 +79,12 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
         flees = yes
     }
 
+    private var pace = 1f
+
+    override fun hurries(times: Double) {
+        pace = times.toFloat()
+    }
+
     /**
      * The game's paths end up to one block short, so the last block is walked straight on, unless it is only a stroll or something on it hurts.
      * Everything about where a colonist walks is decided here and in [WayCosts].
@@ -104,9 +110,9 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
         // First: the end of a walk gives water the price again that it had at its beginning.
         npc.navigator.cancelNavigation()
         costs?.set(npc.entity.javaClass.getMethod("getHandle").invoke(npc.entity), water, leaves)
-        npc.navigator.defaultParameters.speedModifier(if (slowly) SLOW else 1f)
+        val near = !slowly && abs(here.x - place.x) + abs(here.z - place.z) < LAST_BLOCK && (if (leaves) here.leadsOutTo(place) else !here.hurtsUpTo(place))
+        npc.navigator.defaultParameters.speedModifier(if (slowly) SLOW else if (near) 1f else wading.paceOf(pace))
         if (slowly) return npc.navigator.setTarget(place)
-        val near = abs(here.x - place.x) + abs(here.z - place.z) < LAST_BLOCK && (if (leaves) here.leadsOutTo(place) else !here.hurtsUpTo(place))
         if (near) npc.navigator.setStraightLineTarget(place) else npc.navigator.setTarget(place)
     }
 

@@ -51,6 +51,9 @@ internal class Couriers(private val shared: Shared) : Carrier {
     /** What was not there when a courier came for it, and until when nobody goes there for it. */
     private val inVain = HashMap<Pair<UUID, Material>, Int>()
 
+    /** From where to where a courier has brought something, and until when that counts. */
+    private val ways = HashMap<Triple<UUID, UUID, Material>, Int>()
+
     private val now: Int get() = shared.plugin.server.currentTick
 
     fun add(courier: Courier) {
@@ -137,9 +140,23 @@ internal class Couriers(private val shared: Shared) : Carrier {
 
     // ---- What becomes of an errand
 
-    /** So much of [type] is now where the [errand] has brought it. */
-    fun hasCome(errand: Errand, type: Material, count: Int) {
-        errand.arrived += type
+    /** So much of [type] is now where the [errand] has brought it. The answer is how many stacks of it were worth the way: none when it only goes back. */
+    fun hasCome(errand: Errand, type: Material, count: Int): Int {
+        val stacks = errand.hasCome(type, count)
+        noteCome(errand, type, count)
+        if (errand.isLeftover || !isOnward(errand, type)) return 0
+        return stacks
+    }
+
+    /** False: the same kind has come the other way lately, so it is carried to and fro. */
+    private fun isOnward(errand: Errand, type: Material): Boolean {
+        ways.values.removeIf { it <= now }
+        if (Triple(errand.to.id, errand.from.id, type) in ways) return false
+        ways[Triple(errand.from.id, errand.to.id, type)] = now + DAY
+        return true
+    }
+
+    private fun noteCome(errand: Errand, type: Material, count: Int) {
         wants.remove(errand.to.id to type.key.key)
         Tool.entries.filter { it.all.isTagged(type) }.forEach { wants.remove(errand.to.id to it.name) }
         // What is over in the Builder's Hut may go at once: an order may have been cancelled.

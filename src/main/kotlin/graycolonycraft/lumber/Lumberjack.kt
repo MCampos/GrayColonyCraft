@@ -21,6 +21,7 @@ import graycolonycraft.feature.NOBODY
 import graycolonycraft.feature.TURN_TICKS
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
+import graycolonycraft.skill.Act
 import org.bukkit.HeightMap
 import org.bukkit.Material
 import org.bukkit.Sound
@@ -179,6 +180,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
                 rest.forEach { hands.take(it.type, it.amount) }
             }
         }
+        if (block.type != log) learns(Act.LOG_FELLED)
         wear(block)
     }
 

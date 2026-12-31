@@ -18,13 +18,17 @@ import graycolonycraft.building.Store
 import graycolonycraft.building.Stores
 import graycolonycraft.building.blockAt
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Life
 import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Features
 import graycolonycraft.feature.LOOK_TICKS
 import graycolonycraft.feature.Workshop
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -195,11 +199,14 @@ internal class FarmerTest {
     private fun begin(vararg buildings: Building) {
         if (::service.isInitialized) service.close()
         val storage = MemoryStorage(colony).apply { this.buildings += buildings }
+        val who = Colonist(UUID.randomUUID(), colony.id, "Name", Instant.EPOCH)
+        storage.colonists += who
+        storage.lives[who.id] = Life("farmer", farm.id)
         service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
         val stores = Stores(service).also { it.instead = instead }
         if (hut in buildings) world.blockAt(stores.chestOf(hut)!!).type = Material.CHEST
         val person = Person { FakeBody(it) }
-        farmer = Farmer(Workshop(plugin, service, stores, colony, farm, hands, { person }) { told += it }, tendings) { wanted }
+        farmer = Farmer(Workshop(plugin, service, stores, colony, farm, hands, { person }, { service.workersOf(farm).singleOrNull() }) { told += it }, tendings) { wanted }
     }
 
     private val field get() = fieldOf(SMALL).map { world.blockAt(farm.site.at(it)) }
@@ -702,5 +709,34 @@ internal class FarmerTest {
         work()
         assertEquals(9, hands.count(Material.WHEAT))
         assertTrue(told.single().endsWith("is gone. Put a barrel there again"), told.toString())
+    }
+
+    @Test
+    fun `it learns by each place that it sows and harvests, and not by sowing again what somebody pulls out`() {
+        barrel.put(Material.WHEAT_SEEDS, 40)
+        val learnt = Learnt(service, service.workersOf(farm).single())
+        work()
+        learnt.assertIs(7 * Act.CROP_PLANTED.points)
+        field.forEach { it.type = Material.AIR }
+        work()
+        assertEquals(setOf(Material.WHEAT), field.map { it.type }.toSet())
+        learnt.assertIs(7 * Act.CROP_PLANTED.points)
+        field.forEach { it.grow(Material.WHEAT, Material.WHEAT to 1) }
+        work()
+        learnt.assertIs(14 * Act.CROP_PLANTED.points + 7 * Act.CROP_HARVESTED.points)
+    }
+
+    @Test
+    fun `it learns by each crop that it tends, and by nothing that is refused`() {
+        tends()
+        val learnt = Learnt(service, service.workersOf(farm).single())
+        work(240)
+        learnt.assertIs(grown.size * Act.CROP_TENDED.points)
+        assertTrue(grown.size > 0)
+        refuses = { true }
+        val before = learnt.points
+        field.first().grow(Material.WHEAT, Material.WHEAT to 1)
+        work(240)
+        learnt.assertIs(before)
     }
 }

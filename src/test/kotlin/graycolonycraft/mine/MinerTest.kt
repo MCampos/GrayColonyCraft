@@ -20,6 +20,9 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.life.Shelter
 import graycolonycraft.npc.Population
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
+import kotlin.math.roundToInt
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
@@ -1058,5 +1061,38 @@ internal class MinerTest {
         until("the shaft is dug out") { isDone(23) }
         assertWholeShaft(23)
         assertNothingLost()
+    }
+
+    @Test
+    fun `it learns by each block of the rock, and not by its own cobblestone or what is refused`() {
+        fill(-5..-3, 66..66, 3..5, Material.CAVE_AIR)
+        var refused = 0
+        refuses = { event, block -> (event is BlockBreakEvent && block.y == 60 && refused++ == 0) }
+        var own = 0
+        begin()
+        server.pluginManager.registerEvents(object : Listener {
+            @EventHandler(priority = org.bukkit.event.EventPriority.LOWEST)
+            fun on(event: BlockBreakEvent) {
+                if (event.block in OwnStones) own++
+            }
+        }, plugin)
+        val learnt = Learnt(service, service.workerOf(mine)!!)
+        until("it is through") { shaft.opened >= 7 }
+        assertTrue(own > 0)
+        learnt.assertIs((broken.size - own) * Act.BLOCK_MINED.points)
+    }
+
+    @Test
+    fun `at its end it learns by what it finds`() {
+        begin()
+        until("the shaft is dug out") { isDone(23) }
+        val learnt = Learnt(service, service.workerOf(mine)!!)
+        val before = broken.size
+        people.workerOf(mine)!!.speed = 4.0
+        seconds(60)
+        assertEquals(before, broken.size)
+        val finds = learnt.points / Act.ROCK_SEARCHED.points
+        assertTrue(finds > 3, "$finds")
+        assertEquals(finds.roundToInt().toDouble(), finds, 1e-6)
     }
 }

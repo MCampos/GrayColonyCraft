@@ -256,4 +256,18 @@ class WorkMenuTest : HallTest() {
         assertEquals(SWITCHED_OFF, answer())
         assertEquals(listOf(farmer, null), listOf(who("farm"), who("cookhouse")))
     }
+
+    @Test
+    fun `the page of the builder says how fast he places and how fast he digs`() {
+        begin()
+        add("builders_hut", 140)
+        val builder = colonies.jobsOf(colony).first { it.second.id == "builder" }.first.name
+        give(builder, Skill.ADAPTABILITY to 40, Skill.ATHLETICS to 20)
+        player.inventory.setItemInMainHand(null)
+        use(spot)
+        click(builder)
+        fun faster(level: Int) = "${((workFactorAt(level) - 1) * 100).roundToInt()}% faster"
+        val speed = names().single { it.startsWith("Speed of work: ") }
+        assertTrue(words(speed).startsWith("Adaptability 40: ${faster(40)} Digs by Athletics 20: ${faster(20)} Happiness"), words(speed))
+    }
 }

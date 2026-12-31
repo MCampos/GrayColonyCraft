@@ -18,7 +18,15 @@ colonies.skills.neededBy(who)                       // the main and the second s
   and breaking the same block must teach nothing: only what the work itself asks for counts.
 - You name the act, not the skill: the job of the colonist, and for herders the hut, says which skills learn.
 - A new kind of work gets its own line in `Act`, with its points. Steady work should give about 2 points in a minute.
+- Some acts have a limit for each minute, `Act.most`: those that come many at once, as the pieces out of an oven, and those of which somebody could
+  arrange as many as he likes, as the blows at monsters out of a spawner.
 - What is learnt counts at once. It is stored with the hunger, about once a minute, and when the server stops.
+
+Workers do not call it themselves. A `Labourer` says `learns(Act.X)`, for the colonist who has its post. The builder's jobs say `builder.learns(Act.X)`.
+
+What is done again and again at the same place teaches once: a job of the builder remembers its steps, the farmer for five minutes where it has sown,
+the herder whom it has fed (`Lately`). The miner learns nothing by cobblestone that miners have put there, and the courier nothing by what goes back to
+where the same kind was brought from within a day, nor by what it only puts away.
 
 ## What happens then
 
@@ -31,7 +39,8 @@ colonies.skills.neededBy(who)                       // the main and the second s
 ## What a level does
 
 `workFactorAt(level)` goes from 1.04 to 2, for the main skill. Together with food and happiness it is the speed of a worker (`Person.speed`), at most
-2.5. A courier walks faster instead: `walkFactorAt`.
+2.5. The builder places by his main skill and takes blocks away by the second one (`Person.diggingSpeed`). A courier walks faster instead, by at most
+30 % (`walkFactorAt`, `Person.walkingSpeed`): the last block before its goal, and a second try after a way that has failed, it goes at the usual pace.
 
 ## Who works where
 

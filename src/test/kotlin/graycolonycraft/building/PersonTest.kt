@@ -65,4 +65,28 @@ internal class PersonTest {
         assertTrue(Person { places += it; FakeBody(it) }.appear(place))
         assertEquals(1, places.size)
     }
+
+    @Test
+    fun `each body walks as fast as its person, which is never slower than usual`() {
+        val place = Location(server.addSimpleWorld("world"), 0.5, 70.0, 0.5)
+        val told = mutableListOf<Double>()
+        val person = Person { at ->
+            object : Body by FakeBody(at) {
+                override fun hurries(times: Double) {
+                    told += times
+                }
+            }
+        }
+        person.walkingSpeed = 0.5
+        person.appear(place)
+        assertEquals(emptyList<Double>(), told)
+        person.walkingSpeed = 1.2
+        person.walkingSpeed = 1.2
+        assertEquals(listOf(1.2), told)
+        person.walkingSpeed = 9.0
+        person.vanish()
+        server.scheduler.performTicks(2)
+        person.appear(place)
+        assertEquals(listOf(1.2, 1.3, 1.3), told)
+    }
 }

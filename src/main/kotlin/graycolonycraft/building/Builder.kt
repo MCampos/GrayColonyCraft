@@ -1,6 +1,7 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.skill.Act
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import java.util.logging.Level
@@ -19,6 +20,9 @@ interface Builder {
     /** How fast it works, see [Person.speed]. */
     val speed: Double get() = 1.0
 
+    /** How fast it takes blocks away. */
+    val diggingSpeed: Double get() = speed
+
     /** What it carries, and out of which the steps are paid. Null: it carries nothing, and each one is paid out of the chest when it is done. */
     val hands: Hands? get() = null
 
@@ -34,6 +38,9 @@ interface Builder {
 
     /** [tool] is seen in its hand from now on; null: nothing. */
     fun hold(tool: ItemStack?) = Unit
+
+    /** It has done [act], and learns by that. Only for what is really done, see [Act]. */
+    fun learns(act: Act) = Unit
 
     /** The job has ended, or its world is gone. Answers after this are ignored. */
     fun release()
