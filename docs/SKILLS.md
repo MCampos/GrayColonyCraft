@@ -36,4 +36,4 @@ colonies.skills.neededBy(who)                       // the main and the second s
 ## Colonies from before
 
 Who had a job when the skills came begins at level 20 in its main skill and 10 in the second. Who worked with netherite begins at 35: its tool, or the
-armour of a guard, is looked at once, as soon as its hut is loaded. Until then `Skills.hadWork` is set, and the database keeps it.
+armour of a guard, is looked at once, as soon as its hut is loaded; with empty hands the best tool in its store counts. Until then `Skills.hadWork` is set, and the database keeps it.

@@ -4,6 +4,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Job
 import graycolonycraft.building.Tool
 import graycolonycraft.building.hasLoaded
+import graycolonycraft.building.worth
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Feature
@@ -85,7 +86,14 @@ private class SkillsAtWork(private val shared: Shared) : Running {
         if (colonies.lifeOf(who).job == Job.BUILDER.id) return toolsOfBuilder(colony, hut, world)
         val work = shared.running.firstNotNullOfOrNull { it.workOf(who) } ?: return null
         val armour = if (hut.type == GuardFeature.TYPE) armoury.of(world, hut, colonies.workersOf(hut).indexOfFirst { it.id == who.id }).values else emptyList()
-        return listOfNotNull(work.tool) + armour
+        return listOf(work.tool ?: return toFetch(hut, world)?.plus(armour)) + armour
+    }
+
+    /** With empty hands, as after its tool has broken: the best one that it finds in its store is what it works with. Null: the store cannot be used now. */
+    private fun toFetch(hut: Building, world: World): List<ItemStack>? {
+        val store = shared.stores.of(world, hut)?.takeIf { it.whyNot == null } ?: return null
+        fun isIts(tool: ItemStack) = hut.type == GuardFeature.TYPE && Tool.SWORD.all.isTagged(tool.type) || shared.running.any { it.keepsTool(hut, tool) }
+        return listOfNotNull(Tool.entries.mapNotNull(store::bestTool).filter(::isIts).maxByOrNull { it.worth })
     }
 
     /** He puts his tool back after each work, and takes the best one again. */

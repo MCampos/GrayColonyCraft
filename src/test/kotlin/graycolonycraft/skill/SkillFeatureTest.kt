@@ -52,6 +52,7 @@ internal class SkillFeatureTest {
     private val hands = HashMap<UUID, ItemStack?>()
 
     private val working = object : Running {
+        override fun keepsTool(building: Building, tool: ItemStack) = building.type == "mine" && tool.type.key.key.endsWith("_pickaxe")
         override fun workOf(who: Colonist): WorkNow? = if (who.id in hands) WorkNow("works", hands[who.id]) else null
     }
 
@@ -158,6 +159,22 @@ internal class SkillFeatureTest {
         putInto(tower, Material.NETHERITE_HELMET)
         ticks(21)
         assertEquals(35 to 35, levelOf(guard, Skill.STRENGTH) to levelOf(guard, Skill.AGILITY))
+    }
+
+    @Test
+    fun `with empty hands it is what they fetch next, if that is a tool of their trade`() {
+        val first = building("mine", 0)
+        val second = building("mine", 20)
+        val third = building("mine", -20)
+        val miners = listOf(first, second, third).map { worker("miner", it) }
+        miners.forEach { hands[it.id] = null }
+        begin()
+        putInto(first, Material.IRON_PICKAXE, Material.NETHERITE_PICKAXE)
+        putInto(second, Material.NETHERITE_AXE, Material.DIAMOND_PICKAXE)
+        putInto(third)
+        ticks(21)
+        assertEquals(listOf(35, 20, 20), miners.map { levelOf(it, Skill.STRENGTH) })
+        assertTrue(miners.all { service.skills.of(it).hadWork == null })
     }
 
     @Test
