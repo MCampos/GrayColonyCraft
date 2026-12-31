@@ -13,11 +13,13 @@ import graycolonycraft.building.Looks
 import graycolonycraft.building.Part
 import graycolonycraft.building.Piece
 import graycolonycraft.building.Several
+import graycolonycraft.building.Stock
 import graycolonycraft.building.Store
 import graycolonycraft.building.Stores
 import graycolonycraft.building.Tool
 import graycolonycraft.building.Workplace
 import graycolonycraft.building.counted
+import graycolonycraft.building.plain
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
@@ -211,6 +213,100 @@ internal class ListOnceTest {
             seen += now
         }
         assertTrue(seen.size > 140)
+    }
+
+    /** What is free, reckoned item by item out of what each container shows. No building goes up here. */
+    private fun freeByHand(building: Building, type: Material): Int {
+        val item = type.key.key
+        val common = listOf(hut, house).filter { it.id != building.id }
+        val lies = (listOf(building) + common).flatMap { shared.stores.containersOf(world, it) }.sumOf { it.count(item) } + shared.goods.othersFor(world, building).sumOf { it.count(item) }
+        val lacked = if (!shared.goods.isCarried(home)) 0 else listOf(pots, jars).filter { it.id != building.id }.sumOf { other ->
+            maxOf(0, (short[other.id]?.get(type) ?: return@sumOf 0) - shared.stores.containersOf(world, other).sumOf { it.count(item) })
+        }
+        val before = asked.filter { it.to != null && it.kind == null && it.item == item }.takeWhile { it.to!!.id != building.id }.sumOf { it.count }
+        return maxOf(0, lies - lacked - before)
+    }
+
+    @Test
+    fun `what is free and what is asked for is the same when all of it is counted in one go`() {
+        val kinds = listOf(Material.OAK_LOG, Material.BREAD, Material.IRON_AXE, Material.STRING, Material.COAL)
+        var some = 0
+        var less = 0
+        for (seed in 0 until 300) {
+            mix(Random(seed), kinds)
+            for (building in all) for (type in kinds) {
+                val expected = freeByHand(building, type)
+                assertEquals(expected, shared.goods.free(world, building, type), "seed $seed, $type for ${building.type}")
+                if (expected > 0) some++
+            }
+            val expected = asked.filter { it.to != null && it.kind == null }.mapNotNull { request ->
+                val type = Material.matchMaterial(request.item)!!
+                val elsewhere = freeByHand(request.to!!, type) - shared.stores.containersOf(world, request.to).sumOf { it.count(request.item) }
+                val count = if (request.usesUp) minOf(request.count, maxOf(0, elsewhere)) else request.count
+                if (count < request.count) less++
+                if (count > 0) Triple(request.to.id, request.item, count) else null
+            }
+            assertEquals(expected, shared.goods.asked(world, home).map { Triple(it.to!!.id, it.item, it.count) }, "seed $seed")
+        }
+        assertTrue(some > 500 && less > 50, "$some and $less")
+    }
+
+    @Test
+    fun `however many ask for what they use up, each container is read once, and the next time anew`() {
+        shared.goods.isCarried = { true }
+        short[jars.id] = mapOf(Material.STRING to 10)
+        inside(placesOf(house).first()).addItem(ItemStack.of(Material.COAL, 30))
+        fun readsFor(count: Int): Int {
+            asked = List(count) { Request("coal", 5, "somebody", if (it % 2 == 0) pots else jars, usesUp = true) }
+            boxes = all.flatMap(::placesOf).toSet()
+            reads = 0
+            shared.goods.asked(world, home)
+            return reads.also { boxes = emptySet() }
+        }
+        val once = readsFor(1)
+        assertTrue(once > 0)
+        assertEquals(once, readsFor(12))
+        asked = listOf(Request("coal", 40, "somebody", pots, usesUp = true))
+        assertEquals(listOf(30), shared.goods.asked(world, home).map { it.count })
+        inside(placesOf(house).first()).addItem(ItemStack.of(Material.COAL, 4))
+        assertEquals(listOf(34), shared.goods.asked(world, home).map { it.count })
+    }
+
+    @Test
+    fun `whether several containers can be used is the same whichever is asked first`() {
+        val (first, second) = shared.stores.containersOf(world, pots)
+        fun type(store: Store, type: Material) = store.chest.let { world.getBlockAt(it.x, it.y, it.z).type = type }
+        val far = Stock(world, pots, at(3000, 3000), "the far chest")
+        val gone = "${first.chest.x}, ${first.chest.y}, ${first.chest.z} is gone"
+        var asked = 0
+        fun several(first: Store, vararg all: Store) = Several("all", first, { asked++; all.toList() })
+        /** As it is defined: nothing is in the way as long as one of [all] can be used, else it is what the [first] one says. */
+        fun check(first: Store, vararg all: Store): String? =
+            several(first, *all).whyNot.also { assertEquals(if (all.any { one -> one.whyNot == null }) null else first.whyNot, it) }
+
+        assertEquals(null, check(first, first, second))
+        assertEquals(null, check(first, second))
+        assertEquals(null, check(first))
+        asked = 0
+        assertEquals(null, several(first, first, second).whyNot)
+        assertEquals(0, asked)
+        type(first, Material.STONE)
+        assertEquals(null, check(first, first, second))
+        assertTrue(gone in check(first, first)!!)
+        type(second, Material.AIR)
+        assertTrue(gone in check(first, first, second)!!)
+        type(second, Material.BARREL)
+        assertEquals(null, check(far, far, second))
+        assertTrue("is not loaded" in check(far, far, first)!!)
+        assertTrue("is not loaded" in check(far)!!)
+        assertFalse(world.isChunkLoaded(3000 shr 4, 3000 shr 4))
+    }
+
+    @Test
+    fun `an item is a new one each time, and an unknown name is refused each time`() {
+        plain("oak_log").amount = 9
+        assertEquals(ItemStack.of(Material.OAK_LOG), plain("oak_log"))
+        repeat(2) { assertEquals("there is no item oak_lock", assertThrows(IllegalArgumentException::class.java) { plain("oak_lock") }.message) }
     }
 
     @Test

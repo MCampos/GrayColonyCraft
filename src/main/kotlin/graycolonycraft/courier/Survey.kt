@@ -29,24 +29,38 @@ internal class Place(val building: Building, private val chests: List<Stock>, va
 
 /** What lies where in a colony and who lacks what, at one moment. One serves all couriers of the colony until something was carried. It loads nothing. */
 internal class Survey(private val shared: Shared, world: World, colony: Colony, warehouse: Building, val at: Int) {
-    private fun look(world: World, building: Building): Place? =
-        shared.stores.containersOf(world, building).takeIf { it.isNotEmpty() }?.let { Place(building, it, shared.goods.spare(world, building)) }
+    val house: Place?
+    val huts: List<Place>
+    val builders: Place?
+    val all: List<Place>
 
-    val house: Place? = look(world, warehouse)
-    val huts: List<Place> = shared.goods.huts(colony).mapNotNull { look(world, it) }
-    val builders: Place? = shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }?.let { look(world, it) }
-    val all: List<Place> = listOfNotNull(house) + huts + listOfNotNull(builders)
+    /** The places that have some of it to spare, in the order of [all]. */
+    private val givers: Map<Material, List<Place>>
 
     /** For each building under construction, the one that the builder is at first. */
-    val orders: List<List<Lack>> = shared.goods.orders(world, colony).map { it.mapNotNull(::lackOf) }
+    val orders: List<List<Lack>>
 
     /** What features ask for. */
-    val asked: List<Lack> = shared.goods.asked(world, colony).mapNotNull(::lackOf)
+    val asked: List<Lack>
 
     /** What a hut runs short of, before its worker lacks it. Less than what it keeps, so it is never carried away again. */
-    val stocks: List<Lack> = huts.flatMap { hut ->
-        shared.running.flatMap { it.runsShortOf(hut.building, hut::count).entries }.map { (type, count) -> Lack(hut.building, type, count) }
+    val stocks: List<Lack>
+
+    init {
+        // Only for now: it knows nothing of what is carried later.
+        val tally = shared.goods.Tally(world, colony)
+        fun look(building: Building): Place? = tally.chestsOf(building).takeIf { it.isNotEmpty() }?.let { Place(building, it, tally.spare(building)) }
+        house = look(warehouse)
+        huts = tally.huts.mapNotNull(::look)
+        builders = shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }?.let(::look)
+        all = listOfNotNull(house) + huts + listOfNotNull(builders)
+        givers = all.flatMap { place -> place.spare.keys.map { it to place } }.groupBy({ it.first }, { it.second })
+        orders = shared.goods.orders(world, colony).map { it.mapNotNull(::lackOf) }
+        asked = tally.asked().mapNotNull(::lackOf)
+        stocks = huts.flatMap { hut -> tally.runsShortOf(hut.building).flatMap { it.entries }.map { (type, count) -> Lack(hut.building, type, count) } }
     }
+
+    fun giversOf(type: Material): List<Place> = givers[type].orEmpty()
 
     private fun lackOf(request: graycolonycraft.feature.Request): Lack? =
         Material.matchMaterial(request.item)?.let { Lack(request.to ?: return null, it, request.count) }
