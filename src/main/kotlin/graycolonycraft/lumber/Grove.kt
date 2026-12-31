@@ -377,6 +377,8 @@ internal object GrownTrees {
             }
             broken.forEach(::breaks)
             broken.clear()
+            // Nothing else may change here before the server stops.
+            write()
         }
 
         fun write() {

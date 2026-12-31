@@ -790,8 +790,11 @@ internal class TreesTest {
         world.unloadChunk(0, 0)
         trees[1].forEach { GrownTrees.onBreak(it); it.type = Material.AIR }
         world.loadChunk(0, 0)
-        val left = Grove(trees[2][0])
-        assertEquals(setOf(6 to 6, 7 to 6), GrownTrees.gapsOf(left.trunkOf(trees[2][0])!!, trees[2].toSet()))
+        // The second time from the data alone, as after a stop.
+        repeat(2) {
+            assertEquals(setOf(6 to 6, 7 to 6), GrownTrees.gapsOf(Grove(trees[2][0]).trunkOf(trees[2][0])!!, trees[2].toSet()))
+            GrownTrees.readAgain()
+        }
     }
 
     @Test
