@@ -29,6 +29,12 @@ internal fun Shared.workFactorOf(who: Colonist): Double {
     return neededNowBy(who)?.let { workFactorAt(colonies.skills.levelOf(who, it.main)) } ?: 1.0
 }
 
+/** The same for who takes blocks away. The builder has his second skill for that; all others do everything with their main one. */
+internal fun Shared.diggingFactorOf(who: Colonist): Double {
+    if (colonies.lifeOf(who).job != Job.BUILDER.id) return workFactorOf(who)
+    return neededNowBy(who)?.let { workFactorAt(colonies.skills.levelOf(who, it.second)) } ?: 1.0
+}
+
 /** As [Learning.neededBy], with what a guard has in its hand. */
 internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
     val isGuard = colonies.lifeOf(who).job == GuardFeature.GUARD.id

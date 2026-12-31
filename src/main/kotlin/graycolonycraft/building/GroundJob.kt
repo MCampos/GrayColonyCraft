@@ -2,6 +2,7 @@ package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.lumber.isLoadedAround
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -49,6 +50,9 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     private var left: Groundwork? = null
     private var allToClear = 0
     private var allToFill = 0
+
+    /** Where the builder has learnt already. Who digs out again what is filled teaches him nothing. */
+    private val taught = mutableSetOf<BlockPosition>()
 
     /** What kinds of tools the owner knows that he lacks. */
     private val lacks = mutableSetOf<Tool>()
@@ -249,7 +253,12 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         }
         if (job.isOver) return
         job.wentWell()
-        job.nextTryIn(maxOf(1, (ticks / (job.builder?.speed ?: 1.0)).roundToInt()))
+        teach(job, block)
+        job.nextTryIn(maxOf(1, (ticks / (job.builder?.diggingSpeed ?: 1.0)).roundToInt()))
+    }
+
+    private fun teach(job: BuildJob, block: Block) {
+        if (taught.add(block.at())) job.builder?.learns(Act.GROUND_MOVED)
     }
 
     private fun BuildJob.goOnOrWait(why: String) = if (why == NOT_LISTED) nextTryIn(1) else waitFor(why)
@@ -347,6 +356,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         when (failure) {
             null -> {
                 job.wentWell()
+                teach(job, block)
                 job.nextTryIn((FILL_TICKS / (job.builder?.speed ?: 1.0)).roundToInt())
             }
             ITEM_GONE, NOT_LISTED -> job.nextTryIn(1)

@@ -19,9 +19,11 @@ import graycolonycraft.building.ticksFor
 import graycolonycraft.building.worn
 import graycolonycraft.building.worth
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.life.isFoe
+import graycolonycraft.skill.Act
 import graycolonycraft.work.WHO_WORKS_WHERE
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -72,7 +74,7 @@ internal class Waits(
 internal const val NOBODY =
     "nobody works here, because everybody has other work. With more beds more people come, or choose somebody at the Town Hall, under \"$WHO_WORKS_WHERE\""
 
-/** Where a [Labourer] works, and what it works with. [tell] tells the owner. */
+/** Where a [Labourer] works, and what it works with. [whoIs] is the one that learns by the work. [tell] tells the owner. */
 internal class Workshop(
     val plugin: Plugin,
     val colonies: ColonyService,
@@ -81,6 +83,7 @@ internal class Workshop(
     private val first: Building,
     val hands: Hands,
     val personOf: () -> Person?,
+    val whoIs: () -> Colonist? = { null },
     val tell: (String) -> Unit,
 ) {
     init {
@@ -237,6 +240,11 @@ internal abstract class Labourer(protected val at: Workshop) {
         if (!failed) at.plugin.logger.log(Level.SEVERE, "The ${at.title} of the colony ${at.colony.id} failed. It goes on; further errors are not logged", cause)
         failed = true
         waits(Waits("there was an error, please tell an administrator", told = true, ticks = Waits.SLOW))
+    }
+
+    /** It has done [act] so many [times], and learns by that. Only for what is really done, see [Act], and not after [goesOnAfter] was false. */
+    protected fun learns(act: Act, times: Int = 1) {
+        at.whoIs()?.let { at.colonies.skills.learns(it, act, times) }
     }
 
     /** The next step comes in so many [ticks] at the usual speed, sooner or later at another one. */
@@ -462,7 +470,11 @@ internal abstract class Labourer(protected val at: Workshop) {
             }
             bow == null -> {
                 body.workAt(foe.eyeLocation)
-                if (goesOnAfter { being.attack(foe) }) wear(being.location)
+                val before = foe.health
+                if (goesOnAfter { being.attack(foe) }) {
+                    wear(being.location)
+                    if (foe.health < before) hasHurt()
+                }
                 pause(STRIKE_TICKS)
             }
             else -> {
@@ -475,6 +487,9 @@ internal abstract class Labourer(protected val at: Workshop) {
         }
         return true
     }
+
+    /** A blow of it has hurt a foe. An arrow does so later, and is not told here. */
+    protected open fun hasHurt() = Unit
 
     // ---- Things
 

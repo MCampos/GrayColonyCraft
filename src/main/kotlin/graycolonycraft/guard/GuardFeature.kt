@@ -16,15 +16,21 @@ import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
+import graycolonycraft.feature.isShotByColonist
+import graycolonycraft.life.isFoe
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.picture
+import graycolonycraft.skill.Act
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.World
+import org.bukkit.entity.AbstractArrow
+import org.bukkit.entity.Entity
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.entity.EntityDamageEvent
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause
 import org.bukkit.inventory.RecipeChoice
@@ -107,6 +113,15 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
     fun on(event: EntityDamageEvent) {
         if (event.cause !in ON_ARMOUR) return
         shared.people.whoIs(event.entity)?.let(::guardOf)?.isHit(event.damage, event.entity.location, event.damageSource.causingEntity)
+    }
+
+    /** An arrow of a guard that hurts a foe teaches it. When it hits somebody else it does not. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun on(event: EntityDamageByEntityEvent) {
+        val arrow = event.damager as? AbstractArrow ?: return
+        if (!isShotByColonist(arrow) || event.finalDamage <= 0 || !isFoe(event.entity)) return
+        val who = (arrow.shooter as? Entity)?.let(shared.people::whoIs) ?: return
+        if (guardOf(who) != null) shared.colonies.skills.learns(who, Act.ARROW_HIT)
     }
 
     // ---- Goods

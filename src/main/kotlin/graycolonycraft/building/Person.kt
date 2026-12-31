@@ -22,6 +22,12 @@ class Person(private val newBody: (Location) -> Body?) {
             field = value.coerceIn(0.1, 4.0)
         }
 
+    /** The same for a builder who takes blocks away. */
+    var diggingSpeed = 1.0
+        set(value) {
+            field = value.coerceIn(0.1, 4.0)
+        }
+
     /** What it does instead of work, as in "sleeps". Who works with it finishes the step, lets go, and does not begin another. */
     var calledAway: String? = null
 

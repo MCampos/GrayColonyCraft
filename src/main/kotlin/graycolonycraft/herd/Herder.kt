@@ -9,6 +9,7 @@ import graycolonycraft.building.putSafely
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.feature.Day
 import graycolonycraft.feature.Labourer
+import graycolonycraft.feature.Lately
 import graycolonycraft.feature.LooseThings
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
@@ -17,6 +18,7 @@ import graycolonycraft.food.hasFoodForAll
 import graycolonycraft.food.item
 import graycolonycraft.life.Weather
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.skill.Act
 import graycolonycraft.warehouse.emptySlots
 import org.bukkit.DyeColor
 import org.bukkit.EntityEffect
@@ -82,6 +84,9 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
 
     /** What it did not get to, or what somebody refuses, and until when it leaves that alone. */
     private val leftAlone = HashMap<UUID, Int>()
+
+    /** Whom it has fed. An animal that finds no other one can be fed again soon, and that teaches nothing. */
+    private val fed = Lately<UUID>(FED_TICKS)
 
     /** What is wrong with the pen, and whether the colony has enough to eat, as they were at the last look. */
     private var trouble: Waits? = null
@@ -207,6 +212,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         if (!mayFeed(world, being) || !hands.take(feed, 1)) return
         being.loveModeTicks = event.ticksInLove
         being.playEffect(EntityEffect.LOVE_HEARTS)
+        if (fed.isNew(being.uniqueId, now)) learns(Act.ANIMAL_FED)
         wentWell()
     }
 
@@ -249,6 +255,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         if (event.isCancelled) return leavesAlone(sheep, REFUSED)
         if (!isStillIts(sheep) || !sheep.isWoolly()) return
         sheep.isSheared = true
+        learns(Act.ANIMAL_SHORN)
         val (plain, other) = event.drops.filterNot { it.isEmpty }.partition(LooseThings::isPlain)
         hands.add(plain)
         // The hands hold plain things only.
@@ -296,6 +303,8 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         if (!goesOnAfter { butcher.attack(being) }) return
         // Somebody has refused it.
         if (being.isValid && !being.isDead && being.health >= health) return leavesAlone(being, REFUSED)
+        // It takes several blows, and only the last one counts.
+        if (being.health <= 0) learns(Act.ANIMAL_SLAUGHTERED)
         goalSince = now
         wentWell()
     }
@@ -445,6 +454,9 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         private const val LONG = 20 * 20
         private const val WHILE = 20 * 60
         private const val REFUSED = 20 * 600
+
+        /** Of the game: so long an animal that has bred is not ready for it again. */
+        private const val FED_TICKS = 20 * 300
 
         /** Of the game, for an animal that a player has fed. */
         const val IN_LOVE = 600

@@ -8,11 +8,15 @@ const val TOP_LEVEL = 99
 /**
  * Something done, for which its worker learns; so many [points] each time. They are set so that steady work at the usual speed gives about 2 in a
  * minute, whatever the job is; behind each stands how often it is done in a minute. It counts when it is done: not when it is refused, undone or in
- * vain, and never for waiting. A new act goes in here, with its points.
+ * vain, and never for waiting. A new act goes in here, with its points. Some give no more than [most] points in a minute, all of these together: the ones
+ * that come many at once, and those of which somebody could arrange as many as he likes.
  */
-enum class Act(val points: Double) {
+enum class Act(val points: Double, val most: Double? = null) {
     /** The builder puts a block down, or mends one: about 25. */
     BLOCK_PLACED(0.08),
+
+    /** The builder takes a block of the level below down, which has no place in the next one: about 25. */
+    BLOCK_TAKEN_DOWN(0.08),
 
     /** The builder takes a block of the ground away, or fills a hole: about 60. */
     GROUND_MOVED(0.03),
@@ -31,7 +35,7 @@ enum class Act(val points: Double) {
     CROP_PLANTED(0.15),
     CROP_HARVESTED(0.3),
 
-    /** Whatever was on the hook: about 2.6. */
+    /** Whatever was on the hook, when it is kept: about 2.6. */
     FISH_CAUGHT(0.75),
 
     /** The courier has put a stack, or what there was of it, where it belongs: about 4. */
@@ -41,22 +45,25 @@ enum class Act(val points: Double) {
     PIECE_MADE(0.17),
 
     /** A piece that the smelter has taken out of an oven: from 6 at level 1, with one oven, to about 45 at level 5, with five. */
-    PIECE_SMELTED(0.1),
+    PIECE_SMELTED(0.1, most = 3.0),
 
-    /** A piece of food that the cook has made. He makes no more than is eaten, for twenty people about one in a minute. */
-    MEAL_COOKED(0.5),
+    /** The cook has made a dish, or taken a piece out of an oven. He makes no more than is eaten, for ten people about one in two minutes. */
+    MEAL_COOKED(1.5),
 
     // A herder waits for his animals. At a hut of level 3 there are in a minute about one fed, half a one slaughtered, and a few shorn.
-    ANIMAL_FED(1.0),
+    ANIMAL_FED(1.5),
     ANIMAL_SLAUGHTERED(1.0),
     ANIMAL_SHORN(0.2),
 
-    /** A blow of a guard that has hurt a foe. There are many in a fight, and none on most days. */
-    BLOW(0.5),
+    /** A blow of a guard that has hurt a foe. There are many in a fight, and none on most days. A spawner of monsters is no school. */
+    BLOW(0.5, most = 4.0),
 
     /** An arrow of a guard that has hurt a foe. This one is for Agility, the blow for Strength. */
-    ARROW_HIT(0.7),
+    ARROW_HIT(0.7, most = 4.0),
 }
+
+/** So long is the minute of [Act.most], in ticks. */
+internal const val MINUTE = 20 * 60
 
 /** What goes from one level [n] to the next. */
 private fun stepFrom(n: Int): Double = 1 + 5.0 * n + 0.005 * n * n * n

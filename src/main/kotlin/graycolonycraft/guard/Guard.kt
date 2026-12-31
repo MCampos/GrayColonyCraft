@@ -24,6 +24,7 @@ import graycolonycraft.feature.Workshop
 import graycolonycraft.home.homeDesignOf
 import graycolonycraft.life.isFoe
 import graycolonycraft.life.withArticle
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -337,6 +338,8 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         val door = tower.house.beforeDoor(world) ?: return false
         return world.getNearbyEntities(door, AT_DOOR, 2.0, AT_DOOR) { it is Mob && isFoe(it) && it.location.distance(door) <= AT_DOOR }.isNotEmpty()
     }
+
+    override fun hasHurt() = learns(Act.BLOW)
 
     /** What is beside it on its way home gets a blow, and it does not stop for that. No creeper: it would swell. */
     private fun strikesOnTheWay(world: World, body: Body) {

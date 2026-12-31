@@ -3,6 +3,7 @@ package graycolonycraft.building
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.repair.isGap
 import graycolonycraft.repair.stepsLeft
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component
 import org.bukkit.Server
 import org.bukkit.World
@@ -75,6 +76,9 @@ class BuildJob internal constructor(
 
     /** How often a step of a repair was done. */
     private val times = mutableMapOf<Step, Int>()
+
+    /** By these the builder has learnt already. Who breaks a block again and again teaches him nothing. */
+    private val taught = mutableSetOf<Step>()
 
     /** How many steps stood at the last look. Null: it has not seen the place yet. */
     var done: Int? = null
@@ -307,10 +311,11 @@ class BuildJob internal constructor(
             if (next === step || times.merge(step, 1, Int::plus)!! >= MOST_TIMES) gone += step
         } else if (next === step) return waitFor("the block at ${world.blockAt(site.at(step.cell)).place()} did not stay", SLOW_TICKS)
         told.clear()
+        if (loaded && next !== step && taught.add(step)) builder?.learns(Act.BLOCK_PLACED)
         if (loaded && (next == null || isRepair && look(world) == null)) finish() else nextTryIn(untilNextStep())
     }
 
-    private fun untilNextStep() = (STEP_TICKS / (builder?.speed ?: 1.0)).roundToInt()
+    private fun untilNextStep(speed: Double? = builder?.speed) = (STEP_TICKS / (speed ?: 1.0)).roundToInt()
 
     /** One of the [leftovers]. */
     private fun takeDown(world: World, player: Player, step: Step) {
@@ -325,7 +330,8 @@ class BuildJob internal constructor(
         if (failure != null) return waitFor(failure, SLOW_TICKS)
         if (back != null) return waitFor("the block at ${world.blockAt(site.at(back)).place()} did not go away", SLOW_TICKS)
         told.clear()
-        nextTryIn(untilNextStep())
+        if (there.isNotEmpty() && taught.add(step)) builder?.learns(Act.BLOCK_TAKEN_DOWN)
+        nextTryIn(untilNextStep(builder?.diggingSpeed))
     }
 
     /**
