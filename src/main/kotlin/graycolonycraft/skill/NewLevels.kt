@@ -50,10 +50,10 @@ internal class NewLevels(private val shared: Shared) {
         if (colony.id !in waiting) return
         val now = shared.plugin.server.currentTick
         if (told[colony.id]?.let { now - it < MINUTE } == true) return
-        val owner = shared.plugin.server.getPlayer(colony.owner)
+        val owner = shared.plugin.server.getPlayer(colony.owner) ?: return
         val there = shared.colonies.colonistsOf(colony).map { it.id }.toSet()
         val news = waiting.remove(colony.id).orEmpty().filter { it.who.id in there }
-        if (owner == null || news.isEmpty()) return
+        if (news.isEmpty()) return
         told[colony.id] = now
         val first = news.first().run { "${who.name} has reached level $level in ${skill.title}" }
         val others = news.drop(1).take(MOST - 1).joinToString("") { ", ${it.who.name} level ${it.level} in ${it.skill.title}" }

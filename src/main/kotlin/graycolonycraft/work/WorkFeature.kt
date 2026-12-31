@@ -74,7 +74,7 @@ private class WorkPage(private val shared: Shared) : Running {
     }
 
     private fun open(player: Player, colony: Colony) =
-        shared.open(player, ClickMenu(player.server, WHO_WORKS_WHERE, colony.owner) { postsOf(colony).map { entry(colony, it) } + listOfNotNull(exchangeIn(colony)?.let { entry(colony, it) }) })
+        shared.open(player, ClickMenu(player.server, WHO_WORKS_WHERE, colony.owner) { listOfNotNull(exchangeIn(colony)?.let { entry(colony, it) }) + postsOf(colony).map { entry(colony, it) } })
 
     private fun entry(colony: Colony, post: Post): MenuEntry {
         val building = post.building
