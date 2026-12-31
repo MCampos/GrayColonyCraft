@@ -258,6 +258,17 @@ internal class CrafterTest {
     }
 
     @Test
+    fun `it says when what is asked for lies in the Warehouse already`() {
+        begin("oak_planks", "stick", "oak_fence")
+        inventoryOf(house).put(Material.OAK_LOG, 40)
+        inventoryOf(house).put(Material.OAK_FENCE, 20)
+        asked = listOf(Material.OAK_FENCE to 12)
+        rests()
+        assertEquals(20, all(Material.OAK_FENCE))
+        assertEquals("the sawyer waits: nothing to make: the Warehouse has enough oak fence", state)
+    }
+
+    @Test
     fun `two materials, one of them made of the other`() {
         begin("oak_planks", "stick", "oak_fence")
         inventoryOf(house).put(Material.OAK_LOG, 20)
