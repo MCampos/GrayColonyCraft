@@ -18,6 +18,16 @@ import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
+import graycolonycraft.skill.Exchange
+import graycolonycraft.skill.Held
+import graycolonycraft.skill.JobSkills
+import graycolonycraft.skill.bestExchange
+import graycolonycraft.skill.isBeginner
+import graycolonycraft.skill.levelsOf
+import graycolonycraft.skill.markOf
+import graycolonycraft.skill.neededNowBy
+import graycolonycraft.skill.skillsFor
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -34,6 +44,7 @@ internal object WorkFeature : Feature {
 /** First the workplaces, then for one of them the people. Everything is asked anew when it is drawn, and again at the click. Server thread only. */
 private class WorkPage(private val shared: Shared) : Running {
     private val colonies = shared.colonies
+    private val skills = colonies.skills
 
     /** One place to work in [building], and who has it. */
     private class Post(val building: Building, val worker: Colonist?)
@@ -43,6 +54,10 @@ private class WorkPage(private val shared: Shared) : Running {
         val there = colonies.workersOf(building)
         there.map { Post(building, it) } + List(maxOf(0, building.posts - there.size)) { Post(building, null) }
     }.sortedBy { it.worker != null }
+
+    /** What the work at [post] asks for. A guard goes on with the weapon that is there, a sword or a bow. */
+    private fun neededAt(post: Post): JobSkills? =
+        post.worker?.let(shared::neededNowBy) ?: skillsFor(Features.workplaces[post.building.type]?.job?.id, post.building.type)
 
     private fun title(building: Building) = shared.builds.title(building)
 
@@ -59,7 +74,7 @@ private class WorkPage(private val shared: Shared) : Running {
     }
 
     private fun open(player: Player, colony: Colony) =
-        shared.open(player, ClickMenu(player.server, WHO_WORKS_WHERE, colony.owner) { postsOf(colony).map { entry(colony, it) } })
+        shared.open(player, ClickMenu(player.server, WHO_WORKS_WHERE, colony.owner) { postsOf(colony).map { entry(colony, it) } + listOfNotNull(exchangeIn(colony)?.let { entry(colony, it) }) })
 
     private fun entry(colony: Colony, post: Post): MenuEntry {
         val building = post.building
@@ -68,24 +83,35 @@ private class WorkPage(private val shared: Shared) : Running {
         val at = line("At ${building.corner.x}, ${building.corner.y}, ${building.corner.z}")
         val name = "${title(building)}, level ${building.level}"
         if (isForBuilder(building)) return MenuEntry(picture(icon, name, listOf(at, who) + BUILDER_STAYS.inLines()))
+        val mark = post.worker?.let { worker -> neededAt(post)?.let { line(skills.markOf(worker, it)) } }
         val last = line(if (post.worker == null) "Click to choose somebody" else "Click to choose somebody else", NamedTextColor.YELLOW)
-        return MenuEntry(picture(icon, name, listOf(at, who, last))) { player ->
+        return MenuEntry(picture(icon, name, listOfNotNull(at, who, mark, last))) { player ->
             shared.open(player, ClickMenu(player.server, "Who works in the ${title(building)}?", colony.owner) { people(colony, post) })
         }
     }
 
     // ---- The people
 
-    /** Who has no work comes first, and who has to stay last. */
-    private fun people(colony: Colony, post: Post): List<MenuEntry> = colonies.jobsOf(colony).filter { it.first.id != post.worker?.id }
-        .sortedBy { (_, job) -> if (job == Job.NONE) 0 else if (job == Job.CHILD || job == Job.BUILDER) 2 else 1 }.map { (who, job) -> entry(colony, post, who, job) }
-        .ifEmpty { listOf(MenuEntry(picture(Material.PAPER, "Nobody else lives here", emptyList()))) }
+    /** Who suits the work best comes first; of several alike whoever has no work. Those who have to stay come last. */
+    private fun people(colony: Colony, post: Post): List<MenuEntry> {
+        val needed = neededAt(post)
+        return colonies.jobsOf(colony).filter { it.first.id != post.worker?.id }.sortedWith(
+            compareBy<Pair<Colonist, Job>> { (_, job) -> job == Job.CHILD || job == Job.BUILDER }
+                .thenByDescending { (who, _) -> needed?.let { skills.suitOf(who, it) } ?: 0 }.thenBy { (_, job) -> job != Job.NONE },
+        ).map { (who, job) -> entry(colony, post, needed, who, job) }.ifEmpty { listOf(MenuEntry(picture(Material.PAPER, "Nobody else lives here", emptyList()))) }
+    }
 
-    private fun entry(colony: Colony, post: Post, who: Colonist, job: Job): MenuEntry {
+    /** Below what a click does: that [who] knows little of such work. */
+    private fun warning(who: Colonist, needed: JobSkills?): List<Component> =
+        if (needed == null || !skills.isBeginner(who, needed)) emptyList()
+        else "Careful: ${who.name} is a beginner at this work, with ${needed.main.title} ${skills.levelOf(who, needed.main)}, and will be slow at first.".inLines().map { it.color(NamedTextColor.RED) }
+
+    private fun entry(colony: Colony, post: Post, needed: JobSkills?, who: Colonist, job: Job): MenuEntry {
         val place = placeOf(colony, who)
         val now = if (place == null) job.title else "${job.title}, in the ${title(place)}"
         val does = shared.people.personOf(who)?.calledAway ?: shared.running.firstNotNullOfOrNull { it.workOf(who) }?.state?.removePrefix("the ${job.title.lowercase()} ")
-        val lines = now.inLines() + does?.let { "Right now: $it".inLines() }.orEmpty()
+        val mark = needed?.let { line(skills.markOf(who, it), NamedTextColor.GREEN) }
+        val lines = listOfNotNull(mark) + now.inLines() + does?.let { "Right now: $it".inLines() }.orEmpty()
         val whyNot = if (job == Job.CHILD) "A child cannot work yet." else BUILDER_STAYS.takeIf { job == Job.BUILDER }
         if (whyNot != null) return MenuEntry(picture(job.icon, who.name, lines + whyNot.inLines().map { it.color(NamedTextColor.RED) }))
         val then = when {
@@ -94,7 +120,39 @@ private class WorkPage(private val shared: Shared) : Running {
             else -> ""
         }
         val last = "Click to send ${who.name} to the ${title(post.building)}. $then".inLines().map { it.color(NamedTextColor.YELLOW) }
-        return MenuEntry(picture(job.icon, who.name, lines + last)) { player -> send(player, colony, post, who) }
+        // Whoever has to go may know little of the other work.
+        val others = if (post.worker == null || place == null) emptyList() else warning(post.worker, skillsAt(who, place))
+        return MenuEntry(picture(job.icon, who.name, lines + last + warning(who, needed) + others)) { player -> send(player, colony, post, who) }
+    }
+
+    /** What [who] needs for the work in [place]. */
+    private fun skillsAt(who: Colonist, place: Building) = neededAt(Post(place, who))
+
+    // ---- A better exchange
+
+    /** The clearest one of all, or null. */
+    private fun exchangeIn(colony: Colony): Exchange? {
+        val posts = postsOf(colony).filterNot { isForBuilder(it.building) }
+            .mapNotNull { post -> post.worker?.let { worker -> neededAt(post)?.let { Held(post.building, worker, it) } } }
+        return skills.bestExchange(posts, colonies.jobsOf(colony).filter { (_, job) -> job == Job.NONE }.map { it.first })
+    }
+
+    private fun entry(colony: Colony, exchange: Exchange): MenuEntry {
+        val (who, to, from) = Triple(exchange.who, exchange.to, exchange.from)
+        val other = to.worker
+        val lines = "${who.name} to the ${title(to.building)}: ${skills.levelsOf(who, to.skills)}. ${other.name} has ${skills.levelsOf(other, to.skills)}.".inLines() +
+            (if (from == null) "${other.name} will have no job." else "${other.name} to the ${title(from.building)}: ${skills.levelsOf(other, from.skills)}. ${who.name} has ${skills.levelsOf(who, from.skills)}.").inLines() +
+            (if (from == null) "Click to send ${who.name} there" else "Click to let them change places").inLines().map { it.color(NamedTextColor.YELLOW) }
+        return MenuEntry(picture(Material.EMERALD, "A better exchange", lines)) { player ->
+            val now = exchangeIn(colony)
+            fun Exchange.what() = listOf(this.who.id, this.to.building.id, this.to.worker.id, this.from?.building?.id)
+            if (now?.what() == exchange.what()) {
+                send(player, colony, Post(to.building, other), who)
+            } else {
+                player.refuse("Something has changed meanwhile. Please look again.")
+                open(player, colony)
+            }
+        }
     }
 
     private fun placeOf(colony: Colony, who: Colonist): Building? = colonies.lifeOf(who).workplace?.let { id -> colonies.buildingsOf(colony).find { it.id == id } }

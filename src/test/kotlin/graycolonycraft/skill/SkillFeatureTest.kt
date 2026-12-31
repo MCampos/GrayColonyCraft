@@ -20,6 +20,7 @@ import graycolonycraft.feature.WorkNow
 import graycolonycraft.food.FoodFeature
 import graycolonycraft.food.speedOf
 import graycolonycraft.npc.Population
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Container
@@ -33,6 +34,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
+import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
 import java.util.UUID
@@ -222,13 +224,67 @@ internal class SkillFeatureTest {
     }
 
     @Test
-    fun `the owner reads every skill, those of the job first`() {
+    fun `below a colonist the owner reads only the skills of the job`() {
         val miner = worker("miner", building("mine", 0))
         begin()
         service.skills.set(miner, Skills(mapOf(Skill.STRENGTH to pointsAt(23), Skill.MANA to pointsAt(4)), gift = Skill.STAMINA, weakness = Skill.MANA))
-        val lines = skills.about(miner)
-        assertEquals(11, lines.size)
-        assertEquals(listOf("Strength: level 23 (main skill)", "Stamina: level 1 (second skill, gift)", "Athletics: level 1"), lines.take(3))
-        assertTrue("Mana: level 4 (weakness)" in lines)
+        assertEquals(listOf("★★★☆☆ Strength 23, Stamina 1"), skills.about(miner))
+        service.change(miner) { it.copy(childSince = Instant.now()) }
+        assertEquals(emptyList<String>(), skills.about(miner))
+    }
+
+    private fun levels(vararg levels: Pair<Skill, Int>) = Skills(levels.associate { (skill, level) -> skill to pointsAt(level) }, Skill.MANA, Skill.CREATIVITY)
+
+    @Test
+    fun `the best of each trade is named, whatever they do, and no child`() {
+        val miner = worker("miner", building("mine", 0))
+        val guard = worker("guard", building("guard_tower", 20))
+        begin()
+        service.skills.set(miner, levels(Skill.STRENGTH to 12, Skill.AGILITY to 3))
+        service.skills.set(guard, levels(Skill.STRENGTH to 9, Skill.AGILITY to 30))
+        val names = listOf(miner, guard).map { it.name }
+        assertEquals(
+            listOf("Best at each trade: Miner: ${names[0]} (Strength 12), Guard with a sword: ${names[0]} (Strength 12), Guard with a bow: ${names[1]} (Agility 30)"),
+            skills.info(colony),
+        )
+        service.change(miner) { it.copy(childSince = Instant.now()) }
+        assertTrue("Miner: ${names[1]} (Strength 9)" in skills.info(colony).single())
+    }
+
+    private fun PlayerMock.read() = generateSequence { nextComponentMessage() }.map(PlainTextComponentSerializer.plainText()::serialize).toList()
+
+    @Test
+    fun `only each tenth level is told, in one line and once a minute, and what has waited comes then`() {
+        val mine = building("mine", 0)
+        val lodge = building("lumberjacks_hut", 20)
+        val miner = worker("miner", mine)
+        val lumberjack = worker("lumberjack", lodge)
+        val home = building("residence", -20).also { storage.buildings[storage.buildings.indexOf(it)] = it.copy(level = 5) }
+        for (who in listOf(miner, lumberjack)) storage.lives[who.id] = storage.lives.getValue(who.id).copy(home = home.id)
+        begin()
+        ticks(5)
+        val owner = server.getPlayer(colony.owner) as PlayerMock
+        fun rises(who: Colonist, from: Int) {
+            service.skills.set(who, levels(Skill.STRENGTH to from))
+            val points = pointsAt(from + 1) - pointsAt(from)
+            service.skills.learns(who, Act.BLOCK_MINED, times = (points / Act.BLOCK_MINED.points).toInt())
+            assertEquals(from + 1, levelOf(who, Skill.STRENGTH))
+        }
+        owner.read()
+        rises(miner, 17)
+        rises(miner, 18)
+        assertEquals(emptyList<String>(), owner.read())
+        rises(miner, 19)
+        assertEquals(listOf("${miner.name} has reached level 20 in Strength."), owner.read())
+        // It has fallen a little and is there again.
+        rises(miner, 19)
+        rises(lumberjack, 29)
+        rises(miner, 29)
+        ticks(1000)
+        assertEquals(emptyList<String>(), owner.read())
+        ticks(300)
+        assertEquals(listOf("${lumberjack.name} has reached level 30 in Strength, ${miner.name} level 30 in Strength."), owner.read())
+        ticks(1500)
+        assertEquals(emptyList<String>(), owner.read())
     }
 }

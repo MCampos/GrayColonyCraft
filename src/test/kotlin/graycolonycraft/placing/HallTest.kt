@@ -68,6 +68,7 @@ abstract class HallTest : PlacingTest() {
     protected fun orderHall() {
         confirm()
         assertTrue(next(player).startsWith("Your colony \"Colony of Player0\" is founded."))
+        makeAlike(colonies.all().single())
         assertTrue(next(player).startsWith("The Town Hall goes up"))
     }
 
