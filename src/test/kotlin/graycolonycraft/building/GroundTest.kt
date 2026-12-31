@@ -9,6 +9,7 @@ import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.colony.untilStored
 import graycolonycraft.placing.SeeingPlayer
 import graycolonycraft.placing.SeeingWorld
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
@@ -69,6 +70,11 @@ internal class GroundTest {
         override val ticksOnTheWay = 0
         override val remark = ""
         private var released = false
+        override val speed get() = speeds.first
+        override val diggingSpeed get() = speeds.second
+        override fun learns(act: Act) {
+            learnt += act
+        }
 
         private fun answer(answer: (Boolean) -> Unit) {
             server.scheduler.runTaskLater(plugin, Runnable { if (!released) answer(true) }, 2)
@@ -134,6 +140,10 @@ internal class GroundTest {
     /** Whether the builder is the one with a body. It never gets anywhere on foot. */
     private var walks = false
     private val puts = mutableListOf<Location>()
+
+    /** How fast the builder places and digs. */
+    private var speeds = 1.0 to 1.0
+    private val learnt = mutableListOf<Act>()
 
     private inner class StuckBody(start: Location) : Body {
         private var at: Location? = start.clone().also { puts += it }
@@ -1318,5 +1328,37 @@ internal class GroundTest {
         until("the ground is ready") { record.isEmpty() }
         assertEquals(before, around.map { it.type })
         assertNotNull(building)
+    }
+
+    @Test
+    fun `it learns by each block of the ground that goes and by each hole that it fills, once`() {
+        val hill = hill()
+        val hollow = hollow(1)
+        order()
+        until("something is gone") { learnt.size == 3 }
+        val gone = design.cells.map { at(it.x, it.y, it.z) }.first { it.y == site.at(Cell(0, 1, 1)).y && it.type.isAir && it.z != site.at(Cell(0, 0, 0)).z }
+        until("the hollow is filled") { hollow.all { it.type == Material.DIRT } }
+        assertTrue(gone.type.isAir)
+        assertEquals(List(hill + hollow.size) { Act.GROUND_MOVED }, learnt.filter { it == Act.GROUND_MOVED })
+    }
+
+    @Test
+    fun `it digs by the one speed and not by the one for placing`() {
+        hill()
+        order()
+        fun ticksForFive(): Int {
+            val before = learnt.size
+            var ticks = 0
+            until("five are gone", each = { ticks++ }) { learnt.size == before + 5 }
+            return ticks
+        }
+        until("it digs") { learnt.size == 1 }
+        val usual = ticksForFive()
+        speeds = 4.0 to 1.0
+        assertEquals(usual.toDouble(), ticksForFive().toDouble(), 5.0)
+        speeds = 1.0 to 4.0
+        ticksForFive()
+        val fast = ticksForFive()
+        assertTrue(fast < usual * 0.7, "$fast of $usual")
     }
 }

@@ -175,9 +175,10 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
         val factor = shared.workFactorOf(who)
         val all = speedOf(life, factor)
         val full = life.copy(food = Life().food)
-        val skill = "${needed.main.title} $level: " + if (shared.isCourier(who)) "walks ${percent(walkFactorAt(level))}" else percent(factor)
+        val skill = "${needed.main.title} $level: " + if (shared.isCourier(who)) "walks ${percent(shared.walkFactorOf(who))}" else percent(factor)
         val lines = listOfNotNull(
             skill,
+            if (life.job == Job.BUILDER.id) "Digs by ${needed.second.title} ${skills.levelOf(who, needed.second)}: ${percent(shared.diggingFactorOf(who))}" else null,
             "Happiness ${life.happiness.roundToInt()} of ${topOf(life).roundToInt()}: ${percent(speedOf(full.copy(meals = emptyMap())))}",
             if (fasterBy(life) > 0) "Good food: ${percent(1 + fasterBy(life))}" else null,
             if (isHungry(life)) "Hungry: ${percent(speedOf(life) / speedOf(full))}" else null,

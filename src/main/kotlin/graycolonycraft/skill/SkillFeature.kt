@@ -30,6 +30,18 @@ internal fun Shared.workFactorOf(who: Colonist): Double {
     return neededNowBy(who)?.let { workFactorAt(colonies.skills.levelOf(who, it.main)) } ?: 1.0
 }
 
+/** The same for who takes blocks away. The builder has his second skill for that; all others do everything with their main one. */
+internal fun Shared.diggingFactorOf(who: Colonist): Double {
+    if (colonies.lifeOf(who).job != Job.BUILDER.id) return workFactorOf(who)
+    return neededNowBy(who)?.let { workFactorAt(colonies.skills.levelOf(who, it.second)) } ?: 1.0
+}
+
+/** How many times faster [who] walks. Only a courier does, for his main skill. */
+internal fun Shared.walkFactorOf(who: Colonist): Double {
+    if (!isCourier(who)) return 1.0
+    return neededNowBy(who)?.let { walkFactorAt(colonies.skills.levelOf(who, it.main)) } ?: 1.0
+}
+
 internal fun Shared.isCourier(who: Colonist): Boolean = colonies.lifeOf(who).job == COURIER
 
 /** As [Learning.neededBy], with what a guard has in its hand. */
@@ -39,7 +51,7 @@ internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
     return colonies.skills.neededBy(who, bow)
 }
 
-private const val COURIER = "courier"
+internal const val COURIER = "courier"
 
 private class SkillsAtWork(private val shared: Shared, private val pages: PeoplePages = PeoplePages(shared)) : Running, ShowsPeople by pages {
     private val colonies = shared.colonies

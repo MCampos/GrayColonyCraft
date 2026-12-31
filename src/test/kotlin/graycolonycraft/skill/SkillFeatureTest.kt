@@ -1,6 +1,7 @@
 package graycolonycraft.skill
 
 import graycolonycraft.GrayColonyCraftPlugin
+import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Builds
@@ -23,6 +24,7 @@ import graycolonycraft.npc.Population
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.Particle
 import org.bukkit.block.Container
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
@@ -50,6 +52,25 @@ internal class SkillFeatureTest {
     private lateinit var skills: Running
     private val storage = MemoryStorage()
 
+    /** Nobody has a body, unless a test says so. */
+    private var bodyAt: (Location) -> Body? = { null }
+
+    /** How often a new level was seen. */
+    private var sparkles = 0
+
+    private class StandingBody(override var location: Location?) : Body {
+        override val walking = false
+        override fun walkTo(place: Location, slowly: Boolean) = Unit
+        override fun putAt(place: Location) {
+            location = place.clone()
+        }
+        override fun workAt(block: Location) = Unit
+        override fun rename(name: String) = Unit
+        override fun remove() {
+            location = null
+        }
+    }
+
     /** By the id of the colonist. Who is not in here has not begun to work. */
     private val hands = HashMap<UUID, ItemStack?>()
 
@@ -62,7 +83,12 @@ internal class SkillFeatureTest {
     fun start() {
         server = MockBukkit.mock()
         plugin = MockBukkit.load(GrayColonyCraftPlugin::class.java)
-        world = server.addSimpleWorld("world")
+        world = object : WorldMock() {
+            override fun spawnParticle(particle: Particle, location: Location, count: Int, offsetX: Double, offsetY: Double, offsetZ: Double, extra: Double) {
+                sparkles++
+            }
+        }
+        server.addWorld(world)
         for (x in -3..3) for (z in -3..3) world.loadChunk(x, z)
         val player = server.addPlayer()
         player.location = Location(world, 0.5, 70.0, 0.5)
@@ -96,7 +122,7 @@ internal class SkillFeatureTest {
         service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
         val stores = Stores(service)
         var running = emptyList<Running>()
-        val people = Population(plugin, service, { emptyList() }) { _, _, _ -> null }
+        val people = Population(plugin, service, { emptyList() }) { _, _, place -> bodyAt(place) }
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }, stores, people, { running }) { _, _ -> }
         skills = SkillFeature.start(shared)!!
         running = listOf(working, FoodFeature.start(shared)!!, skills)
@@ -286,5 +312,68 @@ internal class SkillFeatureTest {
         assertEquals(listOf("${lumberjack.name} has reached level 30 in Strength, ${miner.name} level 30 in Strength."), owner.read())
         ticks(1500)
         assertEquals(emptyList<String>(), owner.read())
+    }
+
+    @Test
+    fun `the builder places by his main skill and digs by the second one, and a courier walks faster`() {
+        val builder = worker("builder", building("builders_hut", 0))
+        val courier = worker("courier", building("couriers_hut", 20))
+        begin()
+        val skills = mapOf(Skill.ADAPTABILITY to pointsAt(50), Skill.ATHLETICS to pointsAt(20), Skill.AGILITY to pointsAt(60))
+        listOf(builder, courier).forEach { service.skills.set(it, Skills(skills, Skill.FOCUS, Skill.MANA)) }
+        ticks(101)
+        val usual = speedOf(service.lifeOf(builder))
+        val person = shared.people.personOf(builder)!!
+        assertEquals(usual * workFactorAt(50), person.speed, 1e-9)
+        assertEquals(usual * workFactorAt(20), person.diggingSpeed, 1e-9)
+        assertEquals(1.0, person.walkingSpeed)
+        assertEquals(walkFactorAt(60), shared.people.personOf(courier)!!.walkingSpeed, 1e-9)
+        assertTrue(shared.running.flatMap { it.about(builder) }.any { it.startsWith("Speed of work: ") && it.endsWith("% when it digs") })
+        assertTrue(shared.running.flatMap { it.about(courier) }.any { it.startsWith("Speed of work: ") && it.endsWith("% when it walks") })
+    }
+
+    @Test
+    fun `acts with a limit teach no more than that in any minute`() {
+        val smelter = worker("smelter", building("smeltery", 0))
+        begin()
+        val learnt = Learnt(service, smelter)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 20)
+        learnt.assertIs(2.0)
+        ticks(600)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 20)
+        learnt.assertIs(3.0)
+        ticks(599)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 20)
+        learnt.assertIs(3.0)
+        // The first two are a minute ago now, the third is not.
+        ticks(1)
+        service.skills.learns(smelter, Act.PIECE_SMELTED, 40)
+        learnt.assertIs(5.0)
+    }
+
+    @Test
+    fun `a new level is shown once, not at each act, and not again when it has fallen a little`() {
+        val miner = worker("miner", building("mine", 0))
+        bodyAt = { StandingBody(it) }
+        begin()
+        ticks(100)
+        assertNotNull(shared.people.personOf(miner)!!.body?.location)
+        // The other skills are at the limit without a home, so that only one can rise.
+        val others = Skill.entries.filter { it != Skill.STRENGTH }.map { it to 10 }.toTypedArray()
+        service.skills.set(miner, levels(Skill.STRENGTH to 3, *others))
+        var acts = 0
+        while (levelOf(miner, Skill.STRENGTH) == 3) {
+            assertEquals(0, sparkles)
+            service.skills.learns(miner, Act.BLOCK_MINED)
+            acts++
+        }
+        assertTrue(acts > 100, "$acts")
+        assertEquals(1, sparkles)
+        repeat(20) { service.skills.learns(miner, Act.BLOCK_MINED) }
+        assertEquals(1, sparkles)
+        service.skills.set(miner, levels(Skill.STRENGTH to 3, *others))
+        repeat(acts) { service.skills.learns(miner, Act.BLOCK_MINED) }
+        assertEquals(4, levelOf(miner, Skill.STRENGTH))
+        assertEquals(1, sparkles)
     }
 }

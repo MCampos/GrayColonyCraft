@@ -3,6 +3,7 @@ package graycolonycraft.food
 import graycolonycraft.building.Body
 import graycolonycraft.building.Cell
 import graycolonycraft.building.EDGE
+import graycolonycraft.building.Job
 import graycolonycraft.building.Store
 import graycolonycraft.building.canStandAt
 import graycolonycraft.building.placeFor
@@ -20,6 +21,9 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Way
 import graycolonycraft.life.isKeptInByWeather
+import graycolonycraft.skill.COURIER
+import graycolonycraft.skill.diggingFactorOf
+import graycolonycraft.skill.walkFactorOf
 import graycolonycraft.skill.workFactorOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -58,7 +62,13 @@ private class Needs(private val shared: Shared) : Running {
         if (shared.plugin.server.getPlayer(colony.owner) == null) return
         val world = shared.worldOf(colony) ?: return
         val people = colonies.colonistsOf(colony)
-        people.forEach { shared.people.personOf(it)?.speed = speedOf(colonies.lifeOf(it), shared.workFactorOf(it)) }
+        people.forEach { who ->
+            val person = shared.people.personOf(who) ?: return@forEach
+            val life = colonies.lifeOf(who)
+            person.speed = speedOf(life, shared.workFactorOf(who))
+            person.diggingSpeed = speedOf(life, shared.diggingFactorOf(who))
+            person.walkingSpeed = shared.walkFactorOf(who)
+        }
         val store = shared.storeOf(world, colony) ?: return
         val now = (looks[colony.id] ?: 0) + 1
         looks[colony.id] = now % LOOKS
@@ -94,11 +104,17 @@ private class Needs(private val shared: Shared) : Running {
 
     override fun about(colonist: Colonist): List<String> {
         val life = colonies.lifeOf(colonist)
+        fun percent(skill: Double) = (speedOf(life, skill) * 100).roundToInt()
         val reasons = reasonsOf(life).joinToString { "${it.what} (${if (it.points > 0) "+" else ""}${it.points})" }
         return listOf(
             "Food: ${life.food.roundToInt()} of ${FULL.toInt()}" + if (isHungry(life)) ", hungry" else "",
             "Happiness: ${life.happiness.roundToInt()} of ${topOf(life).roundToInt()}: $reasons",
-            "Speed of work: ${(speedOf(life, shared.workFactorOf(colonist)) * 100).roundToInt()}%",
+            "Speed of work: ${percent(shared.workFactorOf(colonist))}%" +
+                when (life.job) {
+                    Job.BUILDER.id -> ", and ${percent(shared.diggingFactorOf(colonist))}% when it digs"
+                    COURIER -> ", and ${(shared.walkFactorOf(colonist) * 100).roundToInt()}% when it walks"
+                    else -> ""
+                },
         ) + mealsOf(life)
     }
 

@@ -33,6 +33,8 @@ import graycolonycraft.food.item
 import graycolonycraft.mine.MineFeature
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.Clickable
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.Warehouses
 import net.kyori.adventure.text.Component
@@ -967,5 +969,22 @@ internal class CrafterTest {
         assertEquals("Oak planks: 4 out of 1 oak log or stripped oak log or oak wood or stripped oak wood Taught. Click to forget it", seen[1])
         assertTrue("Chest: 1 out of 8 planks of one kind Not taught. Click to teach it" in seen)
         assertNotNull(opened)
+    }
+
+    @Test
+    fun `it learns by each step at its table, however many pieces come out of it, and not without a request`() {
+        begin("chest", "stick")
+        val learnt = Learnt(service, service.workerOf(mill)!!)
+        inventoryOf(house).put(Material.OAK_PLANKS, 10)
+        rests()
+        learnt.assertIs(0.0)
+        asked = listOf(Material.CHEST to 1)
+        rests()
+        assertEquals(1, all(Material.CHEST))
+        learnt.assertIs(Act.PIECE_MADE.points)
+        asked = listOf(Material.STICK to 4)
+        rests()
+        assertEquals(4, all(Material.STICK))
+        learnt.assertIs(2 * Act.PIECE_MADE.points)
     }
 }

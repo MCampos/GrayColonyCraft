@@ -5,6 +5,7 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.feature.Features
 import graycolonycraft.mine.workingLevel
+import org.bukkit.Bukkit
 import java.util.UUID
 
 /**
@@ -13,6 +14,9 @@ import java.util.UUID
  */
 class Learning internal constructor(private val colonies: ColonyService, known: Map<UUID, Skills>, private val changed: (UUID, Skills) -> Unit) {
     private val all = known.toMutableMap()
+
+    /** By the id of the colonist: what it has got in the last minute for acts with a limit, and in which tick. */
+    private val limited = HashMap<UUID, ArrayDeque<Pair<Int, Double>>>()
 
     /** Hears of what somebody has learnt at work: how it was before, and how it is now. */
     internal var learnt: (who: Colonist, before: Skills, after: Skills) -> Unit = { _, _, _ -> }
@@ -45,11 +49,26 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
         val life = colonies.lifeOf(who)
         if (times < 1 || life.food <= 0) return
         val needed = neededBy(who, bow = act == Act.ARROW_HIT) ?: return
+        val points = withinLimit(who, act, act.points * times)
+        if (points <= 0) return
         val hut = life.workplace?.let { buildingOf(who, it) }?.workingLevel ?: 0
         val faster = fasterWith(hut, homeOf(who)) * fasterWith(before.levelOf(Skill.INTELLIGENCE))
-        val after = before.after(act.points * times * faster, needed, limitOf(who))
+        val after = before.after(points * faster, needed, limitOf(who))
         set(who, after)
         learnt(who, before, after)
+    }
+
+    /** What of these [points] for [act] still counts in this minute, see [Act.most]. */
+    private fun withinLimit(who: Colonist, act: Act, points: Double): Double {
+        val most = act.most ?: return points
+        val now = Bukkit.getCurrentTick()
+        val last = limited.getOrPut(who.id, ::ArrayDeque)
+        while (last.isNotEmpty() && now - last.first().first >= MINUTE) last.removeFirst()
+        val left = minOf(points, most - last.sumOf { it.second })
+        // Less than this is only what is lost in adding up.
+        if (left < 1e-9) return 0.0
+        last += now to left
+        return left
     }
 
     /** Up to this level [who] can learn in its home. */
@@ -72,6 +91,7 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
 
     internal fun forget(who: Colonist) {
         all -= who.id
+        limited -= who.id
     }
 
     private companion object {

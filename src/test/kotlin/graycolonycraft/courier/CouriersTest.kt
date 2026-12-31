@@ -42,6 +42,8 @@ import graycolonycraft.fisher.FisherFeature
 import graycolonycraft.guard.GuardFeature
 import graycolonycraft.guard.Weapons
 import graycolonycraft.npc.Population
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.WarehouseFeature
 import graycolonycraft.warehouse.WarehouseWith
@@ -1313,5 +1315,52 @@ internal class CouriersTest {
         begin(mill, warehouse, high)
         until("it carries") { !handsOf(high).isEmpty && "brings" in stateOf(high) }
         assertEquals(stacks * 64, handsOf(high).count(Material.STONE))
+    }
+
+    // ---- What it learns
+
+    @Test
+    fun `it learns by each stack that it brings`() {
+        begin(mill, forge, warehouse, hut)
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        give(mill, Material.OAK_LOG, 200)
+        counted()
+        until("it carries") { handsOf(hut).count(Material.OAK_LOG) == 200 }
+        learnt.assertIs(0.0)
+        until("all is there") { counts(warehouse, Material.OAK_LOG) == 200 }
+        learnt.assertIs(4 * Act.STACK_DELIVERED.points)
+    }
+
+    @Test
+    fun `it learns nothing by what it only puts away after a stop`() {
+        begin(mill, warehouse, hut)
+        give(mill, Material.OAK_LOG, 64)
+        counted()
+        until("it carries") { handsOf(hut).count(Material.OAK_LOG) == 64 }
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        running.forEach { it.close() }
+        people.close()
+        server.scheduler.cancelTasks(plugin)
+        hands.clear()
+        bodies.clear()
+        startWork()
+        while (hut.id !in hands) server.scheduler.performOneTick()
+        until("it is there") { counts(warehouse, Material.OAK_LOG) == 64 }
+        learnt.assertIs(0.0)
+    }
+
+    @Test
+    fun `what is carried back again teaches nothing for a day, and a stack in two containers counts once`() {
+        begin(mill, forge, warehouse, hut)
+        val couriers = Couriers(shared)
+        val log = Material.OAK_LOG
+        val there = Errand(mill, warehouse, mutableMapOf(log to 100))
+        assertEquals(listOf(1, 0, 1), listOf(40, 24, 36).map { couriers.hasCome(there, log, it) })
+        assertEquals(0, couriers.hasCome(Errand(warehouse, mill, mutableMapOf(log to 64)), log, 64))
+        // Another kind, and to somewhere else.
+        assertEquals(1, couriers.hasCome(Errand(warehouse, mill, mutableMapOf(Material.BREAD to 64)), Material.BREAD, 64))
+        assertEquals(1, couriers.hasCome(Errand(warehouse, forge, mutableMapOf(log to 64)), log, 64))
+        server.scheduler.performTicks(24000)
+        assertEquals(1, couriers.hasCome(Errand(warehouse, mill, mutableMapOf(log to 64)), log, 64))
     }
 }

@@ -9,8 +9,20 @@ internal class Errand(val from: Building, val to: Building, val items: MutableMa
     /** It has taken what there was, and brings it. */
     var isLoaded = false
 
-    /** What has come to [to]. */
-    val arrived = HashSet<Material>()
+    /** It only puts away what it still has in its hands, and nobody has asked for that. */
+    var isLeftover = false
+
+    /** What has come to [to], and how many. */
+    private val counts = HashMap<Material, Int>()
+    val arrived: Set<Material> get() = counts.keys
+
+    /** [count] more of [type] have come. The answer is how many stacks that has begun: one that goes into two chests is still one. */
+    fun hasCome(type: Material, count: Int): Int {
+        val before = counts[type] ?: 0
+        counts[type] = before + count
+        fun stacks(some: Int) = (some + type.maxStackSize - 1) / type.maxStackSize
+        return stacks(before + count) - stacks(before)
+    }
 }
 
 /** [to] lacks [count] of [type]. */

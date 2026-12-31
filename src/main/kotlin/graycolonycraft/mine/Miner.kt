@@ -18,6 +18,7 @@ import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.lumber.isLoadedAround
 import graycolonycraft.lumber.position
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -282,7 +283,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         }
         if (!shaft.isRock(block)) throw Ends("${block.describe()} is in the way, and it may be somebody's", block)
         if (!breaks(block)) return false
-        if (!takeAway(block, owner, ItemStack.of(Material.IRON_PICKAXE))) throw Ends("another plugin or a protected area refuses ${block.describe()}")
+        if (!mines(block, owner)) throw Ends("another plugin or a protected area refuses ${block.describe()}")
         wentWell()
         return true
     }
@@ -312,6 +313,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         if (!breaks(block)) return
         findsLeft--
         hands.add(Finds.one(at.building.workingLevel, random), 1)
+        learns(Act.ROCK_SEARCHED)
         wear(block)
         pause(FIND_TICKS)
         wentWell()

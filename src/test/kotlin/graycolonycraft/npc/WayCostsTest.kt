@@ -132,4 +132,18 @@ class WayCostsTest {
         // Who flees does not try the dry way first.
         assertEquals(cheap, Wading().next(at(0.5), at(9.5), walking = false, flees = true))
     }
+
+    @Test
+    fun `who has not got there in a hurry goes at the usual pace, until it is there`() {
+        MockBukkit.mock()
+        val world = WorldMock(Material.GRASS_BLOCK, 69)
+        fun at(x: Double) = Location(world, x, 70.0, 0.5)
+        val wading = Wading()
+        wading.next(at(0.5), at(20.5), walking = false, flees = false)
+        assertEquals(1.3f, wading.paceOf(1.3f))
+        wading.next(at(8.5), at(20.5), walking = false, flees = false)
+        assertEquals(1f, wading.paceOf(1.3f))
+        wading.next(at(20.5), at(0.5), walking = false, flees = false)
+        assertEquals(1.3f, wading.paceOf(1.3f))
+    }
 }

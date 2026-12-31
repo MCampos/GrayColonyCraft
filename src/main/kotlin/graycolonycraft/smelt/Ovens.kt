@@ -120,9 +120,9 @@ internal class Ovens(private val hands: Hands, private val hut: () -> Building, 
         return true
     }
 
-    /** Takes what is done into the hands, and [alsoRaw] what is not, when nothing burns under it. */
-    fun empty(world: World, place: BlockPosition, alsoRaw: Boolean = false) {
-        val oven = ovenAt(world, place) ?: return
+    /** Takes what is done into the hands, and [alsoRaw] what is not, when nothing burns under it. The answer is how many pieces were done. */
+    fun empty(world: World, place: BlockPosition, alsoRaw: Boolean = false): Int {
+        val oven = ovenAt(world, place) ?: return 0
         val raw = oven.raw
         val takesRaw = raw != null && alsoRaw && !oven.burns && oven.fuel == null
         val done = oven.done
@@ -133,6 +133,7 @@ internal class Ovens(private val hands: Hands, private val hut: () -> Building, 
         if (takesRaw) hands.addKnown(raw.type, raw.amount)
         val left = if (raw == null || takesRaw) 0 else raw.amount
         remember(place, raw?.let { SMELTS.makes.getValue(it.type) }, left)
+        return done?.amount ?: 0
     }
 
     private class Things(val product: Material, val count: Int)

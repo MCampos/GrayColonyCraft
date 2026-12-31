@@ -14,6 +14,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -98,7 +99,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         }
         // After a start it does not know any more where that was to go, and food may have been forbidden on the way.
         val now = errand?.takeUnless { shared.goods.isForbidden(it.to, hands.contents.keys) }
-            ?: Errand(hut, house ?: hut, mutableMapOf()).also { it.isLoaded = true; errand = it; goal = null }
+            ?: Errand(hut, house ?: hut, mutableMapOf()).also { it.isLoaded = true; it.isLeftover = true; errand = it; goal = null }
         if (now.isLoaded) bring(world, now, listOfNotNull(now.to, house, hut).distinctBy { it.id }, owner) else collect(world, now)
     }
 
@@ -168,12 +169,12 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         for (type in types) {
             val before = hands.count(type)
             hands.putInto(chest, type)
-            if (chest.building.id == errand.to.id && hands.count(type) < before) all.hasCome(errand, type, before - hands.count(type))
+            if (chest.building.id == errand.to.id && hands.count(type) < before) hasBrought(errand, type, before - hands.count(type))
         }
         val tool = hands.tool
         if (tool != null && chest.putTool(tool)) {
             hands.tool = null
-            if (chest.building.id == errand.to.id) all.hasCome(errand, tool.type, 1)
+            if (chest.building.id == errand.to.id) hasBrought(errand, tool.type, 1)
             if (!tool.isUsable) {
                 val message = "The courier has brought the ${nameOf(tool.type)} of the ${title(errand.from)} to the ${title(chest.building)}: it is almost broken. Please repair it."
                 owner.sendMessage(text(message, NamedTextColor.YELLOW))
@@ -182,6 +183,11 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         if (hands.isEmpty && hands.tool == null) finish()
         gotOnAt = now()
         pause(HANDLE)
+    }
+
+    private fun hasBrought(errand: Errand, type: Material, count: Int) {
+        val stacks = all.hasCome(errand, type, count)
+        if (stacks > 0) learns(Act.STACK_DELIVERED, stacks)
     }
 
     companion object {

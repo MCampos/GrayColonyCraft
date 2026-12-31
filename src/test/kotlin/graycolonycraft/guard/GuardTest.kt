@@ -26,6 +26,8 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.ClickMenu
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Bukkit
 import org.bukkit.Location
@@ -1288,5 +1290,50 @@ internal class GuardTest {
         world.time = 19000
         assertEquals(listOf(true), onDuty())
         assertNotEquals(0, service.colonistsOf(home).size)
+    }
+
+    @Test
+    fun `it learns by a blow that hurts, up to a limit in each minute, and not by one that does not`() {
+        standsReady(ItemStack.of(Material.IRON_SWORD))
+        strength = 0.0
+        val learnt = Learnt(service, guard)
+        val foe = Foe(0.5, -25.5)
+        until("it strikes") { struck.size >= 3 }
+        learnt.assertIs(0.0)
+        strength = 0.01
+        val before = struck.size
+        until("it has hurt it") { struck.size == before + 3 }
+        learnt.assertIs(3 * Act.BLOW.points)
+        until("it has struck often", 60) { struck.size == before + 20 }
+        learnt.assertIs(Act.BLOW.most!!)
+        assertTrue(foe.isValid)
+    }
+
+    @Test
+    fun `it learns by an arrow that hurts a foe, and not by one that hits somebody else or is refused`() {
+        standsReady(ItemStack.of(Material.BOW), ItemStack.of(Material.ARROW, 64))
+        val learnt = Learnt(service, guard, bow = true)
+        val foe = Foe(0.5, -35.5)
+        until("it shoots") { shots > 0 }
+        learnt.assertIs(0.0)
+        val arrow = world.entities.filterIsInstance<org.bukkit.entity.AbstractArrow>().first()
+        arrow.shooter = bodyOf().entity
+        foe.remove()
+        val other = Foe(40.5, 40.5)
+        @Suppress("UnstableApiUsage", "DEPRECATION")
+        fun hits(whom: Entity, damage: Double = 3.0, isRefused: Boolean = false) {
+            val source = org.bukkit.damage.DamageSource.builder(org.bukkit.damage.DamageType.ARROW).withCausingEntity(bodyOf().entity).withDirectEntity(arrow).build()
+            val event = org.bukkit.event.entity.EntityDamageByEntityEvent(arrow, whom, EntityDamageEvent.DamageCause.PROJECTILE, source, damage)
+            event.isCancelled = isRefused
+            server.pluginManager.callEvent(event)
+        }
+        hits(player)
+        hits(other, damage = 0.0)
+        hits(other, isRefused = true)
+        learnt.assertIs(0.0)
+        hits(other)
+        learnt.assertIs(Act.ARROW_HIT.points)
+        repeat(20) { hits(other) }
+        learnt.assertIs(Act.ARROW_HIT.most!!)
     }
 }

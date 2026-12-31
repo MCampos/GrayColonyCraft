@@ -164,6 +164,9 @@ class Population internal constructor(
     fun personOf(who: Colonist): Person? =
         colonies.all().find { it.id == who.colony }?.let(::residentsOf)?.find { it.colonist.id == who.id }?.person
 
+    /** Who is seen as [person], or null. */
+    internal fun colonistOf(person: Person): Colonist? = residents.values.find { it.person === person }?.colonist
+
     /** A body for somebody who is no colonist, with [name] above its head. Nothing here knows of it afterwards: who asks looks after it and removes it. */
     internal fun guest(id: UUID, name: String, place: Location): Body? =
         // Only for the call. It is in no list and is never stored.

@@ -143,7 +143,9 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         if (!citizensRuns() || people == null) return InstantBuilder
         val person = people.builderFor(site) ?: return NobodyBuilds
         val building = colonies?.run { all().flatMap(::buildingsOf).find { it.corner == site.corner } }
-        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true)
+        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true) { act ->
+            people.colonistOf(person)?.let { colonies?.skills?.learns(it, act) }
+        }
     }
 
     /** From bukkit.yml. The API does not tell what the Paper settings of a single world say instead. */
