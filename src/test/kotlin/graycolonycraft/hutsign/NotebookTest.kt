@@ -53,6 +53,8 @@ internal class NotebookTest {
         val over = matter.with("${Notebook.OVER}no seeds", 3)
         assertEquals(listOf(News(4, "No seeds", 3)), over.with("No seeds", 4).news)
         assertEquals(3, over.with("Something else", 4).news.size)
+        val learnt = Notebook().with("Anna reached Strength level 5", 1).with("Anna reached Strength level 6", 2).with("Ben reached Strength level 6", 3)
+        assertEquals(listOf("Ben reached Strength level 6", "Anna reached Strength level 6"), learnt.news.map { it.words })
         val many = (1..50).fold(Notebook()) { all, i -> all.with("News $i", i.toLong()) }
         assertEquals(Notebook.KEPT, many.news.size)
         assertEquals("News 50", many.news.first().words)

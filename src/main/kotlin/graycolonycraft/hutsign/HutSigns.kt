@@ -189,7 +189,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
             for ((id, who) in now.workers) {
                 val then = last.workers[id]
                 if (then == null) news += "${who.name} started to work here"
-                else if (then.skill == who.skill && who.level > then.level) news += "${who.name} reached ${who.skill} level ${who.level}"
+                else if (then.skill == who.skill && who.level > then.level) news += "${who.name}${Notebook.REACHED}${who.skill} level ${who.level}"
             }
             (now.recipes - last.recipes).mapTo(news) { "Recipe taught: ${nameOf(it)}" }
             (last.recipes - now.recipes).mapTo(news) { "Recipe forgotten: ${nameOf(it)}" }

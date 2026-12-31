@@ -21,7 +21,10 @@ internal data class State(val level: Int, val workers: Map<UUID, Seen>, val reci
  * in which the building begins, so it is saved with the blocks. Only for looking at: what cannot be read is left out.
  */
 internal data class Notebook(val sign: BlockPosition? = null, val state: State? = null, val news: List<News> = emptyList()) {
-    /** The same thing twice in a row is one entry. So is a matter that has come again after it was over. */
+    /**
+     * The same thing twice in a row is one entry. So is a matter that has come again after it was over. Of several new levels in a row only the last one
+     * stays: a beginner learns so fast that nothing else would be left.
+     */
     fun with(words: String, at: Long): Notebook {
         val clean = words.replace('\n', ' ')
         val last = news.firstOrNull()
@@ -29,10 +32,14 @@ internal data class Notebook(val sign: BlockPosition? = null, val state: State? 
         val new = when {
             last?.words == clean -> listOf(last.copy(at = at, count = last.count + 1)) + news.drop(1)
             before?.words == clean && last!!.words.startsWith(OVER) -> listOf(before.copy(at = at, count = before.count + 1)) + news.drop(2)
+            last != null && isNextOf(last.words, clean) -> listOf(News(at, clean)) + news.drop(1)
             else -> listOf(News(at, clean)) + news
         }
         return copy(news = new.take(KEPT))
     }
+
+    /** As in "Anna reached Strength level 5" and then 6. */
+    private fun isNextOf(last: String, words: String) = REACHED in words && last.substringBeforeLast(' ') == words.substringBeforeLast(' ')
 
     private fun lines(): List<String> {
         val place = sign?.let { "sign;${it.x};${it.y};${it.z}" }
@@ -67,6 +74,9 @@ internal data class Notebook(val sign: BlockPosition? = null, val state: State? 
 
         /** With this the news begin that something is over. */
         const val OVER = "Settled: "
+
+        /** With this in them they tell of a new level of somebody. */
+        const val REACHED = " reached "
 
         private fun keyOf(building: UUID) = NamespacedKey("graycolonycraft", "hut_$building")
 

@@ -160,7 +160,7 @@ internal class BoardTest : HallTest() {
         assertTrue("Beds: 0 for 4 colonists, 4 missing" in reply("colony info"))
         assertEquals("Nothing is ordered", front("Building now").joinToString(" ").trim())
         // The same request as in the menu.
-        assertEquals("4 bread, for the colonists, to eat", front("Missing").joinToString(" ").trim())
+        assertEquals("4 bread, for the colonists, to eat: nobody has it", front("Missing").joinToString(" ").trim())
         assertEquals("For 0.0 days", front("Food")[0])
         assertTrue("Food: enough for 0.0 days" in reply("colony info"))
         assertEquals(Mood.NEEDS_OWNER, moodOf("Food"))
