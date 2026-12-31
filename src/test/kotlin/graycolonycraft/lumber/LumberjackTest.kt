@@ -679,6 +679,18 @@ internal class LumberjackTest {
         until("it has looked everywhere") { state == NO_TREE }
     }
 
+    @Test
+    fun `it fells a real grove whose neighbours were felled before, over a stop in the middle of a tree`() {
+        begin()
+        val roots = world.growRecorded(8, 8)
+        val logs = (8..22).flatMap { x -> (GROUND + 1..GROUND + 17).flatMap { y -> (8..22).map { z -> world.getBlockAt(x, y, z) } } }.standing()
+        until("some of it is home", 900) { wood() >= 40 && state.startsWith("the lumberjack fells") && broken_.size > 45 }
+        restart()
+        until("all the wood is home", 2400) { wood() == logs.size }
+        assertEquals(emptyList<Block>(), logs.standing())
+        assertEquals(emptyList<Block>(), roots.filter { it.type != Material.OAK_SAPLING })
+    }
+
     /** Beside a building it plants elsewhere, and the rest of the grove has nothing in the place of the first ones. */
     @Test
     fun `a grove that cannot stay where it is is felled to the last tree, also over a stop`() {
