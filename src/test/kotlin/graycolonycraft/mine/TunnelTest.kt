@@ -52,6 +52,7 @@ import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
+import org.mockbukkit.mockbukkit.block.BlockMock
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
@@ -125,6 +126,9 @@ internal class TunnelTest {
     private val placed = mutableListOf<Pair<Block, Material>>()
     private val wrong = mutableListOf<String>()
     private var others = emptyList<Running>()
+
+    /** How often somebody has looked at the barrel of the mine. */
+    private var reads = 0
     private var opened: (LookOnly) -> Unit = {}
     private var refuses: (Cancellable, Block) -> Boolean = { _, _ -> false }
 
@@ -138,6 +142,10 @@ internal class TunnelTest {
         world = object : WorldMock(Material.STONE, 69) {
             override fun save() = Unit
             override fun getHumidity(x: Int, y: Int, z: Int) = 0.4
+            override fun getBlockAt(x: Int, y: Int, z: Int): BlockMock {
+                if (x == -7 && y == 70 && z == 0) reads++
+                return super.getBlockAt(x, y, z)
+            }
         }
         server.addWorld(world)
         for (x in -3..2) for (z in -3..2) world.loadChunk(x, z)
@@ -663,6 +671,27 @@ internal class TunnelTest {
         post.type = Material.AIR
         until("it is there again") { post.type == Material.OAK_FENCE }
         assertEquals(25, placedOf(Material.OAK_FENCE))
+    }
+
+    @Test
+    fun `however many supports are lacking, one look asks its chest a few times only, and what comes into it is seen`() {
+        begin()
+        for (tunnel in all) {
+            cellsOf(tunnel, 8).forEach { it.type = Material.AIR; Dug.add(it) }
+            // Nothing more is dug there.
+            tunnel.told = Tunnel.Told(8, 1, true)
+        }
+        assertEquals(4 * 2 * 8, all.sumOf { it.lacking().size })
+        var most = 0
+        repeat(600) {
+            reads = 0
+            server.scheduler.performTicks(2)
+            most = maxOf(most, reads)
+        }
+        assertTrue(most in 1..40, "$most")
+        assertEquals(0, placed.size)
+        give(8)
+        until("all supports are there") { all.all { it.lacking().isEmpty() } }
     }
 
     @Test

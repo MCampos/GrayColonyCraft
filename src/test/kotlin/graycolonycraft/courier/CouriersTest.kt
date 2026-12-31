@@ -70,6 +70,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
 import java.util.UUID
+import kotlin.random.Random
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -260,10 +261,10 @@ internal class CouriersTest {
     }
 
     /** Two couriers, who both look for something to do. A new colony has too few people for that. */
-    private fun beginWithTwo() {
-        storage.colonists += Colonist.NAMES.take(6).mapIndexed { i, name -> Colonist(UUID.randomUUID(), colony.id, name, Instant.EPOCH.plusSeconds(i.toLong())) }
+    private fun beginWithTwo(people: Int = 6, isIdle: Boolean = true) {
+        storage.colonists += Colonist.NAMES.take(people).mapIndexed { i, name -> Colonist(UUID.randomUUID(), colony.id, name, Instant.EPOCH.plusSeconds(i.toLong())) }
         begin(mill, forge, warehouse, hut, second)
-        until("both look for work") { listOf(hut, second).all { "there is nothing to carry" in stateOf(it) } }
+        if (isIdle) until("both look for work") { listOf(hut, second).all { "there is nothing to carry" in stateOf(it) } }
     }
 
     private fun startWork() {
@@ -809,6 +810,33 @@ internal class CouriersTest {
         // Long enough for a second one who is on his way.
         ticks(600)
         assertEquals(3 to 2, counts(mill, Material.IRON_INGOT) to visits.size, "$visits")
+    }
+
+    /** After each tick [look] sees that nothing is there twice or gone. */
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2, 3, 4])
+    fun `two couriers empty many huts, bring each what it asks for, and see what somebody puts in or takes out meanwhile`(seed: Int) {
+        val huts = List(10) { building(Sheds.types[it % 2], -60 + 10 * it, -50) }
+        val random = Random(seed)
+        val kinds = listOf(Material.OAK_LOG, Material.STONE, Material.IRON_INGOT, Material.BREAD, Material.COAL)
+        for (one in huts) for (type in kinds) if (random.nextBoolean()) give(one, type, random.nextInt(1, 200))
+        give(warehouse, Material.COAL, 90)
+        give(warehouse, Material.BREAD, 40)
+        beginWithTwo(people = 16, isIdle = false)
+        val wanted = listOf(Triple(huts[1], Material.COAL, 90), Triple(huts[4], Material.BREAD, 40))
+        // So much is asked for as is not there.
+        fun ask() {
+            Sheds.asked = wanted.map { (to, type, count) -> Request(type.key.key, count - counts(to, type), "somebody", to) }.filter { it.count > 0 }
+        }
+        val stays = wanted.map { (to, type) -> to to type }
+        fun isOver() = huts.all { one -> kinds.all { type -> one to type in stays || counts(one, type) == 0 } }
+        until("the first things are carried", 300) { ask(); visits.size >= 6 }
+        // One takes everything out of a hut, and puts something new into another one.
+        boxes(huts[9]).forEach { it.clear() }
+        give(huts[0], Material.GOLD_INGOT, 5)
+        counted()
+        until("all is carried", 1800) { ask(); isOver() && counts(warehouse, Material.GOLD_INGOT) == 5 }
+        for ((to, type, count) in wanted) assertTrue(counts(to, type) >= count, "$type")
     }
 
     @Test
