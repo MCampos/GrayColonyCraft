@@ -87,6 +87,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
     private fun shaftIn(world: World) = Shaft(world, at.building.site) { at.colonies.all().flatMap(at.colonies::buildingsOf).filter { it.type == MineFeature.TYPE } }
 
     override fun work(world: World, owner: Player) {
+        countsAnew()
         val shaft = shaftIn(world)
         val store = store(world)
         if (hands.contents.values.sum() - Tunnel.SUPPORT.keys.sumOf(::carries) >= LOAD) bringing = true
@@ -202,8 +203,8 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         shaft.holder(d).let { if (!Shaft.isWall(it)) return true.also { _ -> close(world, owner, shaft, store, it) } }
         val new = d > shaft.ladders
         if (!new && hands.count(Material.LADDER) == 0) {
-            if (isBrought(store, "ladder", 1)) throw awaits("ladders")
-            if (store.count("ladder") == 0) throw Waits("a ladder is missing at ${block.place()}, and ${store.name} has none", told = true, brief = "no ladder", todo = "Put ladders into $house")
+            if (comes(store, "ladder", 1)) throw awaits("ladders")
+            if (inStore(store).count("ladder") == 0) throw Waits("a ladder is missing at ${block.place()}, and ${store.name} has none", told = true, brief = "no ladder", todo = "Put ladders into $house")
             wanted = "ladder"
             return true
         }
@@ -254,7 +255,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
                 continue
             }
             if (!new && hands.count(Material.TORCH) == 0) {
-                if (isBrought(store, "torch", 1) || store.count("torch") == 0) continue
+                if (comes(store, "torch", 1) || inStore(store).count("torch") == 0) continue
                 wanted = "torch"
                 return true
             }
@@ -292,7 +293,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         if (!world.isLoadedAround(hole.x, hole.z, Shaft.AROUND)) throw Waits("the land around its shaft is not loaded, because nobody is near")
         shaft.signOfPlayers(hole)?.let { throw Ends("there is a hole at ${hole.place()}, and ${it.describe()} near it may be somebody's", it) }
         if (hands.count(Material.COBBLESTONE) == 0) {
-            if (store.count(COBBLESTONE) == 0) throw Ends("it needs cobblestone to close the hole at ${hole.place()}")
+            if (inStore(store).count(COBBLESTONE) == 0) throw Ends("it needs cobblestone to close the hole at ${hole.place()}")
             wanted = COBBLESTONE
             return
         }

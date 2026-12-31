@@ -13,10 +13,14 @@ import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import java.util.IdentityHashMap
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** What the names mean that were asked for so far. The game takes long to find that out, and it never changes. */
+private val materials = ConcurrentHashMap<String, Material>()
 
 /** One [item], a name as in [Step.item], as it comes fresh from the game. */
 internal fun plain(item: String): ItemStack =
-    ItemStack.of(requireNotNull(Material.matchMaterial(item)) { "there is no item $item" })
+    ItemStack.of(materials[item] ?: requireNotNull(Material.matchMaterial(item)) { "there is no item $item" }.also { materials[item] = it })
 
 /** How many of an item there are, named as in [Step.item]. */
 internal interface Counts {
@@ -277,7 +281,9 @@ internal class Several(
     private val goal: Store get() = into.run { find { it.hasRoom() } ?: firstOrNull() } ?: first
     override val building: Building get() = goal.building
     override val chest: BlockPosition get() = goal.chest
-    override val whyNot: String? get() = if (from.isEmpty()) first.whyNot else null
+
+    /** All the others are asked only when the first one cannot be used. */
+    override val whyNot: String? get() = first.whyNot?.takeIf { from.isEmpty() }
 
     override fun count(item: String): Int = from.sumOf { it.count(item) }
 
