@@ -10,6 +10,7 @@ import graycolonycraft.building.InstantBuilder
 import graycolonycraft.building.Job
 import graycolonycraft.building.Look
 import graycolonycraft.building.Stores
+import graycolonycraft.building.isBeside
 import graycolonycraft.building.jobsOf
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
@@ -29,6 +30,9 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Chest
+import org.bukkit.entity.Entity
+import org.bukkit.event.player.PlayerInteractEntityEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
@@ -56,7 +60,16 @@ internal class GrowthTest {
     private class FakeBody(start: Location, var name: String) : Body {
         private var at = start.clone()
         var size = 1.0
-        override val location get() = at.clone()
+
+        /** Dead, or taken out of the world by somebody else. */
+        var lost = false
+        var removed = false
+
+        /** It cannot be removed. */
+        var sticks = false
+        var looksLike: Entity? = null
+        override val location get() = at.clone().takeUnless { lost || removed }
+        override fun isSeenAs(entity: Entity) = entity == looksLike
         override val walking get() = false
         override fun walkTo(place: Location, slowly: Boolean) {
             at = place.clone()
@@ -69,7 +82,10 @@ internal class GrowthTest {
         override fun resize(size: Double) {
             this.size = size
         }
-        override fun remove() = Unit
+        override fun remove() {
+            check(!sticks) { "it sticks" }
+            removed = true
+        }
     }
 
     private class Storage : MemoryStorage() {
@@ -111,6 +127,9 @@ internal class GrowthTest {
     private val storage = Storage()
     private val stored = LinkedBlockingQueue<Runnable>()
     private val bodies = HashMap<UUID, FakeBody>()
+
+    /** Every body that a traveller has had. */
+    private val travellers = mutableListOf<FakeBody>()
     private var opened: ClickMenu? = null
     private var seen = false
 
@@ -156,7 +175,7 @@ internal class GrowthTest {
     private fun launch() {
         service = ColonyService(storage, stored::add, plugin.logger)
         val stores = Stores(service)
-        val people = Population(plugin, service) { who, name, place -> if (seen) FakeBody(place, name).also { bodies[who.id] = it } else null }
+        val people = Population(plugin, service) { who, name, place -> if (seen) FakeBody(place, name).also { if (name == "Traveler") travellers += it else bodies[who.id] = it } else null }
         val builds = Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }
         growth = GrowthFeature.start(Shared(plugin, service, builds, stores, people, { emptyList() }, { _, menu -> opened = menu as ClickMenu }))!!
         people.start()
@@ -392,7 +411,7 @@ internal class GrowthTest {
         minutes(DAY_MINUTES - 1)
         val told = messages()
         assertEquals(1, told.count { "A traveler has arrived at the Town Hall of Alpha" in it }, "$told")
-        assertEquals(1, told.count { "Use the lectern there to answer within 20 minutes." in it }, "$told")
+        assertEquals(1, told.count { "Use the lectern at -42, 70, 10 to answer within 20 minutes." in it }, "$told")
         assertEquals("A traveler will wait at the Town Hall for 1 more minute", growth.info(colony).single())
         assertEquals("A traveler waits" to "Answer the traveler at the Town Hall", growth.calls(colony).single().let { it.brief to it.todo })
         minutes(1)
@@ -548,6 +567,147 @@ internal class GrowthTest {
         minutes(BETWEEN_TRAVELLERS - 1)
         assertTrue(growth.menu(colony).isEmpty())
         assertEquals(4, people.size)
+    }
+
+    // ---- The traveller as he is seen
+
+    private fun seconds(count: Int) = server.scheduler.performTicks(20L * count)
+    private val there get() = travellers.filterNot { it.removed }
+    private fun FakeBody.spot() = location!!.let { Triple(it.blockX, it.blockY, it.blockZ) }
+
+    /** The Town Hall looks south from -40, 70, 10, so its front is at z = 10 and its lectern at x = -42. */
+    private fun beginWithSeenTraveller(vararg more: Building) {
+        seen = true
+        for (x in -5..-3) for (z in -1..2) world.loadChunk(x, z)
+        for (x in -60..-31) for (z in 0..30) world.getBlockAt(x, 69, z).type = Material.STONE
+        beginWithTraveller(*residence(3), *more)
+        seconds(1)
+        there.single().looksLike = server.addPlayer("Body")
+    }
+
+    private fun useOn(body: FakeBody, by: PlayerMock = player, hand: EquipmentSlot = EquipmentSlot.HAND) =
+        PlayerInteractEntityEvent(by, body.looksLike!!, hand).also(server.pluginManager::callEvent)
+
+    @Test
+    fun `while a traveller waits somebody stands beside the lectern, who is no colonist, and goes with him`() {
+        beginWithSeenTraveller()
+        assertEquals(Triple(-40, 70, 9), there.single().spot())
+        assertEquals("Traveler", there.single().name)
+        assertEquals(4, people.size)
+        assertTrue(messages().any { "Right-click the traveler near the lectern at -42, 70, 10, or use the lectern, to answer within 20 minutes." in it })
+        minutes(DAY_MINUTES - 1)
+        assertEquals(1, travellers.size)
+        assertEquals(1, there.size)
+        minutes(1)
+        assertTrue(there.isEmpty())
+        seconds(5)
+        assertEquals(1, travellers.size)
+    }
+
+    @Test
+    fun `a click of the owner opens the page, and who is sent away or taken in is gone at once`() {
+        beginWithSeenTraveller()
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 8))
+        val body = there.single()
+        assertTrue(useOn(body, hand = EquipmentSlot.OFF_HAND).isCancelled)
+        assertNull(opened)
+        assertTrue(useOn(body).isCancelled)
+        assertEquals("A traveler", opened!!.title)
+        opened!!.at(1)!!(player)
+        assertTrue(there.isEmpty())
+        flush()
+        seconds(5)
+        assertEquals(5, people.size)
+        assertEquals(1, travellers.size)
+        minutes(BETWEEN_TRAVELLERS + 1)
+        assertEquals(1, there.size)
+        click(answers()[2])
+        assertTrue(there.isEmpty())
+    }
+
+    @Test
+    fun `others than the owner cannot answer`() {
+        beginWithSeenTraveller()
+        val other = server.addPlayer("Other")
+        while (other.nextComponentMessage() != null) Unit
+        assertTrue(useOn(there.single(), other).isCancelled)
+        assertNull(opened)
+        val told = PlainTextComponentSerializer.plainText().serialize(other.nextComponentMessage()!!)
+        assertEquals("The traveler is waiting for an answer from the owner of Alpha.", told)
+    }
+
+    @Test
+    fun `he makes room for a block, for what hurts and for a building, and without a place he is not seen`() {
+        beginWithSeenTraveller()
+        world.getBlockAt(-40, 70, 9).type = Material.STONE
+        seconds(1)
+        val second = there.single().spot()
+        assertFalse(second == Triple(-40, 70, 9))
+        world.getBlockAt(second.first, 69, second.third).type = Material.MAGMA_BLOCK
+        seconds(1)
+        val third = there.single().spot()
+        assertFalse(third == second)
+        // A building is ordered where he stands.
+        val corner = BlockPosition(world.key.toString(), third.first, third.second, third.third)
+        val ordered = building(Blueprints.LUMBERJACKS_HUT.name, 0).copy(corner = corner, state = BuildingState.UNDER_CONSTRUCTION)
+        service.add(ordered) {}
+        flush()
+        seconds(1)
+        assertTrue(ordered.site.isBeside(ordered.design!!, there.single().location!!.x, there.single().location!!.z, 0.3))
+        assertEquals(1, travellers.size)
+        // Otherwise he would stand on it.
+        world.getBlockAt(-40, 70, 9).type = Material.AIR
+        for (x in -60..-31) for (z in 0..30) world.getBlockAt(x, 69, z).type = Material.AIR
+        seconds(1)
+        assertTrue(there.isEmpty())
+        assertEquals(1, growth.menu(colony).size)
+        for (x in -60..-31) for (z in 0..30) world.getBlockAt(x, 69, z).type = Material.STONE
+        seconds(1)
+        assertEquals(1, there.size)
+    }
+
+    @Test
+    fun `who is killed comes again, and there are never two`() {
+        beginWithSeenTraveller()
+        val first = there.single()
+        first.lost = true
+        first.sticks = true
+        seconds(10)
+        assertEquals(listOf(first), travellers)
+        first.sticks = false
+        seconds(2)
+        assertTrue(first.removed)
+        assertEquals(1, there.size)
+        assertEquals(2, travellers.size)
+    }
+
+    @Test
+    fun `he goes with his chunk and comes back with it`() {
+        beginWithSeenTraveller()
+        world.unloadChunk(-3, 0)
+        assertFalse(world.isChunkLoaded(-3, 0))
+        seconds(1)
+        assertTrue(there.isEmpty())
+        assertFalse(world.isChunkLoaded(-3, 0))
+        world.loadChunk(-3, 0)
+        seconds(1)
+        assertEquals(1, there.size)
+    }
+
+    @Test
+    fun `he goes with the Town Hall, and when the plugin stops`() {
+        beginWithSeenTraveller()
+        val hall = service.buildingsOf(colony).single { it.type == Blueprints.TOWN_HALL.name }
+        service.remove(hall) {}
+        flush()
+        seconds(1)
+        assertTrue(there.isEmpty())
+        service.add(hall) {}
+        flush()
+        seconds(1)
+        assertEquals(1, there.size)
+        growth.close()
+        assertTrue(there.isEmpty())
     }
 
     // ---- The limit
