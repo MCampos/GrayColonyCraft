@@ -59,6 +59,7 @@ internal class Lumberjacks(
     private var turn = 0
 
     fun start() {
+        GrownTrees.readAgain()
         plugin.server.pluginManager.registerEvents(this, plugin)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), LOOK_TICKS.toLong(), LOOK_TICKS.toLong())
     }

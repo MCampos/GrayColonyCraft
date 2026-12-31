@@ -1,9 +1,14 @@
 package graycolonycraft.lumber
 
 import org.bukkit.Axis
+import org.bukkit.Bukkit
+import org.bukkit.Chunk
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
+import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.data.Orientable
+import org.bukkit.persistence.PersistentDataType
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.max
@@ -25,7 +30,7 @@ private const val MOST_BRANCHES = 1000
 /** So many blocks are looked at for one tree, besides those at its crown. */
 private const val MOST_LOOKS = 100_000
 
-/** So near a trunk every other one that hangs together with it has to be that of a tree too. */
+/** The roots of neighbours are at most so much higher or lower. */
 private const val NEAR = 4
 
 /** The trunk of a tree that grew is at least so high, and that of a spruce of two by two: its crown alone would not tell it from a post. */
@@ -34,6 +39,10 @@ private const val HIGH_SPRUCE = 13
 
 /** So far from a root the crown of its tree has leaves that [Crown] asks for. */
 private const val CROWN_REACH = 3
+
+/** So many columns of a round crown may be bare on one side, when so many trees with whole crowns touch it. */
+private const val LOST = 4
+private const val WITNESSES = 3
 
 /** A level of a [Crown] that reaches two blocks away from the trunk, with its corners. */
 private const val SQUARE = 3
@@ -84,8 +93,6 @@ internal class Trunk(val kind: TreeKind, val roots: List<Block>, val stem: Set<B
 
     /** So a tree stands on the ground: with its trunk, and with nothing else. */
     fun isAllThatStandsOf(logs: Set<Block>) = logs.none { it !in roots && (it.y <= floor || it.getRelative(0, -1, 0).type in ground) }
-
-    fun awayFrom(other: Trunk) = roots.minOf { a -> other.roots.minOf { b -> max(abs(a.x - b.x), abs(a.z - b.z)) } }
 }
 
 /** The [logs] of one trunk, what is [around] them, and the other trunks [beside] them. [isKnown]: neither too many nor too far away. */
@@ -225,40 +232,59 @@ internal class Grove(private val start: Block) {
     }
 
     /**
-     * Whether everything that hangs together with [trunk] near by is a tree that grew, as far as one can see: else some of it may be a building,
-     * and the leaves above that may be those of this tree.
+     * Whether [trunk] and all whose logs touch its own are trees that grew, as far as one can see: else some of it may be a building, and the leaves
+     * above that may be those of this tree. One further away that is none keeps only those that touch it.
      */
     fun isAmongTrees(trunk: Trunk): Boolean {
         val beside = limbsOf(trunk).beside
-        if (beside.isEmpty()) return true
-        val seen = linkedSetOf(trunk).apply { addAll(beside) }
-        val next = ArrayDeque(seen)
-        while (next.isNotEmpty()) {
-            val one = next.removeFirst()
-            if (isTooLarge || !looksGrown(one)) return false
-            limbsOf(one).beside.filterTo(next) { it.awayFrom(trunk) <= NEAR && seen.add(it) }
-        }
-        return true
+        return beside.isEmpty() || (beside + trunk).all { !isTooLarge && looksGrown(it) }
     }
 
     /** Stricter than for a tree that stands alone: here the leaves may be those of a neighbour. */
-    private fun looksGrown(trunk: Trunk): Boolean {
+    private fun looksGrown(trunk: Trunk): Boolean = isSound(trunk) && (hasCrown(trunk) || lostSideOf(trunk) != null)
+
+    /** Whether it stands as a tree does and nothing is at it that does not grow. This says nothing of its crown. */
+    private fun isSound(trunk: Trunk): Boolean {
         val its = limbsOf(trunk)
         val kind = trunk.kind
         if (!its.isKnown || !trunk.isWhole || trunk.stem.size < (if (kind == TreeKind.SPRUCE && trunk.roots.size > 1) HIGH_SPRUCE else HIGH) * trunk.roots.size) return false
         if (!trunk.isAllThatStandsOf(its.logs)) return false
         if (!kind.lie && !its.logs.all(Block::isUpright)) return false
         if (its.around.any { it.type != Material.BEE_NEST && TreeKind.of(it.type) == null && isForeign(it, trunk.floor) }) return false
+        return its.logs.none { it in PlacedLogs }
+    }
+
+    private fun hasCrown(trunk: Trunk): Boolean {
         val isThick = trunk.roots.size > 1
+        val logs = limbsOf(trunk).logs
         // The trunk of some thick kinds bends, so theirs is looked for among all logs.
-        val top = if (!isThick) trunk.stem.maxBy { it.y } else its.logs.sortedByDescending { it.y }.find { corner ->
-            listOf(1 to 0, 0 to 1, 1 to 1).all { (x, z) -> corner.getRelative(x, 0, z) in its.logs }
+        val top = if (!isThick) trunk.stem.maxBy { it.y } else logs.sortedByDescending { it.y }.find { corner ->
+            listOf(1 to 0, 0 to 1, 1 to 1).all { (x, z) -> corner.getRelative(x, 0, z) in logs }
         }
-        val gaps = GrownTrees.gapsOf(trunk, its.logs)
-        val hasCrown = top != null && (if (isThick) thickCrowns else thinCrowns)[kind].orEmpty().any { crown ->
-            crown.columns.count { (at, levels) -> top.getRelative(at.first, 0, at.second).let { side -> (side.x to side.z) !in gaps && !isCovered(side, levels) } } <= crown.bare
-        }
-        return hasCrown && its.logs.none { it in PlacedLogs }
+        return top != null && (if (isThick) thickCrowns else thinCrowns)[trunk.kind].orEmpty().any { bareOf(trunk, top, it).size <= it.bare }
+    }
+
+    /** The columns of the [crown] around [top] that have no leaves, without those where a neighbour was felled. */
+    private fun bareOf(trunk: Trunk, top: Block, crown: Crown): Set<Pair<Int, Int>> {
+        val gaps = GrownTrees.gapsOf(trunk, limbsOf(trunk).logs)
+        return crown.columns.filterTo(HashMap()) { (at, levels) ->
+            top.getRelative(at.first, 0, at.second).let { side -> (side.x to side.z) !in gaps && !isCovered(side, levels) }
+        }.keys
+    }
+
+    /**
+     * The columns that the round crown of [trunk] lacks on one side, where neighbours were felled and nobody remembers it. Null when that is not what
+     * one sees. A post beside a tree may lack as little, so this counts only in the middle of a grove: at several trunks that have their whole crowns.
+     */
+    private fun lostSideOf(trunk: Trunk): Set<Pair<Int, Int>>? {
+        if (round !in thinCrowns[trunk.kind].orEmpty() || trunk.roots.size > 1) return null
+        val top = trunk.stem.maxBy { it.y }
+        val bare = bareOf(trunk, top, round)
+        if (bare.size > LOST || bare.any { (x, z) -> abs(x) + abs(z) <= 1 }) return null
+        if (level.none { (dx, _, dz) -> bare.all { (x, z) -> x * dx + z * dz > 0 } }) return null
+        val beside = limbsOf(trunk).beside
+        if (beside.size < WITNESSES || !beside.all { isSound(it) && hasCrown(it) }) return null
+        return bare.mapTo(HashSet()) { (x, z) -> top.x + x to top.z + z }
     }
 
     /** Whether leaves or logs are in all those [levels] above [side]. */
@@ -278,17 +304,33 @@ internal class Grove(private val start: Block) {
         }
         val near = columns.flatMap { foot -> (-NEAR..NEAR).map { foot.getRelative(0, it, 0) } }.also { looks += it.size }
             .filter { TreeKind.of(it.type) != null }.mapNotNullTo(LinkedHashSet(), ::trunkAt)
-        for (one in near - trunk) if (limbsOf(one).beside.isNotEmpty() && looksGrown(one)) GrownTrees.remember(one, limbsOf(one).logs, trunk)
+        // All are looked at before one is remembered: what is remembered counts as a whole crown for the next one.
+        (near - trunk).filter { limbsOf(it).beside.isNotEmpty() && looksGrown(it) }
+            .map { it to if (hasCrown(it)) emptySet() else lostSideOf(it).orEmpty() }
+            .forEach { (one, lost) -> GrownTrees.remember(one, limbsOf(one).logs, trunk, lost) }
+        GrownTrees.write()
+    }
+
+    /** Somebody breaks the log [start], a player too. While it stands one can still see that those around it are trees. */
+    fun rememberBreak() {
+        val trunk = trunkAt(start) ?: return
+        if (looksGrown(trunk)) rememberAround(trunk)
     }
 }
 
 /**
- * Trees that had their whole crown while their neighbours still stood, with their logs. Where a trunk of those neighbours is felled the crown may have
- * a gap from then on, and nowhere else. A tree is forgotten as soon as one of its logs is broken or others are there. Only until the server stops:
- * after that such a tree stays until its neighbours have grown again.
+ * Trees that had their crown while their neighbours still stood, with their logs. Where a trunk of those neighbours is felled the crown may have a
+ * gap from then on, and nowhere else. A tree is forgotten as soon as one of its logs is broken or others are there. The chunk of its root has it
+ * too, so that a grove that is half felled goes on after a stop.
  */
 internal object GrownTrees {
     private const val MOST = 5000
+
+    /** So many are kept in the data of one chunk: as many trees as can stand there. */
+    private const val MOST_IN_CHUNK = 256
+
+    /** The world has it: never change it, nor the numbers in it. For each tree: its root, how many of each follow, its logs, the neighbours, the gaps. */
+    private val key = NamespacedKey("graycolonycraft", "grown_trees")
 
     /** The logs in the trunks of the [neighbours], and the columns in which one of just those was broken: the [gaps]. */
     private class Known(val logs: Set<Long>, val neighbours: MutableSet<Long> = HashSet(), val gaps: MutableSet<Pair<Int, Int>> = HashSet())
@@ -297,18 +339,82 @@ internal object GrownTrees {
         override fun removeEldestEntry(eldest: Map.Entry<Triple<UUID, TreeKind, Long>, Known>) = size > MOST
     }
 
+    /** The chunks whose data were read, and those whose data are not what is known any more. */
+    private val read = HashSet<Pair<UUID, Long>>()
+    private val changed = HashSet<Pair<UUID, Long>>()
+
+    private fun chunkOf(tree: Triple<UUID, TreeKind, Long>) =
+        tree.first to Chunk.getChunkKey(Block.getBlockKeyX(tree.third) shr 4, Block.getBlockKeyZ(tree.third) shr 4)
+
     private fun keyOf(trunk: Trunk) = trunk.roots.first().let { Triple(it.world.uid, trunk.kind, it.blockKey) }
 
+    /** What is in the data of the chunks is read anew. */
+    fun readAgain() {
+        trees.clear()
+        read.clear()
+        changed.clear()
+    }
+
+    /** Loads nothing. A tree that is not there any more is left out. */
+    private fun read(world: World, x: Int, z: Int) {
+        if (!world.isChunkLoaded(x, z) || !read.add(world.uid to Chunk.getChunkKey(x, z))) return
+        val data = world.getChunkAt(x, z).persistentDataContainer.get(key, PersistentDataType.LONG_ARRAY) ?: return
+        var at = 0
+        while (at + 4 <= data.size) {
+            val root = data[at]
+            val counts = (1..3).map { data[at + it] }
+            at += 4
+            // Not what was written here.
+            if (counts.any { it < 0 || it > data.size } || at + counts.sum() > data.size) return
+            val (logs, neighbours, gaps) = counts.map { count -> data.copyOfRange(at, at + count.toInt()).also { at += it.size } }
+            val kind = TreeKind.of(world.getBlockAt(Block.getBlockKeyX(root), Block.getBlockKeyY(root), Block.getBlockKeyZ(root)).type) ?: continue
+            trees.putIfAbsent(
+                Triple(world.uid, kind, root),
+                Known(logs.toHashSet(), neighbours.toHashSet(), gaps.mapTo(HashSet()) { Block.getBlockKeyX(it) to Block.getBlockKeyZ(it) }),
+            )
+        }
+    }
+
+    /** Puts what has changed into the data of the chunks. */
+    fun write() {
+        if (changed.isEmpty()) return
+        val now = trees.entries.groupBy { chunkOf(it.key) }
+        // One that is not loaded gets it later.
+        val later = HashSet<Pair<UUID, Long>>()
+        for (chunk in changed) {
+            val (x, z) = chunk.second.toInt() to (chunk.second shr 32).toInt()
+            val world = Bukkit.getWorld(chunk.first) ?: continue
+            if (!world.isChunkLoaded(x, z)) {
+                later += chunk
+                continue
+            }
+            val data = now[chunk].orEmpty().takeLast(MOST_IN_CHUNK).flatMap { (tree, known) ->
+                listOf(tree.third, known.logs.size.toLong(), known.neighbours.size.toLong(), known.gaps.size.toLong()) + known.logs + known.neighbours +
+                    known.gaps.map { (gapX, gapZ) -> Block.getBlockKey(gapX, 0, gapZ) }
+            }
+            val container = world.getChunkAt(x, z).persistentDataContainer
+            if (data.isEmpty()) container.remove(key) else container.set(key, PersistentDataType.LONG_ARRAY, data.toLongArray())
+        }
+        changed.clear()
+        changed += later
+    }
+
     private fun find(trunk: Trunk, logs: Set<Block>): Known? {
-        val known = trees[keyOf(trunk)] ?: return null
+        val root = trunk.roots.first()
+        read(root.world, root.x shr 4, root.z shr 4)
+        val tree = keyOf(trunk)
+        val known = trees[tree] ?: return null
         if (logs.size == known.logs.size && logs.all { it.blockKey in known.logs }) return known
-        trees -= keyOf(trunk)
+        trees -= tree
+        changed += chunkOf(tree)
         return null
     }
 
-    fun remember(trunk: Trunk, logs: Set<Block>, beside: Trunk) {
+    /** [lost]: columns that are bare already. */
+    fun remember(trunk: Trunk, logs: Set<Block>, beside: Trunk, lost: Set<Pair<Int, Int>>) {
         val known = find(trunk, logs) ?: Known(logs.mapTo(HashSet()) { it.blockKey }).also { trees[keyOf(trunk)] = it }
-        beside.stem.mapTo(known.neighbours) { it.blockKey }
+        val isNew = known.neighbours.addAll(beside.stem.map { it.blockKey })
+        if (known.gaps.addAll(lost) || isNew) changed += chunkOf(keyOf(trunk))
     }
 
     fun gapsOf(trunk: Trunk, logs: Set<Block>): Set<Pair<Int, Int>> = find(trunk, logs)?.gaps.orEmpty()
@@ -316,7 +422,9 @@ internal object GrownTrees {
     /** Somebody breaks this [log], a lumberjack or a player. */
     fun onBreak(log: Block) {
         val world = log.world.uid
-        trees.entries.removeIf { (key, known) -> key.first == world && log.blockKey in known.logs }
-        for ((key, known) in trees) if (key.first == world && log.blockKey in known.neighbours) known.gaps += log.x to log.z
+        for (x in (log.x - REACH shr 4)..(log.x + REACH shr 4)) for (z in (log.z - REACH shr 4)..(log.z + REACH shr 4)) read(log.world, x, z)
+        trees.entries.removeIf { (key, known) -> (key.first == world && log.blockKey in known.logs).also { if (it) changed += chunkOf(key) } }
+        for ((key, known) in trees) if (key.first == world && log.blockKey in known.neighbours && known.gaps.add(log.x to log.z)) changed += chunkOf(key)
+        write()
     }
 }

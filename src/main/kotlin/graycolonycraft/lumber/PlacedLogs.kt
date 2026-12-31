@@ -59,7 +59,11 @@ internal object PlacedLogs : Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun on(event: BlockBreakEvent) {
-        if (TreeKind.of(event.block.type) != null) GrownTrees.onBreak(event.block)
+        val block = event.block
+        if (TreeKind.of(block.type) != null) {
+            if (block.world.isLoadedAround(block.x, block.z, JUDGED)) Grove(block).rememberBreak()
+            GrownTrees.onBreak(block)
+        }
         if (event.block.type in kept && fresh[event.block] != Bukkit.getCurrentTick()) change(event.block, false)
     }
 }
