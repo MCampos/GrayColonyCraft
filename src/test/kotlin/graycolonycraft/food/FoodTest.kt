@@ -153,7 +153,7 @@ internal class FoodTest {
     private fun count(type: Material) = chest.contents.filterNotNull().filter { it.type == type }.sumOf { it.amount }
     private fun calledAway(who: Colonist) = shared.people.personOf(who)!!.calledAway
     private fun messages() =
-        generateSequence { player.nextComponentMessage() }.map { PlainTextComponentSerializer.plainText().serialize(it) }.filter { "Colonists" in it }.toList()
+        generateSequence { player.nextComponentMessage() }.map { PlainTextComponentSerializer.plainText().serialize(it) }.filter { "Your colonists" in it }.toList()
 
     @Test
     fun `a full colonist is hungry after a day and starves after two`() {
