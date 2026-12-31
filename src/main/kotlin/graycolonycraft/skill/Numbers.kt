@@ -40,8 +40,8 @@ enum class Act(val points: Double) {
     /** One step at the table of a trade, however many pieces come out of it: about 12. */
     PIECE_MADE(0.17),
 
-    /** A piece that the smelter has taken out of an oven: about 12, from two ovens. */
-    PIECE_SMELTED(0.17),
+    /** A piece that the smelter has taken out of an oven: from 6 at level 1, with one oven, to about 45 at level 5, with five. */
+    PIECE_SMELTED(0.1),
 
     /** A piece of food that the cook has made. He makes no more than is eaten, for twenty people about one in a minute. */
     MEAL_COOKED(0.5),

@@ -25,6 +25,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.LookOnly
+import graycolonycraft.skill.workFactorOf
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
@@ -49,6 +50,7 @@ import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 private const val MINUTE = 1200L
 private const val DAY_TICKS = 20 * MINUTE
@@ -314,7 +316,7 @@ internal class FoodTest {
             // Five, and two for enough to eat, two less without a home, and one more or less for a job: as it was before there were kinds.
             val works = life(it).job != null
             assertEquals(if (works) 6.0 else 4.0, life(it).happiness)
-            assertEquals(if (works) 1.05 else 0.95, shared.people.personOf(it)!!.speed, 1e-9)
+            assertEquals((if (works) 1.05 else 0.95) * shared.workFactorOf(it), shared.people.personOf(it)!!.speed, 1e-9)
             assertEquals(mapOf("bread" to 100), life(it).meals)
             assertEquals(110, life(it).lived)
         }
@@ -464,10 +466,11 @@ internal class FoodTest {
         begin()
         service.change(people.first()) { it.copy(happiness = happiness) }
         ticks(100)
-        assertEquals(0.75 + happiness / 20, shared.people.personOf(people.first())!!.speed, 1e-9)
+        val skill = shared.workFactorOf(people.first())
+        assertEquals((0.75 + happiness / 20) * skill, shared.people.personOf(people.first())!!.speed, 1e-9)
         service.change(people.first()) { it.copy(food = 5.0) }
         ticks(100)
-        assertEquals((0.75 + happiness / 20) * 0.7, shared.people.personOf(people.first())!!.speed, 1e-9)
+        assertEquals((0.75 + happiness / 20) * 0.7 * skill, shared.people.personOf(people.first())!!.speed, 1e-9)
     }
 
     @Test
@@ -500,9 +503,10 @@ internal class FoodTest {
     fun `the menu and the info say how they are`() {
         begin(farm)
         chest.addItem(ItemStack.of(Material.BREAD, 6))
+        val speed = (shared.workFactorOf(people.first()) * 100).roundToInt()
         assertEquals(listOf("Food: enough for 1.5 days", "Kinds of food that are missing: meat, fish, vegetables and fruit, sweets"), food.info(colony))
         assertEquals(
-            listOf("Food: 20 of 20", "Happiness: 5 of 10: enough to eat (+2), no home and no bed (-2), something to do (+1)", "Speed of work: 100%", "Eaten in the last day: nothing"),
+            listOf("Food: 20 of 20", "Happiness: 5 of 10: enough to eat (+2), no home and no bed (-2), something to do (+1)", "Speed of work: $speed%", "Eaten in the last day: nothing"),
             food.about(people.first()),
         )
         service.change(people.first()) { it.copy(food = 20.0, lived = 100, meals = mapOf("cooked_beef" to 90, "carrot" to 100, "bread" to 50)) }

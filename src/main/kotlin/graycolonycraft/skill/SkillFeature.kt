@@ -24,10 +24,15 @@ internal object SkillFeature : Feature {
  * How many times faster [who] works for its main skill. Without a job it is 1, and for a courier too: he walks faster instead, see [walkFactorAt].
  */
 internal fun Shared.workFactorOf(who: Colonist): Double {
-    val job = colonies.lifeOf(who).job
-    if (job == COURIER) return 1.0
-    val bow = job == GuardFeature.GUARD.id && running.firstNotNullOfOrNull { it.workOf(who) }?.tool?.let { Tool.BOW.all.isTagged(it.type) } == true
-    return colonies.skills.neededBy(who, bow)?.let { workFactorAt(colonies.skills.levelOf(who, it.main)) } ?: 1.0
+    if (colonies.lifeOf(who).job == COURIER) return 1.0
+    return neededNowBy(who)?.let { workFactorAt(colonies.skills.levelOf(who, it.main)) } ?: 1.0
+}
+
+/** As [Learning.neededBy], with what a guard has in its hand. */
+internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
+    val isGuard = colonies.lifeOf(who).job == GuardFeature.GUARD.id
+    val bow = isGuard && running.firstNotNullOfOrNull { it.workOf(who) }?.tool?.let { Tool.BOW.all.isTagged(it.type) } == true
+    return colonies.skills.neededBy(who, bow)
 }
 
 private const val COURIER = "courier"
@@ -94,7 +99,7 @@ private class SkillsAtWork(private val shared: Shared) : Running {
     /** Those of its job first. */
     override fun about(colonist: Colonist): List<String> {
         val skills = colonies.skills.of(colonist)
-        val needed = colonies.skills.neededBy(colonist)
+        val needed = shared.neededNowBy(colonist)
         return Skill.entries.sortedBy { if (it == needed?.main) 0 else if (it == needed?.second) 1 else 2 }.map { skill ->
             val notes = listOfNotNull(
                 "main skill".takeIf { skill == needed?.main }, "second skill".takeIf { skill == needed?.second },
