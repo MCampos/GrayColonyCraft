@@ -12,6 +12,8 @@ import graycolonycraft.colony.Life
 import graycolonycraft.colony.PassingStorageException
 import graycolonycraft.colony.Refusal
 import graycolonycraft.colony.UnusableStorageException
+import graycolonycraft.skill.Skill
+import graycolonycraft.skill.Skills
 import org.sqlite.SQLiteDataSource
 import org.sqlite.SQLiteErrorCode
 import org.sqlite.SQLiteException
@@ -92,6 +94,29 @@ class SqliteColonyStorage internal constructor(
 
     @Synchronized
     override fun loadLives(): Map<UUID, Life> = load("colonist") { UUID.fromString(getString("id")) to toLife() }.toMap()
+
+    @Synchronized
+    override fun loadSkills(): Map<UUID, Skills> {
+        val points = connection.prepareStatement("SELECT colonist_id, skill, points FROM skill").use { statement ->
+            statement.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1) to (Skill.valueOf(rows.getString(2)) to rows.getDouble(3))) } }
+        }.groupBy({ it.first }, { it.second })
+        return connection.prepareStatement("SELECT id, gift, weakness, had_work FROM colonist WHERE gift IS NOT NULL").use { statement ->
+            statement.executeQuery().use { rows ->
+                buildMap {
+                    while (rows.next()) {
+                        val id = rows.getString(1)
+                        put(UUID.fromString(id), Skills(points[id].orEmpty().toMap(), Skill.valueOf(rows.getString(2)), Skill.valueOf(rows.getString(3)), rows.getString(4)))
+                    }
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    override fun loadHadWork(): Map<UUID, String> =
+        connection.prepareStatement("SELECT id, had_work FROM colonist WHERE gift IS NULL AND had_work IS NOT NULL").use { statement ->
+            statement.executeQuery().use { rows -> buildMap { while (rows.next()) put(UUID.fromString(rows.getString(1)), rows.getString(2)) } }
+        }
 
     private fun <T> load(table: String, read: ResultSet.() -> T): List<T> =
         connection.prepareStatement("SELECT * FROM $table ORDER BY created_at, id").use { statement ->
@@ -177,12 +202,38 @@ class SqliteColonyStorage internal constructor(
         write {
             // Only of one who is there: it may come twice.
             change("INSERT OR IGNORE INTO dead_name (colony_id, name) SELECT colony_id, name FROM colonist WHERE id = ?", colonist.id)
+            change("DELETE FROM skill WHERE colonist_id = ?", colonist.id)
             change("DELETE FROM colonist WHERE id = ?", colonist.id)
         }
     }
 
     @Synchronized
-    override fun update(lives: Map<UUID, Life>) = write { lives.forEach(::set) }
+    override fun update(lives: Map<UUID, Life>) = update(lives, emptyMap())
+
+    @Synchronized
+    override fun update(lives: Map<UUID, Life>, skills: Map<UUID, Skills>) = write {
+        lives.forEach(::set)
+        skills.forEach(::set)
+    }
+
+    private fun set(colonist: UUID, skills: Skills) {
+        val rows = connection.prepareStatement("UPDATE colonist SET gift = ?, weakness = ?, had_work = ? WHERE id = ?").use {
+            it.setString(1, skills.gift.name)
+            it.setString(2, skills.weakness.name)
+            it.setString(3, skills.hadWork)
+            it.setString(4, colonist.toString())
+            it.executeUpdate()
+        }
+        if (rows == 0) return
+        connection.prepareStatement("INSERT OR REPLACE INTO skill (colonist_id, skill, points) VALUES (?, ?, ?)").use {
+            for ((skill, points) in skills.points) {
+                it.setString(1, colonist.toString())
+                it.setString(2, skill.name)
+                it.setDouble(3, points)
+                it.executeUpdate()
+            }
+        }
+    }
 
     private fun set(colonist: UUID, life: Life) {
         val sql = "UPDATE colonist SET job = ?, workplace_id = ?, home_id = ?, food = ?, happiness = ?, child_since = ?, lived = ?, meals = ? WHERE id = ?"
@@ -336,6 +387,8 @@ class SqliteColonyStorage internal constructor(
         loadBuildings()
         loadColonists()
         loadLives()
+        loadSkills()
+        loadHadWork()
         loadDeadNames()
         loadKeptFood()
         loadTaught()

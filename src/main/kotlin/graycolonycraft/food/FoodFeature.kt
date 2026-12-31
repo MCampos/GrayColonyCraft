@@ -20,6 +20,7 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Way
 import graycolonycraft.life.isKeptInByWeather
+import graycolonycraft.skill.workFactorOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -57,7 +58,7 @@ private class Needs(private val shared: Shared) : Running {
         if (shared.plugin.server.getPlayer(colony.owner) == null) return
         val world = shared.worldOf(colony) ?: return
         val people = colonies.colonistsOf(colony)
-        people.forEach { shared.people.personOf(it)?.speed = speedOf(colonies.lifeOf(it)) }
+        people.forEach { shared.people.personOf(it)?.speed = speedOf(colonies.lifeOf(it), shared.workFactorOf(it)) }
         val store = shared.storeOf(world, colony) ?: return
         val now = (looks[colony.id] ?: 0) + 1
         looks[colony.id] = now % LOOKS
@@ -97,7 +98,7 @@ private class Needs(private val shared: Shared) : Running {
         return listOf(
             "Food: ${life.food.roundToInt()} of ${FULL.toInt()}" + if (isHungry(life)) ", hungry" else "",
             "Happiness: ${life.happiness.roundToInt()} of ${topOf(life).roundToInt()}: $reasons",
-            "Speed of work: ${(speedOf(life) * 100).roundToInt()}%",
+            "Speed of work: ${(speedOf(life, shared.workFactorOf(colonist)) * 100).roundToInt()}%",
         ) + mealsOf(life)
     }
 

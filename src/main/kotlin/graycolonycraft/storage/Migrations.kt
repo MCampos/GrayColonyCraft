@@ -113,4 +113,21 @@ internal val MIGRATIONS: List<List<String>> = listOf(
     // The animal huts in which the owner has switched off that anything is slaughtered. A hut without a row is on, also one from before.
     // No REFERENCES, as with what is taught.
     listOf("CREATE TABLE no_slaughter (building_id TEXT NOT NULL PRIMARY KEY) STRICT"),
+    // What everybody can. Who has no gift has not begun yet: it gets its skills when the colonies are loaded. Who had work before this step gets
+    // better ones then, and had_work, the id of its workplace or of its job, stays there until its tool has been looked at. No REFERENCES, as with
+    // the workplaces; what is written goes to who is there only.
+    listOf(
+        """
+        CREATE TABLE skill (
+            colonist_id TEXT NOT NULL,
+            skill       TEXT NOT NULL,
+            points      REAL NOT NULL,
+            PRIMARY KEY (colonist_id, skill)
+        ) STRICT
+        """,
+        "ALTER TABLE colonist ADD COLUMN gift TEXT",
+        "ALTER TABLE colonist ADD COLUMN weakness TEXT",
+        "ALTER TABLE colonist ADD COLUMN had_work TEXT",
+        "UPDATE colonist SET had_work = coalesce(workplace_id, job) WHERE job IS NOT NULL AND child_since IS NULL",
+    ),
 )

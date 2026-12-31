@@ -1,0 +1,39 @@
+# Skills: how colonists learn
+
+Every colonist has eleven skills with levels from 1 to 99. All of it lies in `src/main/kotlin/graycolonycraft/skill/`, and every number in
+`Numbers.kt`.
+
+## What you call
+
+`ColonyService.skills` is the only way in, on the server thread:
+
+```kotlin
+colonies.skills.learns(who, Act.BLOCK_PLACED)       // it has done this once
+colonies.skills.learns(who, Act.PIECE_MADE, times = 3)
+colonies.skills.levelOf(who, Skill.STRENGTH)        // 1 to 99
+colonies.skills.neededBy(who)                       // the main and the second skill of its job, or null
+```
+
+- Call `learns` when something is really done, in the tick in which it happens. Not for waiting, not for what was refused, undone or in vain. Placing
+  and breaking the same block must teach nothing: only what the work itself asks for counts.
+- You name the act, not the skill: the job of the colonist, and for herders the hut, says which skills learn.
+- A new kind of work gets its own line in `Act`, with its points. Steady work should give about 2 points in a minute.
+- What is learnt counts at once. It is stored with the hunger, about once a minute, and when the server stops.
+
+## What happens then
+
+- The main skill of the job gets all points, the second one half of them. Each has a partner that learns a little with it, and an opposite that forgets
+  a little.
+- A higher hut, a higher home and Intelligence make everything faster to learn. Everybody has one gift, which learns faster, and one weakness.
+- The home sets a limit: (its level + 1) x 10, and none with a home of the last level. Nobody loses a level by that.
+- With an empty stomach nobody learns.
+
+## What a level does
+
+`workFactorAt(level)` goes from 1.04 to 2, for the main skill. Together with food and happiness it is the speed of a worker (`Person.speed`), at most
+2.5. A courier walks faster instead: `walkFactorAt`.
+
+## Colonies from before
+
+Who had a job when the skills came begins at level 20 in its main skill and 10 in the second. Who worked with netherite begins at 35: its tool, or the
+armour of a guard, is looked at once, as soon as its hut is loaded. Until then `Skills.hadWork` is set, and the database keeps it.

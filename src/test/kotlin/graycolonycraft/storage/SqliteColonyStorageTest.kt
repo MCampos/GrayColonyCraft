@@ -110,7 +110,7 @@ class SqliteColonyStorageTest {
             assertEquals(listOf(old), it.loadAll())
             assertEquals(emptyList<Building>(), it.loadBuildings())
         }
-        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8, 9), versions().map { it.first })
+        assertEquals((1..10).toList(), versions().map { it.first })
         assertEquals(1 to 7L, versions().first())
 
         val before = file.readBytes()

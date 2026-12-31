@@ -3,6 +3,7 @@ package graycolonycraft.colony
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
+import graycolonycraft.skill.Skills
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -100,9 +101,19 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
         late()
         if (colonists.removeAll { it.id == colonist.id }) deadNames.merge(colonist.colony, setOf(colonist.name)) { old, new -> old + new }
         lives -= colonist.id
+        skills -= colonist.id
         removed += colonist.id
     }
     override fun update(lives: Map<UUID, Life>) = late().run { this@MemoryStorage.lives.putAll(lives) }
+    val skills = ConcurrentHashMap<UUID, Skills>()
+    val hadWork = ConcurrentHashMap<UUID, String>()
+
+    override fun loadSkills() = skills.toMap()
+    override fun loadHadWork() = hadWork.filterKeys { !skills.containsKey(it) }
+    override fun update(lives: Map<UUID, Life>, skills: Map<UUID, Skills>) {
+        if (lives.isNotEmpty()) update(lives)
+        this.skills += skills
+    }
     override fun add(building: Building) {
         late()
         buildings += building

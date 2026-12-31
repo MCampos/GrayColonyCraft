@@ -1,0 +1,217 @@
+package graycolonycraft.skill
+
+import graycolonycraft.GrayColonyCraftPlugin
+import graycolonycraft.building.Building
+import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Builds
+import graycolonycraft.building.InstantBuilder
+import graycolonycraft.building.Look
+import graycolonycraft.building.Stores
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Life
+import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.untilStored
+import graycolonycraft.feature.Running
+import graycolonycraft.feature.Shared
+import graycolonycraft.feature.WorkNow
+import graycolonycraft.food.FoodFeature
+import graycolonycraft.food.speedOf
+import graycolonycraft.npc.Population
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.block.Container
+import org.bukkit.inventory.ItemStack
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.MockBukkit
+import org.mockbukkit.mockbukkit.ServerMock
+import org.mockbukkit.mockbukkit.world.WorldMock
+import java.time.Instant
+import java.util.UUID
+
+/** People who had work before there were skills. What they have in their hands says the test. */
+internal class SkillFeatureTest {
+    private lateinit var server: ServerMock
+    private lateinit var world: WorldMock
+    private lateinit var plugin: GrayColonyCraftPlugin
+    private lateinit var service: ColonyService
+    private lateinit var shared: Shared
+    private lateinit var colony: Colony
+    private lateinit var skills: Running
+    private val storage = MemoryStorage()
+
+    /** By the id of the colonist. Who is not in here has not begun to work. */
+    private val hands = HashMap<UUID, ItemStack?>()
+
+    private val working = object : Running {
+        override fun workOf(who: Colonist): WorkNow? = if (who.id in hands) WorkNow("works", hands[who.id]) else null
+    }
+
+    @BeforeEach
+    fun start() {
+        server = MockBukkit.mock()
+        plugin = MockBukkit.load(GrayColonyCraftPlugin::class.java)
+        world = server.addSimpleWorld("world")
+        for (x in -3..3) for (z in -3..3) world.loadChunk(x, z)
+        val player = server.addPlayer()
+        player.location = Location(world, 0.5, 70.0, 0.5)
+        colony = Colony(UUID.randomUUID(), player.uniqueId, "Alpha", BlockPosition(world.key.toString(), 0, 70, 0), 1, Instant.EPOCH)
+        storage.stored += colony
+    }
+
+    @AfterEach
+    fun stop() {
+        try {
+            service.close()
+        } finally {
+            MockBukkit.unmock()
+        }
+    }
+
+    private fun building(type: String, x: Int) =
+        Building(UUID.randomUUID(), colony.id, type, 1, BlockPosition(world.key.toString(), x, 70, 10), Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH)
+            .also { storage.buildings += it }
+
+    /** Somebody who has had this [job] in [hut] before there were skills. */
+    private fun worker(job: String, hut: Building): Colonist {
+        val who = Colonist(UUID.randomUUID(), colony.id, Colonist.NAMES[storage.colonists.size], Instant.ofEpochMilli(storage.colonists.size.toLong()))
+        storage.colonists += who
+        storage.lives[who.id] = Life(job, hut.id)
+        storage.hadWork[who.id] = hut.id.toString()
+        return who
+    }
+
+    private fun begin() {
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        val stores = Stores(service)
+        var running = emptyList<Running>()
+        val people = Population(plugin, service, { emptyList() }) { _, _, _ -> null }
+        shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }, stores, people, { running }) { _, _ -> }
+        skills = SkillFeature.start(shared)!!
+        running = listOf(working, FoodFeature.start(shared)!!, skills)
+        people.start()
+    }
+
+    private fun putInto(building: Building, vararg items: Material) {
+        val at = Stores(service).chestOf(building)!!
+        val block = world.getBlockAt(at.x, at.y, at.z)
+        if (block.state !is Container) block.type = Material.CHEST
+        items.forEach { (block.state as Container).inventory.addItem(ItemStack.of(it)) }
+    }
+
+    private fun ticks(count: Int) = server.scheduler.performTicks(count.toLong())
+    private fun levelOf(who: Colonist, skill: Skill) = service.skills.levelOf(who, skill)
+
+    @Test
+    fun `who works with netherite is good enough for it, once, and who has it later is not`() {
+        val mine = building("mine", 0)
+        val lodge = building("lumberjacks_hut", 20)
+        val miner = worker("miner", mine)
+        val lumberjack = worker("lumberjack", lodge)
+        hands[miner.id] = ItemStack.of(Material.NETHERITE_PICKAXE)
+        hands[lumberjack.id] = ItemStack.of(Material.DIAMOND_AXE)
+        begin()
+        assertEquals(20 to 20, levelOf(miner, Skill.STRENGTH) to levelOf(lumberjack, Skill.STRENGTH))
+        ticks(21)
+        assertEquals(35 to 20, levelOf(miner, Skill.STRENGTH) to levelOf(lumberjack, Skill.STRENGTH))
+        assertEquals(10, levelOf(miner, Skill.STAMINA))
+        assertNull(service.skills.of(miner).hadWork ?: service.skills.of(lumberjack).hadWork)
+        hands[lumberjack.id] = ItemStack.of(Material.NETHERITE_AXE)
+        ticks(400)
+        assertEquals(20, levelOf(lumberjack, Skill.STRENGTH))
+        // It is stored as done, although nobody gets hungrier here.
+        ticks(1300)
+        service.untilStored(storage)
+        assertNull(storage.skills.getValue(lumberjack.id).hadWork)
+        assertEquals(35, storage.skills.getValue(miner.id).levelOf(Skill.STRENGTH))
+    }
+
+    @Test
+    fun `it waits until the hut is loaded and somebody works there`() {
+        val far = building("mine", 200)
+        val miner = worker("miner", far)
+        begin()
+        ticks(300)
+        hands[miner.id] = ItemStack.of(Material.NETHERITE_PICKAXE)
+        ticks(300)
+        assertNotNull(service.skills.of(miner).hadWork)
+        for (x in 10..16) for (z in -2..3) world.loadChunk(x, z)
+        ticks(100)
+        assertNull(service.skills.of(miner).hadWork)
+        assertEquals(35, levelOf(miner, Skill.STRENGTH))
+    }
+
+    @Test
+    fun `a guard is good enough for the netherite that it wears, with a sword and with a bow`() {
+        val tower = building("guard_tower", 0)
+        val guard = worker("guard", tower)
+        hands[guard.id] = ItemStack.of(Material.IRON_SWORD)
+        begin()
+        putInto(tower, Material.NETHERITE_HELMET)
+        ticks(21)
+        assertEquals(35 to 35, levelOf(guard, Skill.STRENGTH) to levelOf(guard, Skill.AGILITY))
+    }
+
+    @Test
+    fun `the builder is good enough for the best tools in his chest, and not for a better one that he does not take`() {
+        val hut = building("builders_hut", 0)
+        val builder = worker("builder", hut)
+        begin()
+        putInto(hut, Material.NETHERITE_SHOVEL, Material.NETHERITE_INGOT)
+        ticks(21)
+        assertEquals(35, levelOf(builder, Skill.ADAPTABILITY))
+    }
+
+    @Test
+    fun `who has got other work before the look keeps what it has begun with`() {
+        val mine = building("mine", 0)
+        val farm = building("farm", -20)
+        val miner = worker("miner", mine)
+        val farmer = worker("farmer", farm)
+        hands[miner.id] = ItemStack.of(Material.NETHERITE_HOE)
+        hands[farmer.id] = ItemStack.of(Material.NETHERITE_PICKAXE)
+        begin()
+        assertNull(service.send(miner, farm, insteadOf = farmer))
+        ticks(21)
+        assertNull(service.skills.of(miner).hadWork ?: service.skills.of(farmer).hadWork)
+        assertEquals(20 to 20, levelOf(miner, Skill.STRENGTH) to levelOf(farmer, Skill.STAMINA))
+        assertTrue(levelOf(miner, Skill.STAMINA) <= 10)
+    }
+
+    @Test
+    fun `the main skill makes its worker faster, a courier not, and nobody faster than the server bears`() {
+        val miner = worker("miner", building("mine", 0))
+        val courier = worker("courier", building("couriers_hut", 20))
+        val guard = worker("guard", building("guard_tower", -20))
+        hands[guard.id] = ItemStack.of(Material.BOW)
+        begin()
+        val good = Skills(Skill.entries.associateWith { 0.0 } + (Skill.STRENGTH to pointsAt(20)), Skill.FOCUS, Skill.MANA)
+        listOf(miner, courier, guard).forEach { service.skills.set(it, good) }
+        ticks(101)
+        fun speed(who: Colonist) = shared.people.personOf(who)!!.speed
+        val usual = speedOf(service.lifeOf(miner))
+        assertEquals(usual * workFactorAt(20), speed(miner), 1e-9)
+        assertEquals(speedOf(service.lifeOf(courier)), speed(courier), 1e-9)
+        assertEquals(usual * workFactorAt(1), speed(guard), 1e-9)
+        assertEquals(FASTEST, speedOf(Life(happiness = 12.0, lived = 1, meals = mapOf("cooked_beef" to 1, "cookie" to 1)), workFactorAt(99) * 1.5))
+    }
+
+    @Test
+    fun `the owner reads every skill, those of the job first`() {
+        val miner = worker("miner", building("mine", 0))
+        begin()
+        service.skills.set(miner, Skills(mapOf(Skill.STRENGTH to pointsAt(23), Skill.MANA to pointsAt(4)), gift = Skill.STAMINA, weakness = Skill.MANA))
+        val lines = skills.about(miner)
+        assertEquals(11, lines.size)
+        assertEquals(listOf("Strength: level 23 (main skill)", "Stamina: level 1 (second skill, gift)", "Athletics: level 1"), lines.take(3))
+        assertTrue("Mana: level 4 (weakness)" in lines)
+    }
+}

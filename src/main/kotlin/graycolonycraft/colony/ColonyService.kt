@@ -6,6 +6,8 @@ import graycolonycraft.building.Job
 import graycolonycraft.building.Styles
 import graycolonycraft.building.posts
 import graycolonycraft.feature.Features
+import graycolonycraft.skill.Learning
+import graycolonycraft.skill.Skills
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -106,6 +108,19 @@ class ColonyService(
     /** What the storage thread has still to store of [lives]. */
     private val unsaved = ConcurrentHashMap<UUID, Life>()
 
+    /** What each colonist can, and how it learns more. */
+    val skills = Learning(this, storage.loadSkills()) { who, skills -> synchronized(unsaved) { unsavedSkills[who] = skills } }
+
+    /** As [unsaved]. It waits for the next change of a life, or for [saveSkills]. */
+    private val unsavedSkills = ConcurrentHashMap<UUID, Skills>()
+
+    /** How often skills went to the storage. */
+    @Volatile
+    internal var skillsSaved = 0
+        private set
+
+    internal val hasUnsavedSkills: Boolean get() = unsavedSkills.isNotEmpty()
+
     /** Who is on the way to the storage. */
     private val settling = mutableListOf<Colonist>()
 
@@ -113,16 +128,26 @@ class ColonyService(
     private var begun = false
 
     init {
+        // Before the jobs are given anew: it goes by what somebody has done until now.
+        beginSkills(storage.loadSkills().keys, storage.loadHadWork())
         colonies.all().forEach(::giveJobs)
-        if (unsaved.isNotEmpty()) {
+        if (unsaved.isNotEmpty() || unsavedSkills.isNotEmpty()) {
             try {
-                storage.update(unsaved.toMap())
+                storage.update(unsaved.toMap(), unsavedSkills.toMap())
                 unsaved.clear()
+                unsavedSkills.clear()
             } catch (e: PassingStorageException) {
-                logger.log(Level.SEVERE, "The jobs of the colonists could not be stored. The next change tries it again", e)
+                logger.log(Level.SEVERE, "The jobs and the skills of the colonists could not be stored. The next change tries it again", e)
             }
         }
         begun = true
+    }
+
+    /** Everybody but those who [have] some gets skills. [hadWork] is what the storage says of that, by the id of the colonist. */
+    private fun beginSkills(have: Set<UUID>, hadWork: Map<UUID, String>) = colonists.filter { it.id !in have }.forEach { who ->
+        val life = lifeOf(who)
+        val hut = buildings.find { it.id == life.workplace && it.colony == who.colony }?.type
+        skills.set(who, hadWork[who.id]?.let { Skills.ofOldHand(life.job, hut, it) } ?: Skills.ofSomebody())
     }
 
     fun lifeOf(who: Colonist): Life = lives[who.id] ?: Life()
@@ -144,15 +169,30 @@ class ColonyService(
         if (changed.isEmpty()) return
         lives += changed
         synchronized(unsaved) { unsaved += changed }
-        if (!begun || storageThread.isShutdown) return
-        storageThread.execute {
-            // Many changes in a row are stored in one go, by the first of them.
-            val now = synchronized(unsaved) { unsaved.toMap() }
-            if (now.isEmpty() || !takesWrites) return@execute
-            now.forEach { (who, life) -> unsaved.remove(who, life) }
-            val result = store("How ${now.size} colonists live", { storage.update(now) })
-            // The next change tries again.
-            if (result == StoreResult.FAILED) now.forEach { (who, life) -> unsaved.putIfAbsent(who, life) }
+        if (begun) saveSoon()
+    }
+
+    /** What has been learnt goes to the storage now, and does not wait for the next change of a life. */
+    internal fun saveSkills() {
+        if (hasUnsavedSkills) saveSoon()
+    }
+
+    private fun saveSoon() {
+        if (!storageThread.isShutdown) storageThread.execute(::saveNow)
+    }
+
+    /** On the storage thread. Many changes in a row are stored in one go, by the first of them. */
+    private fun saveNow() {
+        val (now, learnt) = synchronized(unsaved) { unsaved.toMap() to unsavedSkills.toMap() }
+        if (now.isEmpty() && learnt.isEmpty() || !takesWrites) return
+        now.forEach { (who, life) -> unsaved.remove(who, life) }
+        learnt.forEach { (who, skills) -> unsavedSkills.remove(who, skills) }
+        val result = store("How ${(now.keys + learnt.keys).size} colonists live and what they can", { storage.update(now, learnt) })
+        if (learnt.isNotEmpty()) skillsSaved++
+        // The next change tries again.
+        if (result == StoreResult.FAILED) {
+            now.forEach { (who, life) -> unsaved.putIfAbsent(who, life) }
+            learnt.forEach { (who, skills) -> unsavedSkills.putIfAbsent(who, skills) }
         }
     }
 
@@ -248,6 +288,8 @@ class ColonyService(
             if (result == StoreResult.STORED) {
                 colonists += new
                 lives[new.id] = life
+                skills.set(new, Skills.ofSomebody())
+                saveSkills()
                 giveJobs(colony)
             } else {
                 failed(if (tried) result else StoreResult.FAILED)
@@ -274,6 +316,8 @@ class ColonyService(
                 deadNames[who.colony] = deadNames[who.colony].orEmpty() + who.name
                 lives -= who.id
                 unsaved -= who.id
+                skills.forget(who)
+                unsavedSkills -= who.id
                 all().find { it.id == who.colony }?.let(::giveJobs)
             }
             answer(result)
@@ -315,6 +359,8 @@ class ColonyService(
                         ?: CreateResult.Created(colony).also {
                             colonies.add(colony)
                             colonists += first
+                            first.forEach { skills.set(it, Skills.ofSomebody()) }
+                            saveSkills()
                             giveJobs(colony)
                         }
                 },
@@ -500,6 +546,7 @@ class ColonyService(
      */
     fun close(limit: Duration = Duration.ofSeconds(10)) {
         if (storageThread.isShutdown) return
+        storageThread.execute(::saveNow)
         storageThread.execute {
             try {
                 storage.close()
