@@ -344,7 +344,7 @@ internal class HomesTest {
         assertEquals(listOf(Triple(5, 71, 4), Triple(1, 71, 4), null, null), beds())
         seconds(3)
         assertFalse(isOpen())
-        assertEquals("Sleeps in its bed", homes.about(folk[0]).last())
+        assertEquals("Asleep in bed", homes.about(folk[0]).last())
         seconds(120)
         assertEquals(listOf(Triple(5, 71, 4), Triple(1, 71, 4), null, null), beds())
         assertEquals(4, bodies.size)
@@ -396,7 +396,7 @@ internal class HomesTest {
         toBed()
         assertEquals(Triple(1, 71, 4), beds()[1])
         val floor = beds()[0]!!
-        assertEquals("Sleeps on the floor: its bed is broken, or somebody else lies in it", homes.about(folk[0]).last())
+        assertEquals("Asleep on the floor: the bed is broken, or somebody else is in it", homes.about(folk[0]).last())
         assertTrue(world.getBlockAt(floor.first, floor.second, floor.third).isEmpty)
         listOf(3, 4).forEach { world.getBlockAt(1, 71, it).type = Material.AIR }
         until("it lies beside it") { beds()[1].let { it != null && it != Triple(1, 71, 4) } }

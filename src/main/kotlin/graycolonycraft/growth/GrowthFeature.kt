@@ -122,7 +122,7 @@ private class Growth(private val shared: Shared) : Running {
         newcomers.join(colony, child = true) { child ->
             if (child == null) return@join
             clock.sinceBirth = 0
-            tell(colony, "A child is born in ${colony.name}: ${child.name}. It is grown up in ${CHILDHOOD / DAY_MINUTES} days.")
+            tell(colony, "${child.name} was born in ${colony.name}! Ready to work in ${CHILDHOOD / DAY_MINUTES} days.")
         }
     }
 
@@ -145,7 +145,7 @@ private class Growth(private val shared: Shared) : Running {
             // Not stored: it is tried again a minute later.
             if (new == null) return@join
             clock.tooFew = 0
-            tell(colony, "${new.name} has heard that ${colony.name} needs people, and has joined it.")
+            tell(colony, "${new.name} heard that ${colony.name} needs people and has joined the colony.")
         }
     }
 
@@ -157,7 +157,7 @@ private class Growth(private val shared: Shared) : Running {
             clock.stays = stays - 1
             if (stays > 1) return
             leave(clock)
-            tell(colony, "The traveller at the Town Hall of ${colony.name} has moved on.")
+            tell(colony, "The traveler at the Town Hall of ${colony.name} has moved on.")
             return
         }
         if (clock.untilTraveller > 0) clock.untilTraveller--
@@ -166,8 +166,8 @@ private class Growth(private val shared: Shared) : Running {
         clock.stays = DAY_MINUTES
         tell(
             colony,
-            "A traveller has come to the Town Hall of ${colony.name} and would like to stay, for ${Price.entries.joinToString(" or ", transform = ::describe)}. " +
-                "Use the lectern there to answer within a day.",
+            "A traveler has arrived at the Town Hall of ${colony.name} and would like to stay, in exchange for ${Price.entries.joinToString(" or ", transform = ::describe)}. " +
+                "Use the lectern there to answer within $DAY_MINUTES minutes.",
         )
     }
 
@@ -180,9 +180,9 @@ private class Growth(private val shared: Shared) : Running {
 
     private fun takeIn(player: Player, colony: Colony, price: Price) {
         val clock = clockOf(colony)
-        val stays = clock.stays ?: return player.refuse("The traveller is no longer there.")
-        if (!colonies.canWrite()) return player.refuse("Nobody can join now: the data of the colonies cannot be stored. The log of the server says why.")
-        if (newcomers.isBusy(colony)) return player.refuse("Somebody is joining ${colony.name} just now. Try it again.")
+        val stays = clock.stays ?: return player.refuse("The traveler is no longer there.")
+        if (!colonies.canWrite()) return player.refuse("Nobody can join now: the colony data cannot be saved. The server log says why.")
+        if (newcomers.isBusy(colony)) return player.refuse("Somebody is already joining ${colony.name}. Try again in a moment.")
         if (!newcomers.hasRoom(colony)) {
             return player.refuse("${colony.name} is full: it has room for ${newcomers.limitOf(colony)} colonists. Build or upgrade a Residence for more beds.")
         }
@@ -193,7 +193,7 @@ private class Growth(private val shared: Shared) : Running {
         val item = price.item.key.key
         if (!store.take(item, price.count)) {
             val there = store.count(item)
-            return player.refuse("${price.count - there} ${price.title} are missing: the traveller wants ${price.count}, and in ${store.name} are $there.")
+            return player.refuse("You need ${price.count - there} more ${price.title}: the traveler wants ${price.count}, and there are only $there in ${store.name}.")
         }
         // From here on nobody can pay for the same one again.
         leave(clock)
@@ -205,10 +205,10 @@ private class Growth(private val shared: Shared) : Running {
                 // The traveller is not stored for sure.
                 giveBack(world, store, price)
                 clock.stays = stays
-                ownerOf(colony)?.refuse("The traveller could not join ${colony.name}, and you have got back what you paid. Try it again later.")
+                ownerOf(colony)?.refuse("The traveler could not join ${colony.name}, and you got back what you paid. Try again later.")
             } else {
                 // It may be stored all the same, and would then be there after the next start.
-                ownerOf(colony)?.refuse("The data of the colonies cannot be stored any more. Whether the traveller has joined is seen after the next start of the server.")
+                ownerOf(colony)?.refuse("The colony data can no longer be saved. You will see after the next server restart whether the traveler has joined.")
             }
         }
         check(comes) { "there was room a moment ago" }
@@ -226,24 +226,24 @@ private class Growth(private val shared: Shared) : Running {
 
     override fun menu(colony: Colony): List<MenuEntry> {
         val stays = clockOf(colony).stays ?: return emptyList()
-        val lines = "Would like to stay, and waits for $stays more minutes. Click to answer.".inLines()
+        val lines = "Would like to stay, and will wait ${minutes(stays)}. Click to answer.".inLines()
         return listOf(
-            MenuEntry(picture(Material.LEATHER_BOOTS, "A traveller", lines)) { player ->
-                shared.open(player, ClickMenu(shared.plugin.server, "A traveller", colony.owner) { answers(colony) })
+            MenuEntry(picture(Material.LEATHER_BOOTS, "A traveler", lines)) { player ->
+                shared.open(player, ClickMenu(shared.plugin.server, "A traveler", colony.owner) { answers(colony) })
             },
         )
     }
 
     override fun calls(colony: Colony): List<Call> {
         val stays = clockOf(colony).stays ?: return emptyList()
-        val words = "A traveller waits at the Town Hall for $stays more minutes and would like to stay. Use the lectern there to answer."
-        return listOf(Call("A traveller waits", words, "Answer the traveller at the Town Hall"))
+        val words = "A traveler would like to stay, and will wait at the Town Hall for ${minutes(stays)}. Use the lectern there to answer."
+        return listOf(Call("A traveler waits", words, "Answer the traveler at the Town Hall"))
     }
 
     private fun answers(colony: Colony): List<MenuEntry> {
         if (clockOf(colony).stays == null) return listOf(MenuEntry(picture(Material.LEATHER_BOOTS, "Nobody is waiting", emptyList())))
         val prices = Price.entries.map { price ->
-            val lines = "Is taken out of the store of the colony".inLines()
+            val lines = "Paid from the colony's store".inLines()
             MenuEntry(picture(price.item, "Take in for ${describe(price)}", lines)) { takeIn(it, colony, price) }
         }
         return prices + MenuEntry(picture(Material.BARRIER, "Send away", emptyList())) {
@@ -261,14 +261,16 @@ private class Growth(private val shared: Shared) : Running {
             ages.maxOrNull()?.let { "Children: ${ages.size}, the oldest grows up in ${days(CHILDHOOD - it)} days" },
             when {
                 !needsSomebody(colony) -> null
-                newcomers.hasRoom(colony) -> "Somebody joins the colony in ${(DAY_MINUTES - clock.tooFew).coerceAtLeast(1)} minutes"
-                else -> "Nobody is grown up, and nobody can join: all ${newcomers.limitOf(colony)} places are taken"
+                newcomers.hasRoom(colony) -> "Somebody will join the colony in ${(DAY_MINUTES - clock.tooFew).coerceAtLeast(1)} minutes"
+                else -> "There are no adults, and nobody can join: all ${newcomers.limitOf(colony)} places are taken"
             },
-            clock.stays?.let { "A traveller waits at the Town Hall for $it more minutes" },
+            clock.stays?.let { "A traveler will wait at the Town Hall for ${minutes(it)}" },
         )
     }
 
     override fun about(colonist: Colonist): List<String> = listOfNotNull(ageOf(colonist)?.let { "Grows up in ${days(CHILDHOOD - it)} days" })
+
+    private fun minutes(left: Int) = if (left == 1) "1 more minute" else "$left more minutes"
 
     private fun days(minutes: Int) = "%.1f".format(Locale.ROOT, minutes.toDouble() / DAY_MINUTES)
 

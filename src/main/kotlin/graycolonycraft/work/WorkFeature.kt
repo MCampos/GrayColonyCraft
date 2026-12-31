@@ -53,7 +53,7 @@ private class WorkPage(private val shared: Shared) : Running {
     override fun menu(colony: Colony): List<MenuEntry> {
         val posts = postsOf(colony).ifEmpty { return emptyList() }
         val free = posts.filter { it.worker == null }.map { title(it.building) }.distinct()
-        val state = if (free.isEmpty()) "Every workplace has somebody.".inLines() else "Nobody, or too few: ${free.joinToString()}.".inLines().map { it.color(NamedTextColor.RED) }
+        val state = if (free.isEmpty()) "Every workplace has enough workers.".inLines() else "Workers needed: ${free.joinToString()}.".inLines().map { it.color(NamedTextColor.RED) }
         val lines = state + line("Click to choose who works where", NamedTextColor.YELLOW)
         return listOf(MenuEntry(picture(Material.NAME_TAG, WHO_WORKS_WHERE, lines)) { open(it, colony) })
     }
@@ -64,7 +64,7 @@ private class WorkPage(private val shared: Shared) : Running {
     private fun entry(colony: Colony, post: Post): MenuEntry {
         val building = post.building
         val icon = Blueprints.all[building.type]?.core?.let { Material.matchMaterial(it.item) } ?: Material.OAK_DOOR
-        val who = if (post.worker == null) line("Nobody works here", NamedTextColor.RED) else line("Here works ${post.worker.name}", NamedTextColor.GREEN)
+        val who = if (post.worker == null) line("Nobody works here", NamedTextColor.RED) else line("${post.worker.name} works here", NamedTextColor.GREEN)
         val at = line("At ${building.corner.x}, ${building.corner.y}, ${building.corner.z}")
         val name = "${title(building)}, level ${building.level}"
         if (isForBuilder(building)) return MenuEntry(picture(icon, name, listOf(at, who) + BUILDER_STAYS.inLines()))
@@ -85,12 +85,12 @@ private class WorkPage(private val shared: Shared) : Running {
         val place = placeOf(colony, who)
         val now = if (place == null) job.title else "${job.title}, in the ${title(place)}"
         val does = shared.people.personOf(who)?.calledAway ?: shared.running.firstNotNullOfOrNull { it.workOf(who) }?.state?.removePrefix("the ${job.title.lowercase()} ")
-        val lines = now.inLines() + does?.let { "Just now: $it".inLines() }.orEmpty()
+        val lines = now.inLines() + does?.let { "Right now: $it".inLines() }.orEmpty()
         val whyNot = if (job == Job.CHILD) "A child cannot work yet." else BUILDER_STAYS.takeIf { job == Job.BUILDER }
         if (whyNot != null) return MenuEntry(picture(job.icon, who.name, lines + whyNot.inLines().map { it.color(NamedTextColor.RED) }))
         val then = when {
-            post.worker != null -> if (place == null) "${post.worker.name} has no work then." else "${post.worker.name} goes to the ${title(place)}."
-            place != null -> "The ${title(place)} has one fewer then."
+            post.worker != null -> if (place == null) "${post.worker.name} will have no job." else "${post.worker.name} will move to the ${title(place)}."
+            place != null -> "The ${title(place)} will have one fewer worker."
             else -> ""
         }
         val last = "Click to send ${who.name} to the ${title(post.building)}. $then".inLines().map { it.color(NamedTextColor.YELLOW) }
@@ -105,13 +105,13 @@ private class WorkPage(private val shared: Shared) : Running {
         if (whyNot != null) {
             player.refuse(whyNot)
         } else {
-            val other = post.worker?.let { worker -> placeOf(colony, worker)?.let { " ${worker.name} works in the ${title(it)}." } ?: " ${worker.name} has no work now." }
-            player.sendMessage(text("${who.name} works in the ${title(post.building)} from now on.${other.orEmpty()}", NamedTextColor.GREEN))
+            val other = post.worker?.let { worker -> placeOf(colony, worker)?.let { " ${worker.name} now works in the ${title(it)}." } ?: " ${worker.name} has no job now." }
+            player.sendMessage(text("${who.name} now works in the ${title(post.building)}.${other.orEmpty()}", NamedTextColor.GREEN))
         }
         open(player, colony)
     }
 
     private companion object {
-        const val BUILDER_STAYS = "The builder stays: there is only one, and nothing goes up without him."
+        const val BUILDER_STAYS = "The builder stays: there is only one, and nothing gets built without them."
     }
 }

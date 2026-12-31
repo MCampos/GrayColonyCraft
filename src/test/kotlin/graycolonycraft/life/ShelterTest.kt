@@ -57,9 +57,9 @@ import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToInt
 
-private const val WET = "does not work, because it rains or snows"
-private const val DARK = "does not work, because it is night"
-private const val MONSTER = "hides, because there is a monster near"
+private const val WET = "is not working, because it is raining or snowing"
+private const val DARK = "is not working, because it is night"
+private const val MONSTER = "is hiding, because there is a monster nearby"
 
 /** Four colonists around 0, 70, 8, who go behind a door from the weather, the night and monsters. Their bodies are fakes that stop at a wall and at a closed door. */
 internal class ShelterTest {
@@ -258,14 +258,14 @@ internal class ShelterTest {
         begin()
         weather(rain = true)
         until("all are inside") { isFull(house) && !isOpen(house) }
-        assertEquals(listOf("4 of 4 colonists do not work, because it rains or snows"), shelter.info(home))
-        assertEquals(listOf("Does not work, because it rains or snows"), shelter.about(all[0]))
+        assertEquals(listOf("4 of 4 colonists are not working, because it is raining or snowing"), shelter.info(home))
+        assertEquals(listOf("Is not working, because it is raining or snowing"), shelter.about(all[0]))
         weather(rain = true, thunder = true)
         assertStaysIn(house, 60)
-        assertEquals(listOf("4 of 4 colonists do not work, because there is a thunderstorm"), shelter.info(home))
+        assertEquals(listOf("4 of 4 colonists are not working, because there is a thunderstorm"), shelter.info(home))
         shared.alarm.raise(home, 100)
         assertStaysIn(house, 60)
-        assertEquals(listOf("4 of 4 colonists hide, because there is an alarm"), shelter.info(home))
+        assertEquals(listOf("4 of 4 colonists are hiding, because there is an alarm"), shelter.info(home))
         weather(rain = true)
         assertStaysIn(house, 100)
         assertEquals(WET, whyOf(all[0]))
@@ -437,7 +437,7 @@ internal class ShelterTest {
         val beds = bedsOf(house.blueprint!!).size
         assertTrue(beds in 1..3)
         world.time = 13000
-        until("they sleep") { all.count { homes.about(it).last() == "Sleeps in its bed" } == beds }
+        until("they sleep") { all.count { homes.about(it).last() == "Asleep in bed" } == beds }
         until("the others are inside") { isFull(house) && !isOpen(house) }
         assertEquals(all.size - beds, all.count { whyOf(it) == DARK })
         assertTrue(homes.info(home).single().contains(", ${all.size - beds} missing."))
@@ -663,7 +663,7 @@ internal class ShelterTest {
         seconds(120)
         assertEquals(MONSTER, whyOf(who))
         assertTrue(inside(house, who))
-        assertTrue(shelter.info(home).single().endsWith("of 4 colonists hide, because there is a monster near"))
+        assertTrue(shelter.info(home).single().endsWith("of 4 colonists are hiding, because there is a monster nearby"))
         // Asked once, for the way to the door.
         assertEquals(1, foe.asked.count { it == House(house, house.blueprint!!).beforeDoor(world) })
         foe.remove()
@@ -722,7 +722,7 @@ internal class ShelterTest {
         begin { listOf(homes(it)) }
         world.time = 13000
         val homes = running.last()
-        until("they sleep") { all.count { homes.about(it).last() == "Sleeps in its bed" } == bedsOf(house.blueprint!!).size }
+        until("they sleep") { all.count { homes.about(it).last() == "Asleep in bed" } == bedsOf(house.blueprint!!).size }
         until("all are inside") { isFull(house) && !isOpen(house) }
         val sleepers = all.filter { whyOf(it) == "sleeps" }
         val door = House(house, house.blueprint!!).beforeDoor(world)!!
@@ -741,7 +741,7 @@ internal class ShelterTest {
         begin { listOf(homes(it)) }
         world.time = 13000
         val homes = running.last()
-        until("they sleep") { all.count { homes.about(it).last() == "Sleeps in its bed" } == bedsOf(house.blueprint!!).size }
+        until("they sleep") { all.count { homes.about(it).last() == "Asleep in bed" } == bedsOf(house.blueprint!!).size }
         until("all are inside") { isFull(house) && !isOpen(house) }
         val sleepers = all.filter { whyOf(it) == "sleeps" }
         val door = House(house, house.blueprint!!).beforeDoor(world)!!
