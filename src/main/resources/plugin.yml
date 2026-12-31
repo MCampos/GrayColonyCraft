@@ -1,0 +1,38 @@
+name: GrayColonyCraft
+version: '${version}'
+main: graycolonycraft.GrayColonyCraftPlugin
+api-version: '26.3'
+description: A colony plugin that needs no client mod.
+# For the builder that is seen at work. Everything else, and building too, works without it. It is stopped after us, so
+# that we can still remove our NPCs.
+softdepend: [Citizens]
+
+# No "permission" on the command itself: the server would then hide it, and the player would read "unknown command".
+# Each subcommand checks its own node and says what is missing.
+commands:
+  colony:
+    description: Manage your colony.
+    usage: /colony <subcommand>
+
+permissions:
+  graycolonycraft.command.hello:
+    description: Allows /colony hello.
+    default: true
+  graycolonycraft.command.create:
+    description: Allows founding a colony with a Town Hall, and /colony create, which tells how.
+    default: true
+  graycolonycraft.command.rename:
+    description: Allows /colony rename.
+    default: true
+  graycolonycraft.command.info:
+    description: Allows /colony info.
+    default: true
+  graycolonycraft.command.build:
+    description: Allows building with a building block, and /colony build cancel.
+    default: true
+  graycolonycraft.command.border:
+    description: Allows /colony border.
+    default: true
+  graycolonycraft.protection.bypass:
+    description: Allows changing the land of every colony, not only of the own one.
+    default: op

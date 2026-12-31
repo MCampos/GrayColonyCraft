@@ -1,0 +1,453 @@
+package graycolonycraft.building
+
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.repair.isGap
+import graycolonycraft.repair.stepsLeft
+import net.kyori.adventure.text.Component
+import org.bukkit.Server
+import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.block.Container
+import org.bukkit.entity.Player
+import org.bukkit.plugin.Plugin
+import org.bukkit.scheduler.BukkitTask
+import java.util.UUID
+import java.util.logging.Level
+import kotlin.math.roundToInt
+
+/** Ticks between two steps: 2 seconds. */
+const val STEP_TICKS = 40
+
+/** Ticks to the next try after another plugin's refusal or an error, which rarely pass at once: 30 seconds. */
+const val SLOW_TICKS = 600
+
+/** So many looks at a builder that is on its way, one each [STEP_TICKS], then it is asked again: 1 minute. */
+private const val MAX_LOOKS = 30
+
+/** A thing that is missing again after a few more blocks is told again, but not more often than this: 1 minute. */
+private const val MISSING_TICKS = 20 * 60
+
+/** So long the builder stands at the chest. */
+internal const val CHEST_TICKS = 10
+
+/** So often a repair does the same step, then it leaves it out. */
+private const val MOST_TIMES = 3
+
+private const val ERROR = "there was an error, please tell an administrator"
+
+/**
+ * One building going up, on the server thread. What stands in the world is its only measure of progress: the next step is always
+ * the first one of the plan that does not stand. So it can begin on a half-built site, and builds again what has been lost.
+ *
+ * Each step but the core is paid with its item, and only when it stands: out of the hands of the builder, who fetches it from what [supply]
+ * says, or straight from there when he carries nothing.
+ *
+ * Whatever is in its way or missing, it waits and tries again. It ends when every step stands, which [finished] hears, or by
+ * [stop].
+ * [waits] hears each reason to wait once until the next block stands, and that a thing is missing at most once a minute. The
+ * world is looked up by its key each time, because it may be unloaded and come back.
+ */
+class BuildJob internal constructor(
+    private val plugin: Plugin,
+    private val owner: UUID,
+    val blueprint: Blueprint,
+    val site: Site,
+    private val supply: (World) -> Supply,
+    private val newBuilder: (World, Site, Blueprint) -> Builder,
+    private val waits: (String) -> Unit,
+    private val finished: () -> Unit,
+    /** The design of the level below, when the building goes up from there. What of it has no place any more is taken down first. */
+    private val old: Blueprint? = null,
+    /** What comes before the first step. Null: nothing. */
+    private val ground: GroundJob? = null,
+    /** The building is finished and was damaged. What somebody has put into a gap stays, and nobody waits for it. */
+    private val isRepair: Boolean = false,
+) {
+    /** Pieces of [old], or what is left of them, where [blueprint] has nothing. The last one that went up goes first. */
+    private val leftovers: List<Step> = old?.steps.orEmpty().reversed().mapNotNull { step ->
+        val rest = step.parts.filterKeys { it !in blueprint.parts }
+        if (rest.isEmpty()) null else Step(rest, step.item, step.against)
+    }
+
+    /** Steps of a repair that do not stay, whatever holds them. They are left out, or it would never end. */
+    private val gone = mutableSetOf<Step>()
+    internal val givenUp: Set<Step> get() = gone
+
+    /** How often a step of a repair was done. */
+    private val times = mutableMapOf<Step, Int>()
+
+    /** How many steps stood at the last look. Null: it has not seen the place yet. */
+    var done: Int? = null
+        private set
+
+    /** Why nothing is built just now. */
+    var waiting: String? = null
+        private set
+
+    /** The item that the next step needs and nobody has, and how many of it the rest of the building needs. For [waiting]. */
+    var lacks: Pair<String, Int>? = null
+        private set
+
+    /** It does not go on without the owner. */
+    val needsOwner: Boolean get() = lacks != null || waiting in told
+
+    /** Null until it is needed, and while the world is not loaded. */
+    var builder: Builder? = null
+        private set
+    private val server: Server get() = plugin.server
+    private var over = false
+    internal val isOver: Boolean get() = over
+
+    /** What the builder does before the first step, as in "clears the ground, 40 of 120 blocks". Null: the building itself goes up. */
+    val doing: String? get() = ground?.doing
+    private val told = mutableSetOf<String>()
+
+    /** By the item, when the owner has last read that it is missing. */
+    private val missingTold = mutableMapOf<String, Int>()
+    private var task: BukkitTask? = null
+
+    /** Counts the requests to the builder, so that an answer to an old one is recognised. Null: none is open. */
+    private var openRequest: Int? = null
+    private var requests = 0
+    private var looks = 0
+
+    /** The builder has been at the chest for this building. Before that it may still carry what is left of another one. */
+    private var stocked = false
+
+    /** Before [start], for who wants to know [done] and [builder] at once. The place must be loaded. */
+    fun prepare(world: World) {
+        look(world)
+        ground?.read(world)
+        builder = newBuilder(world, site, blueprint)
+    }
+
+    /** What to expect, for the owner at the start. Fewer than all steps when a part of it stands already. */
+    fun outlook(): String {
+        val steps = blueprint.steps.size - (done ?: 0)
+        val seconds = steps * (STEP_TICKS + (builder?.ticksOnTheWay ?: 0)) / 20
+        val first = world()?.let { ground?.outlook(it) }.orEmpty()
+        return "$first$steps steps, about ${seconds / 60} min ${seconds % 60} s. It waits while you are offline or far " +
+            "away.${builder?.remark.orEmpty()}"
+    }
+
+    internal fun dirtNeeded(world: World): Int = ground?.dirtNeeded(world) ?: 0
+
+    /** Something came to [block] that nobody has confirmed. */
+    internal fun groundChanged(block: Block) {
+        ground?.changed(block)
+    }
+
+    /** [world] has come, maybe not for the first time. */
+    internal fun readGroundAgain(world: World) {
+        ground?.readAgain(world)
+    }
+
+    /** At the end of the plugin: what is left to do at the ground is there at the next start. */
+    internal fun saveGround() {
+        world()?.let { ground?.save(it) }
+    }
+
+    /** The first try comes after [STEP_TICKS]. False: it was stopped before. */
+    fun start(): Boolean {
+        if (!over) nextTryIn(STEP_TICKS)
+        return !over
+    }
+
+    /** Ends the job and removes nothing. From inside the event of a step, that step is still finished and counts. */
+    fun stop() {
+        if (over) return
+        over = true
+        task?.cancel()
+        releaseBuilder()
+    }
+
+    /** The one that builds is gone. The next try asks for another one. */
+    internal fun changeBuilder() {
+        releaseBuilder()
+        looks = 0
+    }
+
+    internal fun nextTryIn(ticks: Int) {
+        task?.cancel()
+        task = server.scheduler.runTaskLater(plugin, Runnable { guarded(::attempt) }, ticks.toLong())
+    }
+
+    private fun attempt() {
+        nextTryIn(STEP_TICKS)
+        // First, so that the reason is the right one, also while the builder is on its way.
+        val (world, _) = ready() ?: return
+        val piece = ground?.next(world, builderIn(world).hands)
+        val step = look(world)
+        if (piece == null && step == null) return finish()
+        waiting = null
+        lacks = null
+        if (openRequest != null) {
+            if (++looks < MAX_LOOKS) return
+            openRequest = null
+            return waitFor("the builder does not arrive")
+        }
+        val from = (if (piece == null) supplyFor(world, step!!) else payer(world)) ?: return
+        val builder = builderIn(world)
+        // It comes back by itself, so nobody is told.
+        builder.calledAway?.let {
+            waiting = "the builder $it"
+            // There may be somebody the next time.
+            if (builder === NobodyBuilds) releaseBuilder()
+            return
+        }
+        looks = 0
+        if (piece != null) return ground!!.work(this, piece, from as Supply.From)
+        step!!
+        val request = ++requests
+        openRequest = request
+        val hands = builder.hands
+        val fetches = hands != null && from is Supply.From && step !in leftovers
+        val place = if (fetches) hands.placeFor(from.store, step.item, itemsLeft(world), first = !stocked) else null
+        if (place != null && from is Supply.From && hands?.count(plain(step.item).type) == 0 && place.count(step.item) > 0 && isBrought(from, place, step.item)) {
+            openRequest = null
+            return
+        }
+        // It has all that it needs now, and nowhere to put the rest.
+        if (fetches && place == null) stocked = true
+        if (place != null && hands != null) {
+            builder.goToChest(place.chest, place.building) { there -> guarded { atChest(request, hands, place.chest, there) } }
+        } else {
+            builder.goTo(site.at(step.cell)) { there -> guarded { answered(request, step, there) } }
+        }
+    }
+
+    /**
+     * For the work on the [ground]: the builder goes where [go] sends him, and [then] hears whether he got there. Not when the job has ended or
+     * has asked for something else by then, nor while the world or the owner is not there.
+     */
+    internal fun send(go: Builder.((Boolean) -> Unit) -> Unit, then: (World, Player, Boolean) -> Unit) {
+        val request = ++requests
+        openRequest = request
+        builder!!.go { there ->
+            guarded {
+                if (over || request != openRequest) return@guarded
+                openRequest = null
+                ready()?.let { (world, player) -> then(world, player, there) }
+            }
+        }
+    }
+
+    /** Something has been done, so that the owner reads the same reason to wait again when it comes back. */
+    internal fun wentWell() = told.clear()
+
+    internal fun tellOwner(message: Component) {
+        server.getPlayer(owner)?.sendMessage(message)
+    }
+
+    private fun builderIn(world: World): Builder = builder ?: newBuilder(world, site, blueprint).also { builder = it }
+
+    /** The builder is at [chest], one of those that pay: it leaves there what this building does not need, and takes along what the next steps do. */
+    private fun atChest(request: Int, hands: Hands, chest: BlockPosition, there: Boolean) {
+        if (over || request != openRequest) return
+        openRequest = null
+        val (world, _) = ready() ?: return
+        val step = look(world)?.takeIf { it !in leftovers } ?: return
+        val from = supplyFor(world, step) as? Supply.From ?: return
+        if (!there) return waitFor("the builder cannot get to ${from.store.name}")
+        // Somebody may have emptied it or taken it away meanwhile. Then the next try goes to another one, or waits.
+        val place = from.store.run { this.from + into }.find { it.chest == chest } ?: return nextTryIn(CHEST_TICKS)
+        hands.exchange(place, itemsLeft(world))
+        stocked = true
+        if (hands.count(plain(step.item).type) == 0 && place.count(step.item) > 0) {
+            return waitFor("the hands of the builder are full, and so is ${from.store.name}")
+        }
+        nextTryIn(CHEST_TICKS)
+    }
+
+    private fun answered(request: Int, step: Step, there: Boolean) {
+        if (over || request != openRequest) return
+        openRequest = null
+        // The way may have taken long. If it is not possible now, or another step comes first now, the next try sees to it.
+        val (world, player) = ready() ?: return
+        if (look(world) !== step) return
+        if (!there) return waitFor("the builder cannot get to ${world.blockAt(site.at(step.cell)).place()}")
+
+        if (step in leftovers) return takeDown(world, player, step)
+        // What holds things is never replaced, whatever a design says.
+        val replaced = step.parts.keys.filter { world.blockAt(site.at(it)).run { isOf(old?.parts?.get(it)) && getState(false) !is Container } }
+        // For a new building a plant that somebody has put there since is in the way too: it was not confirmed.
+        val inTheWay = (step.parts.keys - replaced.toSet()).map { world.blockAt(site.at(it)) }
+            .find { if (isRepair) !it.isGap() else !it.isFree() || old == null && it in PlacedGround }
+        if (inTheWay != null) return waitFor("${inTheWay.describe()} is in the way")
+        world.livingIn(site, step)?.let { (being, at) ->
+            val who = if (being == player) "you are" else "${being.describe()} is"
+            return waitFor("$who in the way at $at")
+        }
+        val from = supplyFor(world, step) ?: return
+        if (replaced.isNotEmpty()) {
+            // Who may build here may not always take away.
+            val refused = whyNotTakeAway(replaced.map { world.blockAt(site.at(it)) }, player, step.parts.keys.map { world.blockAt(site.at(it)) })
+            // A listener may have stopped the job.
+            if (over) return
+            if (refused != null) return waitFor(refused, SLOW_TICKS)
+        }
+        val failure = world.place(site, step, player, (from as? Supply.From)?.let { builder?.hands ?: it.store })
+        if (failure == null) {
+            done = done?.plus(1)
+            replaced.forEach { giveBack(world, from, it) }
+            // A crash had lost it, or a command has taken it away.
+            if (step === blueprint.core) BuildingItem.markBlock(world.blockAt(site.at(step.cell)), blueprint)
+        }
+        // A listener of the step's own event may have stopped the job.
+        if (over) return
+        if (failure != null) {
+            return if (failure == ITEM_GONE) waitForMaterial(world, step, from as Supply.From) else waitFor(failure, SLOW_TICKS)
+        }
+        // The listener may have unloaded something too. Then the next try waits for it.
+        val loaded = world.hasLoaded(site, blueprint)
+        val next = if (loaded) look(world) else null
+        // It is paid all the same: a block that breaks off drops its item, and would be there for free every time.
+        if (isRepair) {
+            // Its item has dropped, or something burns or breaks it again and again.
+            if (next === step || times.merge(step, 1, Int::plus)!! >= MOST_TIMES) gone += step
+        } else if (next === step) return waitFor("the block at ${world.blockAt(site.at(step.cell)).place()} did not stay", SLOW_TICKS)
+        told.clear()
+        if (loaded && (next == null || isRepair && look(world) == null)) finish() else nextTryIn(untilNextStep())
+    }
+
+    private fun untilNextStep() = (STEP_TICKS / (builder?.speed ?: 1.0)).roundToInt()
+
+    /** One of the [leftovers]. */
+    private fun takeDown(world: World, player: Player, step: Step) {
+        val from = supplyFor(world, step) ?: return
+        step.parts.keys.map { world.blockAt(site.at(it)) }.find { it.getState(false) is Container }
+            ?.let { return waitFor("${it.describe()} is in the way") }
+        val there = step.parts.filter { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) }.keys
+        val failure = takeDown(there.map { world.blockAt(site.at(it)) }, player)
+        val back = there.find { world.blockAt(site.at(it)).isOf(step.parts[it]) }
+        if (failure == null) there.forEach { if (it != back) giveBack(world, from, it) }
+        if (over) return
+        if (failure != null) return waitFor(failure, SLOW_TICKS)
+        if (back != null) return waitFor("the block at ${world.blockAt(site.at(back)).place()} did not go away", SLOW_TICKS)
+        told.clear()
+        nextTryIn(untilNextStep())
+    }
+
+    /**
+     * What stood at [cell] of the [old] design is gone. Its item goes into the hands of the builder, who brings it to the chest later or uses it
+     * again. When they are full or there are none it goes to who pays, and drops at the core when it does not fit. Of water nothing is left.
+     */
+    private fun giveBack(world: World, to: Supply, cell: Cell) {
+        val item = old?.steps?.find { it.cell == cell }?.item?.takeIf { it != "water_bucket" }?.let(::plain) ?: return
+        // A listener of the event may have stopped the job. Then there is no builder any more.
+        builder?.hands?.takeIf { it.hasRoom(item.type) }?.let { return it.addKnown(item.type, 1) }
+        val left = if (to is Supply.From) to.store.put(item.type, 1) else 1
+        if (left > 0) world.dropItemNaturally(world.blockAt(site.at((blueprint.core ?: blueprint.steps.first()).cell)).location.add(0.5, 1.0, 0.5), item)
+    }
+
+    /** What pays now, or null, and the job waits. */
+    private fun payer(world: World): Supply? = supply(world).let {
+        if (it is Supply.None) waitFor(it.reason)
+        it.takeIf { from -> from !is Supply.None }
+    }
+
+    /** What pays for [step] now. Null when nothing does; then the job waits already. The player has paid the core. */
+    private fun supplyFor(world: World, step: Step): Supply? {
+        val from = if (step === blueprint.core) Supply.Free else supply(world)
+        if (from is Supply.None) {
+            waitFor(from.reason)
+        } else if (from is Supply.From && step !in leftovers && from.store.count(step.item) == 0 &&
+            (builderIn(world).hands?.count(plain(step.item).type) ?: 0) == 0
+        ) {
+            waitForMaterial(world, step, from)
+        } else {
+            return from
+        }
+        return null
+    }
+
+    /** Then nothing is missing, so nobody is told. */
+    internal fun isBrought(from: Supply.From, place: Store?, item: String): Boolean {
+        if (!from.isBrought(place, item)) return false
+        waiting = "the courier brings ${item.replace('_', ' ')}"
+        return true
+    }
+
+    private fun waitForMaterial(world: World, step: Step, from: Supply.From) {
+        if (isBrought(from, null, step.item)) return nextTryIn(STEP_TICKS)
+        val name = step.item.replace('_', ' ')
+        val rest = needsOf(itemsLeft(world), from.store, builder?.hands).single { it.item == step.item }.missing
+        waitForItem(step.item, rest, "${from.store.name} has no $name, and the rest of the building needs $rest")
+    }
+
+    /** Until somebody brings [item], of which [count] are missing. */
+    internal fun waitForItem(item: String, count: Int, reason: String) {
+        waiting = reason
+        lacks = item to count
+        nextTryIn(STEP_TICKS)
+        val now = server.currentTick
+        if (item in told || missingTold[item]?.let { now - it < MISSING_TICKS } == true) return
+        told += item
+        missingTold[item] = now
+        waits(reason)
+    }
+
+    /** The first of the [leftovers] that is there, then the first step that does not stand, or null when all is done. The place must be loaded. */
+    private fun look(world: World): Step? {
+        val missing = world.stepsLeft(site, blueprint, isRepair).filter { it !in gone }
+        done = blueprint.steps.size - missing.size
+        return leftovers.find { it.parts.any { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) } } ?: missing.firstOrNull()
+    }
+
+    private fun itemsLeft(world: World) = world.missingItems(site, blueprint, isRepair, gone)
+
+    private fun finish() {
+        stop()
+        finished()
+    }
+
+    private fun world(): World? = server.worlds.find { it.key.toString() == site.world }
+
+    /** The world and the owner when both are there and the place is loaded, which this never does itself. */
+    private fun ready(): Pair<World, Player>? {
+        val world = world()
+        // It belongs to the world that is gone.
+        if (world == null) releaseBuilder()
+        val player = server.getPlayer(owner)
+        when {
+            player == null -> waitFor("you are away")
+            world == null -> waitFor("its world is not loaded")
+            !world.hasLoaded(site, blueprint) -> waitFor("nobody is near and the place is not loaded")
+            else -> return world to player
+        }
+        return null
+    }
+
+    /** [store] is full. When a courier makes room there, the owner need not do anything. */
+    internal fun waitForRoom(store: Store, more: String = "") {
+        val reason = "${store.name} is full$more"
+        if (!store.isEmptied) return waitFor(reason)
+        waiting = reason
+        lacks = null
+        nextTryIn(STEP_TICKS)
+    }
+
+    internal fun waitFor(reason: String, ticks: Int = STEP_TICKS) {
+        waiting = reason
+        lacks = null
+        nextTryIn(ticks)
+        if (told.add(reason)) waits(reason)
+    }
+
+    private fun releaseBuilder() {
+        val last = builder ?: return
+        builder = null
+        openRequest = null
+        letGo(plugin, last::release)
+    }
+
+    private fun guarded(work: () -> Unit) {
+        try {
+            work()
+        } catch (e: Throwable) {
+            openRequest = null
+            if (ERROR !in told) plugin.logger.log(Level.SEVERE, "A step of building the ${blueprint.name} of $owner failed", e)
+            if (!over) waitFor(ERROR, SLOW_TICKS)
+        }
+    }
+}

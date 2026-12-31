@@ -1,0 +1,419 @@
+package graycolonycraft.storage
+
+import graycolonycraft.building.Building
+import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Look
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonies
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyStorage
+import graycolonycraft.colony.Life
+import graycolonycraft.colony.PassingStorageException
+import graycolonycraft.colony.Refusal
+import graycolonycraft.colony.UnusableStorageException
+import org.sqlite.SQLiteDataSource
+import org.sqlite.SQLiteErrorCode
+import org.sqlite.SQLiteException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.sql.Connection
+import java.sql.ResultSet
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+/**
+ * Whether [failure] can pass by itself and comes before a commit takes effect. Everything not listed does not count: errors
+ * nobody has thought of, the unspecific SQLITE_IOERR, and the I/O errors that can come after the commit has taken effect:
+ * DELETE, DIR_FSYNC, TRUNCATE, FSTAT, RDLOCK and UNLOCK (pager_end_transaction in SQLite's pager.c).
+ */
+internal fun isPassing(failure: Throwable): Boolean = failure is SQLiteException && failure.resultCode in PASSING
+
+private val PASSING = setOf(
+    SQLiteErrorCode.SQLITE_BUSY,
+    SQLiteErrorCode.SQLITE_BUSY_RECOVERY,
+    SQLiteErrorCode.SQLITE_BUSY_SNAPSHOT,
+    SQLiteErrorCode.SQLITE_BUSY_TIMEOUT,
+    SQLiteErrorCode.SQLITE_LOCKED,
+    SQLiteErrorCode.SQLITE_LOCKED_SHAREDCACHE,
+    SQLiteErrorCode.SQLITE_FULL,
+    SQLiteErrorCode.SQLITE_IOERR_ACCESS,
+    SQLiteErrorCode.SQLITE_IOERR_CHECKRESERVEDLOCK,
+    SQLiteErrorCode.SQLITE_IOERR_FSYNC,
+    SQLiteErrorCode.SQLITE_IOERR_LOCK,
+    SQLiteErrorCode.SQLITE_IOERR_READ,
+    SQLiteErrorCode.SQLITE_IOERR_SEEK,
+    SQLiteErrorCode.SQLITE_IOERR_WRITE,
+)
+
+internal fun runOn(connection: Connection, sql: String) {
+    connection.prepareStatement(sql).use { it.execute() }
+}
+
+/**
+ * Colonies, their buildings and colonists in one SQLite file. The constructor opens or creates the file and brings its schema up to date;
+ * it throws, and leaves the content as it was, when the file is damaged, belongs to something else or has a newer schema.
+ *
+ * [runSql] runs every statement that has no parameters and no result, BEGIN, COMMIT and ROLLBACK among them. Tests let it fail.
+ */
+class SqliteColonyStorage internal constructor(
+    private val file: Path,
+    private val migrations: List<List<String>>,
+    private val runSql: (Connection, String) -> Unit = ::runOn,
+) : ColonyStorage {
+    constructor(file: Path) : this(file, MIGRATIONS)
+
+    private val connection: Connection
+
+    init {
+        Files.createDirectories(file.toAbsolutePath().parent)
+        val source = SQLiteDataSource()
+        source.url = "jdbc:sqlite:${file.toAbsolutePath()}"
+        source.setBusyTimeout(BUSY_TIMEOUT_MILLIS)
+        source.setEnforceForeignKeys(true)
+        connection = source.connection
+        try {
+            migrate()
+        } catch (e: Throwable) {
+            connection.close()
+            throw e
+        }
+    }
+
+    @Synchronized
+    override fun loadAll(): List<Colony> = load("colony") { toColony() }
+
+    @Synchronized
+    override fun loadBuildings(): List<Building> = load("building") { toBuilding() }
+
+    @Synchronized
+    override fun loadColonists(): List<Colonist> = load("colonist") { toColonist() }
+
+    @Synchronized
+    override fun loadLives(): Map<UUID, Life> = load("colonist") { UUID.fromString(getString("id")) to toLife() }.toMap()
+
+    private fun <T> load(table: String, read: ResultSet.() -> T): List<T> =
+        connection.prepareStatement("SELECT * FROM $table ORDER BY created_at, id").use { statement ->
+            statement.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.read()) } }
+        }
+
+    @Synchronized
+    override fun create(colony: Colony, colonists: List<Colonist>): Refusal? = write {
+        val refusal = Colonies(loadAll()).refusalFor(colony)
+        if (refusal == null) {
+            insert(colony)
+            insert(colonists)
+        }
+        refusal
+    }
+
+    @Synchronized
+    override fun rename(colony: Colony): Refusal? = write {
+        val refusal = Colonies(loadAll()).nameRefusalFor(colony)
+        if (refusal == null) {
+            val rows = change("UPDATE colony SET name = ? WHERE id = ?", colony.name, colony.id)
+            check(rows == 1) { "there is no such colony" }
+        }
+        refusal
+    }
+
+    @Synchronized
+    override fun restyle(colony: UUID, style: String) = write {
+        val rows = change("UPDATE colony SET style = ? WHERE id = ?", style, colony)
+        check(rows == 1) { "there is no such colony" }
+    }
+
+    @Synchronized
+    override fun loadDeadNames(): Map<UUID, Set<String>> = loadSets("SELECT colony_id, name FROM dead_name")
+
+    @Synchronized
+    override fun loadKeptFood(): Map<UUID, Set<String>> = loadSets("SELECT colony_id, item FROM kept_food")
+
+    @Synchronized
+    override fun keepFood(colony: UUID, item: String, keep: Boolean) {
+        val sql = if (keep) "INSERT OR IGNORE INTO kept_food (colony_id, item) VALUES (?, ?)" else "DELETE FROM kept_food WHERE colony_id = ? AND item = ?"
+        write { change(sql, colony, item) }
+    }
+
+    @Synchronized
+    override fun loadTaught(): Map<UUID, Set<String>> = loadSets("SELECT building_id, recipe FROM taught_recipe ORDER BY rowid")
+
+    @Synchronized
+    override fun teach(building: UUID, recipe: String, knows: Boolean) {
+        // Only of a building that is there: its order may have failed, or it was given up meanwhile.
+        val sql = if (knows) "INSERT OR IGNORE INTO taught_recipe (building_id, recipe) SELECT id, ? FROM building WHERE id = ?"
+        else "DELETE FROM taught_recipe WHERE recipe = ? AND building_id = ?"
+        write { change(sql, recipe, building) }
+    }
+
+    @Synchronized
+    override fun loadNoSlaughter(): Set<UUID> = connection.prepareStatement("SELECT building_id FROM no_slaughter").use { statement ->
+        statement.executeQuery().use { rows -> buildSet { while (rows.next()) add(UUID.fromString(rows.getString(1))) } }
+    }
+
+    @Synchronized
+    override fun letSlaughter(building: UUID, on: Boolean) {
+        val sql = if (on) "DELETE FROM no_slaughter WHERE building_id = ?" else "INSERT OR IGNORE INTO no_slaughter (building_id) SELECT id FROM building WHERE id = ?"
+        write { change(sql, building) }
+    }
+
+    private fun loadSets(sql: String): Map<UUID, Set<String>> = connection.prepareStatement(sql).use { statement ->
+        statement.executeQuery().use { rows -> buildList { while (rows.next()) add(UUID.fromString(rows.getString(1)) to rows.getString(2)) } }
+    }.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
+
+    @Synchronized
+    override fun add(colonists: List<Colonist>) = write { insert(colonists) }
+
+    @Synchronized
+    override fun add(colonist: Colonist, life: Life) = write {
+        insert(listOf(colonist))
+        set(colonist.id, life)
+    }
+
+    /** Its job, workplace and home are in the same row. */
+    @Synchronized
+    override fun remove(colonist: Colonist) {
+        write {
+            // Only of one who is there: it may come twice.
+            change("INSERT OR IGNORE INTO dead_name (colony_id, name) SELECT colony_id, name FROM colonist WHERE id = ?", colonist.id)
+            change("DELETE FROM colonist WHERE id = ?", colonist.id)
+        }
+    }
+
+    @Synchronized
+    override fun update(lives: Map<UUID, Life>) = write { lives.forEach(::set) }
+
+    private fun set(colonist: UUID, life: Life) {
+        val sql = "UPDATE colonist SET job = ?, workplace_id = ?, home_id = ?, food = ?, happiness = ?, child_since = ?, lived = ?, meals = ? WHERE id = ?"
+        connection.prepareStatement(sql).use {
+            it.setString(1, life.job)
+            it.setString(2, life.workplace?.toString())
+            it.setString(3, life.home?.toString())
+            it.setDouble(4, life.food)
+            it.setDouble(5, life.happiness)
+            it.setObject(6, life.childSince?.toEpochMilli())
+            it.setInt(7, life.lived)
+            it.setString(8, life.meals.entries.joinToString(" ") { (item, at) -> "$item=$at" })
+            it.setString(9, colonist.toString())
+            it.executeUpdate()
+        }
+    }
+
+    @Synchronized
+    override fun add(building: Building) {
+        val sql = "INSERT INTO building (id, colony_id, type, level, world, corner_x, corner_y, corner_z, direction, state, " +
+            "created_at, style, ordered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        write {
+            change(
+                sql, building.id, building.colony, building.type, building.level, building.corner.world, building.corner.x,
+                building.corner.y, building.corner.z, building.look, building.state, building.createdAt.toEpochMilli(),
+                building.style, microsOf(building.orderedAt),
+            )
+        }
+    }
+
+    @Synchronized
+    override fun update(building: Building) = write {
+        val sql = "UPDATE building SET state = ?, level = ?, ordered_at = ? WHERE id = ?"
+        val rows = change(sql, building.state, building.level, microsOf(building.orderedAt), building.id)
+        check(rows == 1) { "there is no such building" }
+    }
+
+    @Synchronized
+    override fun remove(building: Building) {
+        write {
+            change("DELETE FROM taught_recipe WHERE building_id = ?", building.id)
+            change("DELETE FROM no_slaughter WHERE building_id = ?", building.id)
+            change("DELETE FROM building WHERE id = ?", building.id)
+        }
+    }
+
+    private fun microsOf(time: Instant) = ChronoUnit.MICROS.between(Instant.EPOCH, time)
+
+    /** [values] are numbers, or stored as the text that they print. The answer is the number of rows. */
+    private fun change(sql: String, vararg values: Any): Int = connection.prepareStatement(sql).use {
+        values.forEachIndexed { i, value ->
+            if (value is Number) it.setLong(i + 1, value.toLong()) else it.setString(i + 1, "$value")
+        }
+        it.executeUpdate()
+    }
+
+    private fun <T> write(work: () -> T): T = try {
+        // Forget the pages in memory, or the check would not see what has happened to the file on the disk.
+        execute("PRAGMA shrink_memory")
+        transaction {
+            // The same checks as at opening: the file may have been upgraded or damaged since.
+            schemaVersion()
+            checkIntegrity()
+            work()
+        }
+    } catch (e: SQLiteException) {
+        throw if (isPassing(e)) PassingStorageException(e) else e
+    }
+
+    @Synchronized
+    override fun close() = connection.close()
+
+    private fun insert(colony: Colony) {
+        val sql = "INSERT INTO colony (id, owner_uuid, name, world, center_x, center_y, center_z, level, created_at, style) " +
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        connection.prepareStatement(sql).use {
+            it.setString(1, colony.id.toString())
+            it.setString(2, colony.owner.toString())
+            it.setString(3, colony.name)
+            it.setString(4, colony.centre.world)
+            it.setInt(5, colony.centre.x)
+            it.setInt(6, colony.centre.y)
+            it.setInt(7, colony.centre.z)
+            it.setInt(8, colony.level)
+            it.setLong(9, colony.createdAt.toEpochMilli())
+            it.setString(10, colony.style)
+            it.executeUpdate()
+        }
+    }
+
+    private fun insert(colonists: List<Colonist>) = colonists.forEach {
+        val sql = "INSERT INTO colonist (id, colony_id, name, created_at) VALUES (?, ?, ?, ?)"
+        change(sql, it.id, it.colony, it.name, it.createdAt.toEpochMilli())
+    }
+
+    private fun ResultSet.toColony() = Colony(
+        id = UUID.fromString(getString("id")),
+        owner = UUID.fromString(getString("owner_uuid")),
+        name = getString("name"),
+        centre = BlockPosition(getString("world"), getInt("center_x"), getInt("center_y"), getInt("center_z")),
+        level = getInt("level"),
+        createdAt = Instant.ofEpochMilli(getLong("created_at")),
+        style = getString("style"),
+    )
+
+    private fun ResultSet.toBuilding() = Building(
+        id = UUID.fromString(getString("id")),
+        colony = UUID.fromString(getString("colony_id")),
+        type = getString("type"),
+        level = getInt("level"),
+        corner = BlockPosition(getString("world"), getInt("corner_x"), getInt("corner_y"), getInt("corner_z")),
+        look = Look.valueOf(getString("direction")),
+        state = BuildingState.valueOf(getString("state")),
+        createdAt = Instant.ofEpochMilli(getLong("created_at")),
+        style = getString("style"),
+        orderedAt = Instant.EPOCH.plus(getLong("ordered_at"), ChronoUnit.MICROS),
+    )
+
+    private fun ResultSet.toColonist() = Colonist(
+        id = UUID.fromString(getString("id")),
+        colony = UUID.fromString(getString("colony_id")),
+        name = getString("name"),
+        createdAt = Instant.ofEpochMilli(getLong("created_at")),
+    )
+
+    private fun ResultSet.toLife() = Life(
+        job = getString("job"),
+        workplace = getString("workplace_id")?.let(UUID::fromString),
+        home = getString("home_id")?.let(UUID::fromString),
+        food = getDouble("food"),
+        happiness = getDouble("happiness"),
+        childSince = getLong("child_since").takeUnless { wasNull() }?.let(Instant::ofEpochMilli),
+        lived = getInt("lived"),
+        meals = getString("meals").split(' ').filter { it.isNotEmpty() }.associate { it.substringBefore('=') to it.substringAfter('=').toInt() },
+    )
+
+    /** All of it under the write lock, so no other process can change the file between a check and a migration. */
+    private fun migrate() = transaction {
+        val found = schemaVersion()
+        checkIntegrity()
+        for (version in found + 1..migrations.size) {
+            migrations[version - 1].forEach(::execute)
+            connection.prepareStatement("INSERT INTO schema_version (version, applied_at) VALUES (?, ?)").use {
+                it.setInt(1, version)
+                it.setLong(2, System.currentTimeMillis())
+                it.executeUpdate()
+            }
+        }
+        // Before the commit: if something cannot be read, the older schema stays.
+        loadAll()
+        loadBuildings()
+        loadColonists()
+        loadLives()
+        loadDeadNames()
+        loadKeptFood()
+        loadTaught()
+        loadNoSlaughter()
+    }
+
+    /** 0 for a new file. Throws when this plugin must not write to the file. Call it before the transaction's first write. */
+    private fun schemaVersion(): Int {
+        // Only an empty file is new. A database without tables may be anybody's. The size on the disk counts, because
+        // SQLite on Unix calls a file of one byte empty too.
+        if (Files.size(file) == 0L) return 0
+        if (queryInt("PRAGMA application_id") != APPLICATION_ID) {
+            throw UnusableStorageException("it is not a database of this plugin")
+        }
+        val version = queryInt("SELECT coalesce(max(version), 0) FROM schema_version")
+        if (version < 1) throw UnusableStorageException("its schema version is missing")
+        if (version > migrations.size) {
+            throw UnusableStorageException(
+                "its schema version is $version, but this plugin knows versions up to ${migrations.size} only; update the plugin",
+            )
+        }
+        return version
+    }
+
+    /** Reads the whole file. Belongs before the first write of a transaction: nothing may write to a damaged file. */
+    private fun checkIntegrity() {
+        val damage = queryString("PRAGMA integrity_check")
+        if (damage != "ok") throw UnusableStorageException("it is damaged: $damage")
+    }
+
+    private fun queryInt(sql: String): Int = queryString(sql).toInt()
+
+    private fun queryString(sql: String): String = connection.prepareStatement(sql).use { statement ->
+        statement.executeQuery().use { rows ->
+            rows.next()
+            rows.getString(1)
+        }
+    }
+
+    private fun execute(sql: String) = runSql(connection, sql)
+
+    /**
+     * IMMEDIATE takes the write lock before [work] reads, so nobody can write between its check and its change.
+     * Written as SQL because the driver's own commit() also begins the next transaction, and can so fail after a
+     * successful commit.
+     *
+     * A failure of [work] or of the commit is thrown as it is only if no transaction is open any more. Otherwise it comes
+     * wrapped, so that it does not count as passing: the connection must not be used for another write.
+     */
+    private fun <T> transaction(work: () -> T): T {
+        execute("BEGIN IMMEDIATE")
+        try {
+            val result = work()
+            execute("COMMIT")
+            return result
+        } catch (e: Throwable) {
+            try {
+                execute("ROLLBACK")
+            } catch (rollback: Exception) {
+                e.addSuppressed(rollback)
+                // Normal after a full disk: SQLite has already rolled back by itself.
+                if (!noTransactionIsOpen()) throw IllegalStateException("${e.message}; the rollback failed too", e)
+            }
+            throw e
+        }
+    }
+
+    /** The driver does not tell, but SQLite refuses to begin a transaction inside another one. False if in doubt. */
+    private fun noTransactionIsOpen(): Boolean = try {
+        execute("BEGIN")
+        execute("ROLLBACK")
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private companion object {
+        /** How long to wait for another process that is using the file. Shorter than the wait at server stop. */
+        const val BUSY_TIMEOUT_MILLIS = 3000
+    }
+}

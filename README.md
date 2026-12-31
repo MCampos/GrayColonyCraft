@@ -1,0 +1,48 @@
+# GrayColonyCraft
+
+A colony plugin for [Paper](https://papermc.io) servers, inspired by [MineColonies](https://minecolonies.com). Found a colony, place
+buildings, and let the people who live there build, farm, mine, cook, craft and guard. Everything runs on the server: players join with an
+**unmodified Minecraft client**.
+
+This is an early version. Back up your world before you try it.
+
+## What it does
+
+- **Buildings are built, not given.** A builder puts them up block by block, out of material that you or your colony bring. Most can be
+  upgraded, up to level 5, and come in three styles.
+- **People have jobs:** builder, lumberjack, farmer, miner, courier, fisher, cook, guard, sawyer, stonemason, smelter, blacksmith and
+  herders. They need a bed and food, and the colony grows.
+- **Goods move by themselves.** A courier carries what is needed between the Warehouse and the huts, and craftspeople make what somebody
+  asks for, once you have taught them how.
+- **Chest menus and signs** show what goes on, who is hungry and what is missing.
+- The land of a colony is protected from other players.
+
+## What you need
+
+- Paper 26.3
+- Java 25
+- [Citizens](https://github.com/CitizensDev/Citizens2), optional: without it nobody is seen at work, but the colony still builds
+
+## Install
+
+There is no download yet. Build the plugin as below, put the jar into the `plugins` folder of your server, and start it. In the game,
+`/colony create` tells you how to found a colony.
+
+## Build
+
+```
+./gradlew build
+```
+
+It needs a JDK 25, runs all tests, and leaves the jar in `build/libs`. How to add a craftsperson of your own is in
+[docs/CRAFTERS.md](docs/CRAFTERS.md).
+
+## Notes
+
+- AI is used heavily in the development of this plugin.
+- GrayColonyCraft is a project of its own. It is not connected to MineColonies, Mojang or Microsoft, and has no code or designs of
+  MineColonies in it.
+
+## License
+
+[GNU General Public License v3.0](LICENSE). The jar contains the Kotlin standard library, which is under the Apache License 2.0.

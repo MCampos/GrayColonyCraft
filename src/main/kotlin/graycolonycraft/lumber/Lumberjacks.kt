@@ -1,0 +1,221 @@
+package graycolonycraft.lumber
+
+import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Building
+import graycolonycraft.building.Hands
+import graycolonycraft.building.Person
+import graycolonycraft.building.Stores
+import graycolonycraft.building.letGo
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.feature.Labourer
+import graycolonycraft.feature.LeftBehind
+import graycolonycraft.feature.Running
+import graycolonycraft.feature.ToolCopies
+import graycolonycraft.feature.WorkNow
+import graycolonycraft.feature.Workshop
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Tag
+import org.bukkit.World
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
+import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.world.StructureGrowEvent
+import org.bukkit.event.world.WorldUnloadEvent
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
+import java.util.UUID
+import java.util.logging.Level
+
+/** Ticks between two looks at a lumberjack. */
+internal const val LOOK_TICKS = graycolonycraft.feature.LOOK_TICKS
+
+/** So many columns are looked at every [LOOK_TICKS]. */
+private const val COLUMNS = 256
+
+/**
+ * The lumberjacks of all finished huts. [personOf] is the colonist who works in one, or null when there is none. However many they are, one of
+ * them searches at a time, and none takes a tree that another one is at. Server thread only.
+ */
+internal class Lumberjacks(
+    private val plugin: Plugin,
+    private val colonies: ColonyService,
+    private val stores: Stores = Stores(colonies),
+    /** Hears of each new one and its hut. */
+    private val begins: (Building, Labourer) -> Unit = { _, _ -> },
+    /** The huts whose lumberjack has its things in its hands: a copy of them must not drop, see [LeftBehind]. */
+    private val atWork: MutableSet<UUID> = HashSet(),
+    private val personOf: (Building) -> Person?,
+) : Running, Listener {
+    private class Work(val colony: Colony, val hut: Building, val load: Load, val hands: Hands, val lumberjack: Lumberjack)
+
+    /** By the id of the hut. */
+    private val all = LinkedHashMap<UUID, Work>()
+    private val copies = ToolCopies(plugin)
+    private var turn = 0
+
+    fun start() {
+        plugin.server.pluginManager.registerEvents(this, plugin)
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), LOOK_TICKS.toLong(), LOOK_TICKS.toLong())
+    }
+
+    /** What happens in [building], for its owner. Null when it is not the finished hut of a lumberjack. */
+    override fun stateOf(building: Building): String? = if (building.type != Blueprints.LUMBERJACKS_HUT.name) {
+        null
+    } else {
+        all[building.id]?.lumberjack?.run { state + owes?.let { ". $it" }.orEmpty() } ?: "the lumberjack waits: its world is not loaded"
+    }
+
+    override fun keepsTool(building: Building, tool: ItemStack): Boolean = all[building.id]?.lumberjack?.usesTool(tool) == true
+
+    override fun workOf(who: Colonist): WorkNow? = all[colonies.lifeOf(who).workplace]?.lumberjack?.report
+
+    private fun look() {
+        val huts = colonies.all().flatMap { colony ->
+            colonies.buildingsOf(colony).filter { it.type == Blueprints.LUMBERJACKS_HUT.name && it.isInUse }.map { colony to it }
+        }
+        // Whose hut is not there any more is free.
+        val inUse = huts.map { it.second.id }.toSet()
+        all.values.filter { it.hut.id !in inUse }.forEach(::leave)
+        val toSave = mutableSetOf<World>()
+        val works = huts.mapNotNull { (colony, hut) -> all[hut.id] ?: worldOf(colony)?.let { begin(it, colony, hut, toSave) } }
+        // What was read is out of the data of the world. It is saved so before any of it can get into a chest: after a crash it would be there twice.
+        toSave.forEach { it.save() }
+        works.forEach { it.lumberjack.look() }
+        keepTools()
+        val searching = all.values.filter { it.lumberjack.searches }
+        if (searching.isNotEmpty()) {
+            val next = searching[turn++ % searching.size]
+            worldOf(next.colony)?.let { next.lumberjack.search(it, COLUMNS) }
+        }
+        all.values.forEach { work -> worldOf(work.colony)?.let { work.load.keepOwed(it, work.hut.id) } }
+    }
+
+    /** As the workers of a Crew: the axe is in the data of the world too, and is there again after a crash. */
+    override fun keepTools() = copies.keep(
+        all.values.mapNotNull { work ->
+            worldOf(work.colony)?.let { ToolCopies.Copy(work.hands, it) { LeftBehind.keepTool(it, work.hut.id, work.hut.corner, work.hands) } }
+        },
+    )
+
+    private fun begin(world: World, colony: Colony, hut: Building, toSave: MutableSet<World>): Work {
+        fun <T> read(what: () -> T?): T? = try {
+            what()?.also { toSave += world }
+        } catch (e: RuntimeException) {
+            plugin.logger.log(Level.WARNING, "What the lumberjack of the colony ${colony.id} had in its hands cannot be read, and is lost", e)
+            null
+        }
+        // Its own, or what the last one of the colony has left. Before there could be several huts all of it was there.
+        val load = read { Load.takeFrom(world, hut.id) } ?: read { Load.takeFrom(world, colony.id) } ?: Load()
+        // Its own, or those of the last hut of the colony.
+        listOf(hut.id, colony.id).forEach { whose ->
+            try {
+                load.takeOwed(world, whose)
+            } catch (e: RuntimeException) {
+                plugin.logger.log(Level.WARNING, "Which trees the lumberjack of the colony ${colony.id} still has to plant cannot be read, and is lost", e)
+            }
+        }
+        load.keepOwed(world, hut.id)
+        val hands = LeftBehind.takeUp(plugin, world, hut.id, keepsTool = true)?.also { toSave += world }
+            ?: read { Hands.takeFrom(world, handsOf(colony))?.also { LeftBehind.keepTool(world, hut.id, hut.corner, it) } } ?: Hands()
+        atWork += hut.id
+        val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }) { reason ->
+            plugin.logger.info("The lumberjack of the colony ${colony.id} waits. Its owner reads: $reason")
+            val message = "The lumberjack waits: $reason. It goes on by itself as soon as it can."
+            plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
+        }
+        val taken = { all.values.filter { it.hut.id != hut.id }.flatMap { it.load.roots } }
+        return Work(colony, hut, load, hands, Lumberjack(place, load, taken).also { begins(hut, it) }).also { all[hut.id] = it }
+    }
+
+    /**
+     * For the next hut when the last one goes, and the [Load] is by the id of the colony. Worlds have it: never change it. That id itself is for the
+     * hands of its builder.
+     */
+    private fun handsOf(colony: Colony) = UUID.nameUUIDFromBytes("lumberjack ${colony.id}".toByteArray())
+
+    private fun worldOf(colony: Colony) = plugin.server.worlds.find { it.key.toString() == colony.centre.world }
+
+    /** The event comes before the world is saved. When the world is back, [begin] reads it there. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun on(event: WorldUnloadEvent) = layDown { worldOf(it.colony) == event.world }
+
+    /** Whoever plants where a sapling of a lumberjack stood has that one. The lumberjack says afterwards that the new one is its own. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun on(event: BlockPlaceEvent) {
+        if (Tag.SAPLINGS.isTagged(event.blockPlaced.type)) PlantedTrees.change(event.blockPlaced, false)
+    }
+
+    /**
+     * A tree that a lumberjack has planted takes the place of no flower and of nothing that somebody has put down: there it has a leaf less. It never
+     * keeps one from growing. The protection of the claims takes blocks out of the same list, before this.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun on(event: StructureGrowEvent) {
+        if (event.location.block in PlantedTrees) event.blocks.removeIf { isKept(it.block) }
+    }
+
+    /** The tree that it was at stays for the next one. */
+    override fun lost(who: Colonist): Hands? {
+        val work = all[colonies.lifeOf(who).workplace] ?: return null
+        letGo(plugin, work.lumberjack::release)
+        return Hands().apply {
+            addAll(work.hands)
+            add(work.load.kind.log, work.load.count)
+            work.load.count = 0
+        }
+    }
+
+    override fun handsOver(who: Colonist) {
+        all[colonies.lifeOf(who).workplace]?.let { letGo(plugin, it.lumberjack::handOver) }
+    }
+
+    override fun close() = layDown { true }
+
+    /** What [some] have in their hands goes into the data of their worlds, for the next start. */
+    private fun layDown(some: (Work) -> Boolean) {
+        val ending = all.values.filter(some)
+        ending.forEach { work ->
+            letGo(plugin, work.lumberjack::release)
+            atWork -= work.hut.id
+            worldOf(work.colony)?.let {
+                work.load.writeTo(it, work.hut.id)
+                save(it, work)
+            }
+        }
+        all.values.removeAll(ending.toSet())
+    }
+
+    private fun save(world: World, work: Work) {
+        // What is written may be older.
+        if (work.hands.isEmpty && work.hands.tool == null) {
+            LeftBehind.keepTool(world, work.hut.id, work.hut.corner, work.hands)
+        } else {
+            LeftBehind.leave(world, work.hut.id, work.hut.corner, work.hands)
+        }
+    }
+
+    /** The hut of [work] is gone. When it was the last of its colony the next one gets what was in the hands; else that lies where the hut stood. */
+    private fun leave(work: Work) {
+        letGo(plugin, work.lumberjack::release)
+        all -= work.hut.id
+        atWork -= work.hut.id
+        val world = worldOf(work.colony) ?: return
+        // The copy of its tool.
+        LeftBehind.keepTool(world, work.hut.id, work.hut.corner, Hands())
+        Load().keepOwed(world, work.hut.id)
+        if (all.values.none { it.colony.id == work.colony.id }) {
+            work.load.writeTo(world, work.colony.id)
+            work.hands.saveTo(world, handsOf(work.colony))
+        } else {
+            work.hands.add(work.load.kind.log, work.load.count)
+            work.load.count = 0
+            work.load.saplings(world).forEach(work.hands::add)
+            LeftBehind.leave(world, work.hut.id, work.hut.corner, work.hands)
+        }
+    }
+}

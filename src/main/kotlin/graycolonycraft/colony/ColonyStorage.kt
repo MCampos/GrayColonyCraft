@@ -1,0 +1,80 @@
+package graycolonycraft.colony
+
+import graycolonycraft.building.Building
+import java.util.UUID
+
+/** The stored data is damaged, newer than this plugin or not ours. It was not changed, and trying again does not help. */
+class UnusableStorageException(message: String) : Exception(message)
+
+/** A failure that can pass, such as a full disk. Nothing was committed; trying again later can help. */
+class PassingStorageException(cause: Throwable) : Exception(cause.message, cause)
+
+/** Where colonies, their buildings and colonists are kept. Every call may block, so none belongs on the server thread while the server runs. */
+interface ColonyStorage : AutoCloseable {
+    fun loadAll(): List<Colony>
+
+    /** Of all colonies, the oldest first. */
+    fun loadBuildings(): List<Building>
+
+    /** Of all colonies, in [Colonist.ORDER]. */
+    fun loadColonists(): List<Colonist>
+
+    /** How each colonist lives, by its id. */
+    fun loadLives(): Map<UUID, Life>
+
+    /**
+     * Stores [colony] with its first [colonists] unless a rule forbids it beside the stored ones; then nothing is stored and the refusal comes back.
+     * Check and store are one step: of two calls at the same moment that exclude each other, one is refused.
+     *
+     * Throws [PassingStorageException] when a later call may work. After any other failure, nothing may be stored any more.
+     */
+    fun create(colony: Colony, colonists: List<Colonist>): Refusal?
+
+    /** Stores the name of [colony] unless another one has it; then the refusal comes back. Check and store are one step. Throws like [create]. */
+    fun rename(colony: Colony): Refusal?
+
+    /** Stores the style of the colony with this id. Throws like [create]. */
+    fun restyle(colony: UUID, style: String)
+
+    /** Of those who have died, by the id of their colony. */
+    fun loadDeadNames(): Map<UUID, Set<String>>
+
+    /** What the owner of each colony wants nobody to eat, by the id of the colony: names of items. */
+    fun loadKeptFood(): Map<UUID, Set<String>>
+
+    /** Nobody of the [colony] with this id is to eat [item], or they may again. The colony must be stored. Throws like [create]. */
+    fun keepFood(colony: UUID, item: String, keep: Boolean)
+
+    /** All or none. Their colonies must be stored. Throws like [create], as the next ones do. */
+    fun add(colonists: List<Colonist>)
+
+    /** One that lives like this from the start. Its colony must be stored. */
+    fun add(colonist: Colonist, life: Life)
+
+    /** It has died: everything that is known of it goes, and its name is one of the [loadDeadNames]. Nothing when it is not stored. */
+    fun remove(colonist: Colonist)
+
+    /** All or none, by the id of the colonist. Who is not stored is left out. */
+    fun update(lives: Map<UUID, Life>)
+
+    /** Its colony must be stored. */
+    fun add(building: Building)
+
+    /** Stores the state and the level of [building]; nothing else of it ever changes. */
+    fun update(building: Building)
+
+    /** What is known of it goes too. */
+    fun remove(building: Building)
+
+    /** What the workers of each building have been taught, by the id of the building: keys of recipes, the oldest first. */
+    fun loadTaught(): Map<UUID, Set<String>>
+
+    /** Who works in the [building] with this id knows [recipe] from now on, or no more. Nothing when the building is not stored. Throws like [create]. */
+    fun teach(building: UUID, recipe: String, knows: Boolean)
+
+    /** The ids of the buildings in which nothing is slaughtered. */
+    fun loadNoSlaughter(): Set<UUID>
+
+    /** Whether the [building] with this id slaughters from now on. Nothing when the building is not stored. Throws like [create]. */
+    fun letSlaughter(building: UUID, on: Boolean)
+}

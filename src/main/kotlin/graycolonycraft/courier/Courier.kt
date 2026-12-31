@@ -1,0 +1,193 @@
+package graycolonycraft.courier
+
+import graycolonycraft.building.Building
+import graycolonycraft.building.Stock
+import graycolonycraft.building.Store
+import graycolonycraft.building.Tool
+import graycolonycraft.building.isUsable
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.feature.Goods
+import graycolonycraft.feature.Labourer
+import graycolonycraft.feature.NOBODY
+import graycolonycraft.feature.Shared
+import graycolonycraft.feature.Waits
+import graycolonycraft.feature.Workshop
+import graycolonycraft.mine.workingLevel
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.World
+import org.bukkit.entity.Player
+
+/**
+ * Walks one [errand] after the other, which [all] choose. It takes and puts only at the container where it stands, and looks anew there what it finds.
+ * What it carries always comes to a place with room: where it was to go, else into the Warehouse, else into its own hut.
+ */
+internal class Courier(at: Workshop, private val shared: Shared, private val all: Couriers) : Labourer(at) {
+    val colony: Colony = at.colony
+    val hut: Building get() = at.building
+
+    /** What it is on now. */
+    var errand: Errand? = null
+        private set
+
+    /** The container that it walks to. It is looked at again only there. */
+    private var goal: Store? = null
+
+    /** When it could work the last time. */
+    private var ableAt: Int? = null
+
+    /** When it last got on with its [errand]: it set off, took or put something. The night does not count. */
+    private var gotOnAt = 0
+
+    /** Not while it starves, has nowhere to bring things, or nobody does the work. To eat it needs less than that. */
+    val isAble: Boolean get() = isAwake && (errand == null || now() - gotOnAt <= 2 * MINUTE)
+
+    private val isAwake: Boolean get() = ableAt?.let { now() - it <= MINUTE } == true
+
+    /** So many stacks it carries: a row of a player's inventory for each level. */
+    val slots: Int get() = ROW * hut.workingLevel.coerceIn(1, 5)
+
+    /** Where it is, or its hut. */
+    val place: Location? get() = at.personOf()?.body?.location
+
+    /** What of [type] it still brings to where its [errand] goes. */
+    fun has(type: Material): Int = hands.count(type)
+
+    /** All of it, and it goes to [to]. */
+    fun loadFor(to: Building) = Goods.Load(to, hands.contents.toMap(), hands.tool)
+
+    fun carries(kind: Tool): Boolean = hands.tool?.let { kind.all.isTagged(it.type) } == true
+
+    val hasTool: Boolean get() = hands.tool != null
+
+    override val doing: String
+        get() = errand?.let { if (it.isLoaded) "the courier brings $load to the ${title(it.to)}" else "the courier goes to the ${title(it.from)} to fetch things for the ${title(it.to)}" }
+            ?: "the courier looks for something to carry"
+
+    /** The most of what is in its hands. */
+    private val load: String
+        get() {
+            val most = hands.contents.maxByOrNull { it.value }?.let { "${it.value} ${nameOf(it.key)}" }
+            val kinds = hands.contents.size - 1 + if (hands.tool != null && most != null) 1 else 0
+            return (most ?: hands.tool?.let { "a ${nameOf(it.type)}" } ?: "something") + if (kinds > 0) " and $kinds other kinds" else ""
+        }
+
+    private fun nameOf(type: Material) = type.key.key.replace('_', ' ')
+
+    private fun title(building: Building) = shared.builds.title(building)
+
+    private fun now() = at.plugin.server.currentTick
+
+    fun isColonist(who: Colonist) = isDoneBy(shared.people.personOf(who))
+
+    override fun work(world: World, owner: Player) {
+        if (!hasPerson()) throw Waits(NOBODY)
+        val house = all.warehouseOf(colony)
+        val isThere = house != null && shared.stores.containersOf(world, house).isNotEmpty()
+        if (!isAwake) gotOnAt = now()
+        if (isThere) ableAt = now()
+        if (hands.isEmpty && hands.tool == null) {
+            if (errand?.isLoaded == true) finish()
+            if (house == null) throw Waits("the colony has no Warehouse, and things are carried from there and to there", told = true, brief = "no Warehouse", todo = "Build a Warehouse")
+            if (!isThere) throw Waits("the Warehouse is not in use now")
+            val next = errand ?: all.next(this, world)?.also { errand = it; gotOnAt = now() } ?: throw Waits("there is nothing to carry")
+            return collect(world, next)
+        }
+        // After a start it does not know any more where that was to go, and food may have been forbidden on the way.
+        val now = errand?.takeUnless { shared.goods.isForbidden(it.to, hands.contents.keys) }
+            ?: Errand(hut, house ?: hut, mutableMapOf()).also { it.isLoaded = true; errand = it; goal = null }
+        if (now.isLoaded) bring(world, now, listOfNotNull(now.to, house, hut).distinctBy { it.id }, owner) else collect(world, now)
+    }
+
+    private fun finish() {
+        errand?.let(all::isOver)
+        errand = null
+        goal = null
+        wentWell()
+    }
+
+    // ---- To take
+
+    /** A container as somebody sees it who fetches, and as it is, for the tools. */
+    private fun chestsOf(world: World, from: Building): List<Pair<Store, Stock>> = shared.goods.toFetch(world, from).zip(shared.stores.containersOf(world, from))
+
+    private fun leftOf(errand: Errand): Map<Material, Int> = errand.items.mapValues { (type, count) -> count - hands.count(type) }.filterValues { it > 0 }
+
+    private fun collect(world: World, errand: Errand) {
+        var tool = errand.tool?.takeIf { hands.tool == null }
+        fun offers(chest: Pair<Store, Stock>) = leftOf(errand).keys.any { chest.first.count(it.key.key) > 0 } ||
+            tool?.let { chest.second.tools().any(it::isSimilar) } == true
+
+        val next = goal ?: chestsOf(world, errand.from).find(::offers)?.second?.also { goal = it }
+        if (next == null) {
+            errand.isLoaded = true
+            // Somebody else was there first.
+            if (hands.isEmpty && hands.tool == null) finish()
+            return
+        }
+        if (!isAt(world, next)) return
+        goal = null
+        val isFirst = hands.isEmpty && hands.tool == null
+        if (isFirst) gotOnAt = now()
+        if (!all.isStillWanted(errand, world, this)) {
+            // What it has already it brings all the same.
+            if (isFirst) this.errand = null else errand.isLoaded = true
+            return
+        }
+        tool = errand.tool?.takeIf { hands.tool == null }
+        val chest = chestsOf(world, errand.from).find { it.second.chest == next.chest }?.takeIf(::offers) ?: return
+        swingAt(world, next.chest)
+        for ((type, count) in leftOf(errand)) {
+            val some = minOf(count, chest.first.count(type.key.key))
+            if (some > 0) hands.takeOutOf(chest.first, type.key.key, some)
+        }
+        tool?.let { if (chest.second.takeOut(it)) hands.tool = it.clone() }
+        gotOnAt = now()
+        pause(HANDLE)
+    }
+
+    // ---- To bring
+
+    private fun bring(world: World, errand: Errand, goals: List<Building>, owner: Player) {
+        val types = hands.contents.keys.toList()
+        fun fits(chest: Store) = types.any(chest::hasRoom) || hands.tool != null && chest.hasRoom()
+
+        val next = goal ?: goals.firstNotNullOfOrNull { shared.stores.containersOf(world, it).find(::fits) }?.also { goal = it }
+        if (next == null) {
+            // Nobody waits for one who does not get on.
+            ableAt = null
+            throw Waits("there is no room for what it carries, neither in the Warehouse nor in its hut", told = true, brief = "no room", todo = "Make room in the Warehouse")
+        }
+        if (!isAt(world, next)) return
+        goal = null
+        val chest = shared.stores.containersOf(world, next.building).find { it.chest == next.chest }?.takeIf(::fits) ?: return
+        swingAt(world, chest.chest)
+        for (type in types) {
+            val before = hands.count(type)
+            hands.putInto(chest, type)
+            if (chest.building.id == errand.to.id && hands.count(type) < before) all.hasCome(errand, type, before - hands.count(type))
+        }
+        val tool = hands.tool
+        if (tool != null && chest.putTool(tool)) {
+            hands.tool = null
+            if (chest.building.id == errand.to.id) all.hasCome(errand, tool.type, 1)
+            if (!tool.isUsable) {
+                val message = "The courier has brought the ${nameOf(tool.type)} of the ${title(errand.from)} to the ${title(chest.building)}: it is almost broken. Please repair it."
+                owner.sendMessage(text(message, NamedTextColor.YELLOW))
+            }
+        }
+        if (hands.isEmpty && hands.tool == null) finish()
+        gotOnAt = now()
+        pause(HANDLE)
+    }
+
+    companion object {
+        /** In ticks. */
+        const val MINUTE = 20 * 60
+        private const val HANDLE = 10
+        private const val ROW = 9
+    }
+}

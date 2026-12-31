@@ -1,0 +1,364 @@
+shaped	acacia_door	3	6 acacia_planks
+shaped	acacia_fence	3	4 acacia_planks + 2 stick
+shaped	acacia_fence_gate	1	4 stick + 2 acacia_planks
+shapeless	acacia_planks	4	1 acacia_log|acacia_wood|stripped_acacia_log|stripped_acacia_wood
+shaped	acacia_shelf	6	6 stripped_acacia_log
+shaped	acacia_sign	3	6 acacia_planks + 1 stick
+shaped	acacia_slab	6	3 acacia_planks
+shaped	acacia_stairs	4	6 acacia_planks
+shaped	acacia_trapdoor	2	6 acacia_planks
+stonecutting	andesite_slab	2	1 andesite
+stonecutting	andesite_stairs	1	1 andesite
+stonecutting	andesite_wall	1	1 andesite
+shaped	bamboo_door	3	6 bamboo_planks
+shaped	bamboo_fence	3	4 bamboo_planks + 2 stick
+shaped	bamboo_fence_gate	1	4 stick + 2 bamboo_planks
+shapeless	bamboo_planks	2	1 bamboo_block|stripped_bamboo_block
+shaped	bamboo_shelf	6	6 stripped_bamboo_block
+shaped	bamboo_sign	3	6 bamboo_planks + 1 stick
+shaped	bamboo_slab	6	3 bamboo_planks
+shaped	bamboo_stairs	4	6 bamboo_planks
+shaped	bamboo_trapdoor	2	6 bamboo_planks
+shaped	barrel	1	6 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks + 2 oak_slab|spruce_slab|birch_slab|jungle_slab|acacia_slab|dark_oak_slab|pale_oak_slab|crimson_slab|warped_slab|mangrove_slab|bamboo_slab|cherry_slab|poplar_slab
+shaped	birch_door	3	6 birch_planks
+shaped	birch_fence	3	4 birch_planks + 2 stick
+shaped	birch_fence_gate	1	4 stick + 2 birch_planks
+shapeless	birch_planks	4	1 birch_log|birch_wood|stripped_birch_log|stripped_birch_wood
+shaped	birch_shelf	6	6 stripped_birch_log
+shaped	birch_sign	3	6 birch_planks + 1 stick
+shaped	birch_slab	6	3 birch_planks
+shaped	birch_stairs	4	6 birch_planks
+shaped	birch_trapdoor	2	6 birch_planks
+shaped	black_bed	1	3 black_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	black_carpet	3	2 black_wool
+shaped	blue_bed	1	3 blue_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	blue_carpet	3	2 blue_wool
+shaped	bookshelf	1	6 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks + 3 book
+stonecutting	brick_slab	2	1 bricks
+stonecutting	brick_stairs	1	1 bricks
+stonecutting	brick_wall	1	1 bricks
+shaped	brown_bed	1	3 brown_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	brown_carpet	3	2 brown_wool
+shaped	cartography_table	1	2 paper + 4 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	cherry_door	3	6 cherry_planks
+shaped	cherry_fence	3	4 cherry_planks + 2 stick
+shaped	cherry_fence_gate	1	4 stick + 2 cherry_planks
+shapeless	cherry_planks	4	1 cherry_log|cherry_wood|stripped_cherry_log|stripped_cherry_wood
+shaped	cherry_shelf	6	6 stripped_cherry_log
+shaped	cherry_sign	3	6 cherry_planks + 1 stick
+shaped	cherry_slab	6	3 cherry_planks
+shaped	cherry_stairs	4	6 cherry_planks
+shaped	cherry_trapdoor	2	6 cherry_planks
+shaped	chest	1	8 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+stonecutting	chiseled_deepslate	1	1 cobbled_deepslate
+stonecutting	chiseled_deepslate	1	1 deepslate
+stonecutting	chiseled_red_sandstone	1	1 red_sandstone
+stonecutting	chiseled_sandstone	1	1 sandstone
+stonecutting	chiseled_stone_bricks	1	1 stone_bricks
+stonecutting	chiseled_stone_bricks	1	1 stone
+stonecutting	chiseled_tuff_bricks	1	1 polished_tuff
+stonecutting	chiseled_tuff_bricks	1	1 tuff_bricks
+stonecutting	chiseled_tuff_bricks	1	1 tuff
+stonecutting	chiseled_tuff	1	1 tuff
+stonecutting	cobbled_deepslate	1	1 deepslate
+stonecutting	cobbled_deepslate_slab	2	1 cobbled_deepslate
+stonecutting	cobbled_deepslate_slab	2	1 deepslate
+stonecutting	cobbled_deepslate_stairs	1	1 cobbled_deepslate
+stonecutting	cobbled_deepslate_stairs	1	1 deepslate
+stonecutting	cobbled_deepslate_wall	1	1 cobbled_deepslate
+stonecutting	cobbled_deepslate_wall	1	1 deepslate
+stonecutting	cobblestone	1	1 stone
+stonecutting	cobblestone_slab	2	1 cobblestone
+stonecutting	cobblestone_slab	2	1 stone
+stonecutting	cobblestone_stairs	1	1 cobblestone
+stonecutting	cobblestone_stairs	1	1 stone
+stonecutting	cobblestone_wall	1	1 cobblestone
+stonecutting	cobblestone_wall	1	1 stone
+shaped	composter	1	7 oak_slab|spruce_slab|birch_slab|jungle_slab|acacia_slab|dark_oak_slab|pale_oak_slab|crimson_slab|warped_slab|mangrove_slab|bamboo_slab|cherry_slab|poplar_slab
+shaped	crafting_table	1	4 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	crimson_door	3	6 crimson_planks
+shaped	crimson_fence	3	4 crimson_planks + 2 stick
+shaped	crimson_fence_gate	1	4 stick + 2 crimson_planks
+shapeless	crimson_planks	4	1 crimson_stem|stripped_crimson_stem|crimson_hyphae|stripped_crimson_hyphae
+shaped	crimson_shelf	6	6 stripped_crimson_stem
+shaped	crimson_sign	3	6 crimson_planks + 1 stick
+shaped	crimson_slab	6	3 crimson_planks
+shaped	crimson_stairs	4	6 crimson_planks
+shaped	crimson_trapdoor	2	6 crimson_planks
+stonecutting	cut_red_sandstone	1	1 red_sandstone
+stonecutting	cut_red_sandstone_slab	2	1 cut_red_sandstone
+stonecutting	cut_red_sandstone_slab	2	1 red_sandstone
+stonecutting	cut_sandstone	1	1 sandstone
+stonecutting	cut_sandstone_slab	2	1 cut_sandstone
+stonecutting	cut_sandstone_slab	2	1 sandstone
+shaped	cyan_bed	1	3 cyan_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	cyan_carpet	3	2 cyan_wool
+shaped	dark_oak_door	3	6 dark_oak_planks
+shaped	dark_oak_fence	3	4 dark_oak_planks + 2 stick
+shaped	dark_oak_fence_gate	1	4 stick + 2 dark_oak_planks
+shapeless	dark_oak_planks	4	1 dark_oak_log|dark_oak_wood|stripped_dark_oak_log|stripped_dark_oak_wood
+shaped	dark_oak_shelf	6	6 stripped_dark_oak_log
+shaped	dark_oak_sign	3	6 dark_oak_planks + 1 stick
+shaped	dark_oak_slab	6	3 dark_oak_planks
+shaped	dark_oak_stairs	4	6 dark_oak_planks
+shaped	dark_oak_trapdoor	2	6 dark_oak_planks
+stonecutting	deepslate_brick_slab	2	1 cobbled_deepslate
+stonecutting	deepslate_brick_slab	2	1 deepslate_bricks
+stonecutting	deepslate_brick_slab	2	1 deepslate
+stonecutting	deepslate_brick_slab	2	1 polished_deepslate
+stonecutting	deepslate_brick_stairs	1	1 cobbled_deepslate
+stonecutting	deepslate_brick_stairs	1	1 deepslate_bricks
+stonecutting	deepslate_brick_stairs	1	1 deepslate
+stonecutting	deepslate_brick_stairs	1	1 polished_deepslate
+stonecutting	deepslate_brick_wall	1	1 cobbled_deepslate
+stonecutting	deepslate_brick_wall	1	1 deepslate_bricks
+stonecutting	deepslate_brick_wall	1	1 deepslate
+stonecutting	deepslate_brick_wall	1	1 polished_deepslate
+stonecutting	deepslate_bricks	1	1 cobbled_deepslate
+stonecutting	deepslate_bricks	1	1 deepslate
+stonecutting	deepslate_bricks	1	1 polished_deepslate
+stonecutting	deepslate_tile_slab	2	1 cobbled_deepslate
+stonecutting	deepslate_tile_slab	2	1 deepslate_bricks
+stonecutting	deepslate_tile_slab	2	1 deepslate
+stonecutting	deepslate_tile_slab	2	1 deepslate_tiles
+stonecutting	deepslate_tile_slab	2	1 polished_deepslate
+stonecutting	deepslate_tile_stairs	1	1 cobbled_deepslate
+stonecutting	deepslate_tile_stairs	1	1 deepslate_bricks
+stonecutting	deepslate_tile_stairs	1	1 deepslate
+stonecutting	deepslate_tile_stairs	1	1 deepslate_tiles
+stonecutting	deepslate_tile_stairs	1	1 polished_deepslate
+stonecutting	deepslate_tile_wall	1	1 cobbled_deepslate
+stonecutting	deepslate_tile_wall	1	1 deepslate_bricks
+stonecutting	deepslate_tile_wall	1	1 deepslate
+stonecutting	deepslate_tile_wall	1	1 deepslate_tiles
+stonecutting	deepslate_tile_wall	1	1 polished_deepslate
+stonecutting	deepslate_tiles	1	1 cobbled_deepslate
+stonecutting	deepslate_tiles	1	1 deepslate_bricks
+stonecutting	deepslate_tiles	1	1 deepslate
+stonecutting	deepslate_tiles	1	1 polished_deepslate
+stonecutting	diorite_slab	2	1 diorite
+stonecutting	diorite_stairs	1	1 diorite
+stonecutting	diorite_wall	1	1 diorite
+shaped	fletching_table	1	2 flint + 4 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	furnace	1	8 cobblestone|blackstone|cobbled_deepslate
+stonecutting	granite_slab	2	1 granite
+stonecutting	granite_stairs	1	1 granite
+stonecutting	granite_wall	1	1 granite
+shaped	gray_bed	1	3 gray_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	gray_carpet	3	2 gray_wool
+shaped	green_bed	1	3 green_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	green_carpet	3	2 green_wool
+shaped	jungle_door	3	6 jungle_planks
+shaped	jungle_fence	3	4 jungle_planks + 2 stick
+shaped	jungle_fence_gate	1	4 stick + 2 jungle_planks
+shapeless	jungle_planks	4	1 jungle_log|jungle_wood|stripped_jungle_log|stripped_jungle_wood
+shaped	jungle_shelf	6	6 stripped_jungle_log
+shaped	jungle_sign	3	6 jungle_planks + 1 stick
+shaped	jungle_slab	6	3 jungle_planks
+shaped	jungle_stairs	4	6 jungle_planks
+shaped	jungle_trapdoor	2	6 jungle_planks
+shaped	ladder	3	7 stick
+shaped	light_blue_bed	1	3 light_blue_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	light_blue_carpet	3	2 light_blue_wool
+shaped	light_gray_bed	1	3 light_gray_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	light_gray_carpet	3	2 light_gray_wool
+shaped	lime_bed	1	3 lime_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	lime_carpet	3	2 lime_wool
+shaped	loom	1	2 string + 2 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	magenta_bed	1	3 magenta_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	magenta_carpet	3	2 magenta_wool
+shaped	mangrove_door	3	6 mangrove_planks
+shaped	mangrove_fence	3	4 mangrove_planks + 2 stick
+shaped	mangrove_fence_gate	1	4 stick + 2 mangrove_planks
+shapeless	mangrove_planks	4	1 mangrove_log|mangrove_wood|stripped_mangrove_log|stripped_mangrove_wood
+shaped	mangrove_shelf	6	6 stripped_mangrove_log
+shaped	mangrove_sign	3	6 mangrove_planks + 1 stick
+shaped	mangrove_slab	6	3 mangrove_planks
+shaped	mangrove_stairs	4	6 mangrove_planks
+shaped	mangrove_trapdoor	2	6 mangrove_planks
+shaped	moss_carpet	3	2 moss_block
+stonecutting	mossy_cobblestone_slab	2	1 mossy_cobblestone
+stonecutting	mossy_cobblestone_stairs	1	1 mossy_cobblestone
+stonecutting	mossy_cobblestone_wall	1	1 mossy_cobblestone
+stonecutting	mossy_stone_brick_slab	2	1 mossy_stone_bricks
+stonecutting	mossy_stone_brick_stairs	1	1 mossy_stone_bricks
+stonecutting	mossy_stone_brick_wall	1	1 mossy_stone_bricks
+stonecutting	mud_brick_slab	2	1 mud_bricks
+stonecutting	mud_brick_stairs	1	1 mud_bricks
+stonecutting	mud_brick_wall	1	1 mud_bricks
+shaped	oak_door	3	6 oak_planks
+shaped	oak_fence	3	4 oak_planks + 2 stick
+shaped	oak_fence_gate	1	4 stick + 2 oak_planks
+shapeless	oak_planks	4	1 oak_log|oak_wood|stripped_oak_log|stripped_oak_wood
+shaped	oak_shelf	6	6 stripped_oak_log
+shaped	oak_sign	3	6 oak_planks + 1 stick
+shaped	oak_slab	6	3 oak_planks
+shaped	oak_stairs	4	6 oak_planks
+shaped	oak_trapdoor	2	6 oak_planks
+shaped	orange_bed	1	3 orange_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	orange_carpet	3	2 orange_wool
+shaped	pale_moss_carpet	3	2 pale_moss_block
+shaped	pale_oak_door	3	6 pale_oak_planks
+shaped	pale_oak_fence	3	4 pale_oak_planks + 2 stick
+shaped	pale_oak_fence_gate	1	4 stick + 2 pale_oak_planks
+shapeless	pale_oak_planks	4	1 pale_oak_log|pale_oak_wood|stripped_pale_oak_log|stripped_pale_oak_wood
+shaped	pale_oak_shelf	6	6 stripped_pale_oak_log
+shaped	pale_oak_sign	3	6 pale_oak_planks + 1 stick
+shaped	pale_oak_slab	6	3 pale_oak_planks
+shaped	pale_oak_stairs	4	6 pale_oak_planks
+shaped	pale_oak_trapdoor	2	6 pale_oak_planks
+shaped	pink_bed	1	3 pink_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	pink_carpet	3	2 pink_wool
+stonecutting	polished_andesite	1	1 andesite
+stonecutting	polished_andesite_slab	2	1 andesite
+stonecutting	polished_andesite_slab	2	1 polished_andesite
+stonecutting	polished_andesite_stairs	1	1 andesite
+stonecutting	polished_andesite_stairs	1	1 polished_andesite
+stonecutting	polished_deepslate	1	1 cobbled_deepslate
+stonecutting	polished_deepslate	1	1 deepslate
+stonecutting	polished_deepslate_slab	2	1 cobbled_deepslate
+stonecutting	polished_deepslate_slab	2	1 deepslate
+stonecutting	polished_deepslate_slab	2	1 polished_deepslate
+stonecutting	polished_deepslate_stairs	1	1 cobbled_deepslate
+stonecutting	polished_deepslate_stairs	1	1 deepslate
+stonecutting	polished_deepslate_stairs	1	1 polished_deepslate
+stonecutting	polished_deepslate_wall	1	1 cobbled_deepslate
+stonecutting	polished_deepslate_wall	1	1 deepslate
+stonecutting	polished_deepslate_wall	1	1 polished_deepslate
+stonecutting	polished_diorite	1	1 diorite
+stonecutting	polished_diorite_slab	2	1 diorite
+stonecutting	polished_diorite_slab	2	1 polished_diorite
+stonecutting	polished_diorite_stairs	1	1 diorite
+stonecutting	polished_diorite_stairs	1	1 polished_diorite
+stonecutting	polished_granite	1	1 granite
+stonecutting	polished_granite_slab	2	1 granite
+stonecutting	polished_granite_slab	2	1 polished_granite
+stonecutting	polished_granite_stairs	1	1 granite
+stonecutting	polished_granite_stairs	1	1 polished_granite
+stonecutting	polished_tuff	1	1 tuff
+stonecutting	polished_tuff_slab	2	1 polished_tuff
+stonecutting	polished_tuff_slab	2	1 tuff
+stonecutting	polished_tuff_stairs	1	1 polished_tuff
+stonecutting	polished_tuff_stairs	1	1 tuff
+stonecutting	polished_tuff_wall	1	1 polished_tuff
+stonecutting	polished_tuff_wall	1	1 tuff
+shaped	poplar_door	3	6 poplar_planks
+shaped	poplar_fence	3	4 poplar_planks + 2 stick
+shaped	poplar_fence_gate	1	4 stick + 2 poplar_planks
+shapeless	poplar_planks	4	1 poplar_log|poplar_wood|stripped_poplar_log|stripped_poplar_wood
+shaped	poplar_shelf	6	6 stripped_poplar_log
+shaped	poplar_sign	3	6 poplar_planks + 1 stick
+shaped	poplar_slab	6	3 poplar_planks
+shaped	poplar_stairs	4	6 poplar_planks
+shaped	poplar_trapdoor	2	6 poplar_planks
+shaped	purple_bed	1	3 purple_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	purple_carpet	3	2 purple_wool
+shaped	red_bed	1	3 red_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	red_carpet	3	2 red_wool
+stonecutting	red_sandstone_slab	2	1 red_sandstone
+stonecutting	red_sandstone_stairs	1	1 red_sandstone
+stonecutting	red_sandstone_wall	1	1 red_sandstone
+stonecutting	sandstone_slab	2	1 sandstone
+stonecutting	sandstone_stairs	1	1 sandstone
+stonecutting	sandstone_wall	1	1 sandstone
+stonecutting	smooth_red_sandstone_slab	2	1 smooth_red_sandstone
+stonecutting	smooth_red_sandstone_stairs	1	1 smooth_red_sandstone
+stonecutting	smooth_sandstone_slab	2	1 smooth_sandstone
+stonecutting	smooth_sandstone_stairs	1	1 smooth_sandstone
+stonecutting	smooth_stone_slab	2	1 smooth_stone
+shaped	spruce_door	3	6 spruce_planks
+shaped	spruce_fence	3	4 spruce_planks + 2 stick
+shaped	spruce_fence_gate	1	4 stick + 2 spruce_planks
+shapeless	spruce_planks	4	1 spruce_log|spruce_wood|stripped_spruce_log|stripped_spruce_wood
+shaped	spruce_shelf	6	6 stripped_spruce_log
+shaped	spruce_sign	3	6 spruce_planks + 1 stick
+shaped	spruce_slab	6	3 spruce_planks
+shaped	spruce_stairs	4	6 spruce_planks
+shaped	spruce_trapdoor	2	6 spruce_planks
+shaped	stick	4	2 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	stick	1	2 bamboo
+stonecutting	stone_brick_slab	2	1 stone_bricks
+stonecutting	stone_brick_slab	2	1 stone
+stonecutting	stone_brick_stairs	1	1 stone_bricks
+stonecutting	stone_brick_stairs	1	1 stone
+stonecutting	stone_brick_wall	1	1 stone_bricks
+stonecutting	stone_brick_wall	1	1 stone
+stonecutting	stone_bricks	1	1 stone
+stonecutting	stone_slab	2	1 stone
+stonecutting	stone_stairs	1	1 stone
+shaped	straw_bed	4	3 hay_block
+stonecutting	tuff_brick_slab	2	1 polished_tuff
+stonecutting	tuff_brick_slab	2	1 tuff_bricks
+stonecutting	tuff_brick_slab	2	1 tuff
+stonecutting	tuff_brick_stairs	1	1 polished_tuff
+stonecutting	tuff_brick_stairs	1	1 tuff_bricks
+stonecutting	tuff_brick_stairs	1	1 tuff
+stonecutting	tuff_brick_wall	1	1 polished_tuff
+stonecutting	tuff_brick_wall	1	1 tuff_bricks
+stonecutting	tuff_brick_wall	1	1 tuff
+stonecutting	tuff_bricks	1	1 polished_tuff
+stonecutting	tuff_bricks	1	1 tuff
+stonecutting	tuff_slab	2	1 tuff
+stonecutting	tuff_stairs	1	1 tuff
+stonecutting	tuff_wall	1	1 tuff
+shaped	warped_door	3	6 warped_planks
+shaped	warped_fence	3	4 warped_planks + 2 stick
+shaped	warped_fence_gate	1	4 stick + 2 warped_planks
+shapeless	warped_planks	4	1 warped_stem|stripped_warped_stem|warped_hyphae|stripped_warped_hyphae
+shaped	warped_shelf	6	6 stripped_warped_stem
+shaped	warped_sign	3	6 warped_planks + 1 stick
+shaped	warped_slab	6	3 warped_planks
+shaped	warped_stairs	4	6 warped_planks
+shaped	warped_trapdoor	2	6 warped_planks
+shaped	white_bed	1	3 white_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	white_carpet	3	2 white_wool
+shaped	yellow_bed	1	3 yellow_wool + 3 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+shaped	yellow_carpet	3	2 yellow_wool
+shaped	anvil	1	3 iron_block + 4 iron_ingot
+shaped	blast_furnace	1	5 iron_ingot + 1 furnace + 3 smooth_stone
+smelting	brick	1	1 clay_ball
+shaped	bricks	1	4 brick
+shaped	bucket	1	3 iron_ingot
+shaped	cauldron	1	7 iron_ingot
+smelting	charcoal	1	1 dark_oak_log|dark_oak_wood|stripped_dark_oak_log|stripped_dark_oak_wood|pale_oak_log|pale_oak_wood|stripped_pale_oak_log|stripped_pale_oak_wood|oak_log|oak_wood|stripped_oak_log|stripped_oak_wood|acacia_log|acacia_wood|stripped_acacia_log|stripped_acacia_wood|birch_log|birch_wood|stripped_birch_log|stripped_birch_wood|jungle_log|jungle_wood|stripped_jungle_log|stripped_jungle_wood|spruce_log|spruce_wood|stripped_spruce_log|stripped_spruce_wood|mangrove_log|mangrove_wood|stripped_mangrove_log|stripped_mangrove_wood|cherry_log|cherry_wood|stripped_cherry_log|stripped_cherry_wood|poplar_log|poplar_wood|stripped_poplar_log|stripped_poplar_wood
+shaped	diamond_axe	1	3 diamond + 2 stick
+shaped	diamond_hoe	1	2 diamond + 2 stick
+shaped	diamond_pickaxe	1	3 diamond + 2 stick
+shaped	diamond_shovel	1	1 diamond + 2 stick
+shaped	diamond_sword	1	2 diamond + 1 stick
+smelting	glass	1	1 sand|red_sand
+shaped	glass_pane	16	6 glass
+shaped	iron_axe	1	3 iron_ingot + 2 stick
+shaped	iron_block	1	9 iron_ingot
+shaped	iron_boots	1	4 iron_ingot
+shaped	iron_chain	1	2 iron_nugget + 1 iron_ingot
+shaped	iron_chestplate	1	8 iron_ingot
+shaped	iron_helmet	1	5 iron_ingot
+shaped	iron_hoe	1	2 iron_ingot + 2 stick
+smelting	iron_ingot	1	1 raw_iron
+shapeless	iron_ingot	9	1 iron_block
+shaped	iron_ingot	1	9 iron_nugget
+smelting	iron_ingot	1	1 deepslate_iron_ore
+smelting	iron_ingot	1	1 iron_ore
+shaped	iron_leggings	1	7 iron_ingot
+shapeless	iron_nugget	9	1 iron_ingot
+smelting	iron_nugget	1	1 iron_pickaxe|iron_shovel|iron_axe|iron_hoe|iron_sword|iron_spear|iron_helmet|iron_chestplate|iron_leggings|iron_boots|iron_horse_armor|chainmail_helmet|chainmail_chestplate|chainmail_leggings|chainmail_boots|iron_nautilus_armor
+shaped	iron_pickaxe	1	3 iron_ingot + 2 stick
+shaped	iron_shovel	1	1 iron_ingot + 2 stick
+shaped	iron_sword	1	2 iron_ingot + 1 stick
+shaped	lantern	1	8 iron_nugget + 1 torch
+shaped	shears	1	2 iron_ingot
+shaped	smithing_table	1	2 iron_ingot + 4 oak_planks|spruce_planks|birch_planks|jungle_planks|acacia_planks|dark_oak_planks|pale_oak_planks|crimson_planks|warped_planks|mangrove_planks|bamboo_planks|cherry_planks|poplar_planks
+smelting	smooth_stone	1	1 stone
+smelting	stone	1	1 cobblestone
+shaped	stone_axe	1	3 cobblestone|blackstone|cobbled_deepslate + 2 stick
+shaped	stone_hoe	1	2 cobblestone|blackstone|cobbled_deepslate + 2 stick
+shaped	stone_pickaxe	1	3 cobblestone|blackstone|cobbled_deepslate + 2 stick
+shaped	stone_shovel	1	1 cobblestone|blackstone|cobbled_deepslate + 2 stick
+shaped	stone_sword	1	2 cobblestone|blackstone|cobbled_deepslate + 1 stick
+shaped	stonecutter	1	1 iron_ingot + 3 stone
+shaped	torch	4	1 coal|charcoal + 1 stick
+blasting	iron_ingot	1	1 deepslate_iron_ore
+blasting	iron_ingot	1	1 iron_ore
+blasting	iron_ingot	1	1 raw_iron
+blasting	iron_nugget	1	1 iron_pickaxe|iron_shovel|iron_axe|iron_hoe|iron_sword|iron_spear|iron_helmet|iron_chestplate|iron_leggings|iron_boots|iron_horse_armor|iron_nautilus_armor|chainmail_helmet|chainmail_chestplate|chainmail_leggings|chainmail_boots

@@ -1,0 +1,177 @@
+package graycolonycraft.craft
+
+import graycolonycraft.building.Store
+import graycolonycraft.building.blockAt
+import graycolonycraft.building.placeFor
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.feature.LOOK_TICKS
+import graycolonycraft.feature.Labourer
+import graycolonycraft.feature.Shared
+import graycolonycraft.feature.Waits
+import graycolonycraft.feature.Workshop
+import graycolonycraft.food.item
+import graycolonycraft.mine.workingLevel
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Material
+import org.bukkit.World
+import org.bukkit.entity.Player
+
+/**
+ * Who makes things at a table. It fetches the material for one [Task] of its [desk], makes it step by step, and puts it into its hut; from there a courier or
+ * whoever needs it takes it. In a step the material goes out of its hands and the product comes into them in one go. After a stop it brings home what it
+ * had in them and begins anew. Server thread only.
+ *
+ * Who makes things in another way, as with ovens, overrides [goOn] and [mayBegin], and has these duties:
+ * - What will still come out of its ovens is handed to [Desk.timesLeft].
+ * - [graycolonycraft.feature.Wanted.goesOn] is called at each look while an oven burns, however long that takes.
+ * - The word can end all the same, as in the night or while the chunk is away. Then [goOn] is not asked any more: [mayBegin] takes out what is left in its
+ *   ovens, and is false until they are empty.
+ */
+internal open class Crafter(at: Workshop, private val shared: Shared, private val desk: Desk) : Labourer(at) {
+    private val craft = desk.trade
+    final override var doing = "the ${at.title} looks at what is wanted"
+        protected set
+    private var lookedAt: Int? = null
+
+    /** The container that it goes to for material. */
+    private var source: Store? = null
+
+    /** For how many ticks it has worked at this step, at the usual speed. */
+    private var worked = 0.0
+
+    /** The owner has read that something has to be taught, and since then that has not changed. */
+    private var hasTold = false
+
+    /** Why it did nothing at the last look. */
+    private var idle: Waits? = null
+
+    final override fun work(world: World, owner: Player) {
+        val store = store(world)
+        val now = at.plugin.server.currentTick
+        val task = desk.task
+        if (lookedAt.let { it == null || now - it >= if (task == null) LOOK else LOOK_AT_WORK }) {
+            // At work it goes on meanwhile. Else it does nothing, or it would lose its place in the line.
+            if (desk.look(world)) lookedAt = now else if (task == null && hands.isEmpty) return staysInLine()
+        }
+        if (task != null && !task.isOver && !desk.isStillRight(task)) task.isOver = true
+        when {
+            task != null && !task.isOver -> goOn(world, task)
+            !hands.isEmpty || task != null -> putAway(world, store, task)
+            !mayBegin(world) -> Unit
+            desk.hasNext -> {
+                idle = null
+                desk.begin()
+            }
+            else -> waitForMore(owner)
+        }
+    }
+
+    /** Asked at each look with empty hands and no task. False: it has something else to do first, and has just gone on with that. */
+    protected open fun mayBegin(world: World): Boolean = true
+
+    /** The next bit of work for [task], which is not over. */
+    protected open fun goOn(world: World, task: Task) {
+        val product = task.recipe.product
+        val lacking = task.takes.entries.find { (type, count) -> hands.count(type) < count * task.times }
+        if (lacking != null) return get(world, task, lacking.key, lacking.value)
+        val design = at.building.design!!
+        val table = tableIn(world) ?: throw Waits(
+            "the ${craft.table.replace('_', ' ')} of the ${design.title} is gone", told = true, advice = ". Put one there again", brief = "its table is gone", todo = "Put a ${craft.table.replace('_', ' ')} there",
+        )
+        doing = "the ${at.title} makes ${product.words}"
+        if (!isAt(world, table) { from -> world.placeFor(table, at.building.site, design, from) }) return
+        if (worked < ticksAt(at.building.workingLevel)) {
+            if (worked.toInt() % SWING < LOOK_TICKS) swingAt(world, table)
+            worked += LOOK_TICKS * (at.personOf()?.speed ?: 1.0)
+            shared.wanted.goesOn(task.promise)
+            return
+        }
+        // For the steps it is enough to say that it goes on. What is wanted is reckoned only now, before the material is gone.
+        val times = minOf(desk.timesLeft(task, inTheMaking = 0) ?: return staysInLine(), task.recipe.atOnce)
+        worked = 0.0
+        if (times == 0 || task.takes.any { (type, count) -> hands.count(type) < count * times }) {
+            task.isOver = true
+            return
+        }
+        task.takes.forEach { (type, count) -> check(hands.take(type, count * times)) }
+        // What it is made of has counted when it came in.
+        hands.addKnown(product, task.recipe.makes * times)
+        task.times -= times
+        if (task.times == 0) task.isOver = true
+    }
+
+    /** Its word must not end meanwhile, and the owner still reads why it does nothing. */
+    protected fun staysInLine() {
+        desk.task?.let { shared.wanted.goesOn(it.promise) }
+        idle?.let { throw Waits(it.reason, brief = it.brief, ticks = LOOK_TICKS) }
+    }
+
+    private fun waits(reason: String, brief: String? = null): Nothing = throw Waits(reason, brief = brief).also { idle = it }
+
+    /** Fetches [each] of [type] for every time. When less of it is free now, it makes fewer. */
+    protected fun get(world: World, task: Task, type: Material, each: Int) {
+        doing = "the ${at.title} fetches ${type.words}"
+        source?.let { if (!isAt(world, it)) return }
+        // What is free there is worked out over all orders: once when it sets off, and once when it takes.
+        if (!desk.isItsTurn()) return staysInLine()
+        val chests = shared.goods.toUseUp(world, at.building)?.from ?: return
+        val left = each * task.times - hands.count(type)
+        val place = chests.find { it.count(type.item) > 0 }
+        if (place?.building?.id != at.building.id && at.stores.carrier.brings(at.building, type.item, left)) {
+            source = null
+            throw awaits(type.words)
+        }
+        val there = chests.sumOf { it.count(type.item) }
+        if (there < left) {
+            task.times = (hands.count(type) + there) / each
+            if (task.times == 0) task.isOver = true
+            return
+        }
+        val isThere = source?.chest == place!!.chest
+        source = if (isThere) null else place
+        if (!isThere) return
+        swingAt(world, place.chest)
+        hands.takeOutOf(place, type.item, minOf(left, place.count(type.item)))
+        shared.wanted.goesOn(task.promise)
+    }
+
+    private fun putAway(world: World, store: Store, task: Task?) {
+        doing = "the ${at.title} puts its things into the chest"
+        source = null
+        if (desk.putAway { deliver(world, store) } && task != null) lookedAt = null
+    }
+
+    private fun waitForMore(owner: Player) {
+        doing = "the ${at.title} looks at what is wanted"
+        val hut = desk.hut
+        val title = shared.builds.title(hut)
+        val untaught = Demand.of(shared).untaught(at.colony, craft, hut).map { it.product }
+        val knowsNothing = shared.colonies.taughtIn(hut).isEmpty()
+        if (untaught.isEmpty() && !knowsNothing) {
+            hasTold = false
+            if (desk.lacking.isEmpty()) waits("nobody asks for anything that it can make")
+            waits("it needs ${desk.lacking.toList().inWords()}, and nobody can spare any", brief = "no ${desk.lacking.first().words}")
+        }
+        if (!hasTold) {
+            val what = if (untaught.isEmpty()) "." else ", and this is wanted: ${untaught.inWords()}."
+            val why = if (knowsNothing) "The ${at.title} of the $title knows no recipe yet$what" else "Nobody has taught the $title what is wanted: ${untaught.inWords()}."
+            owner.sendMessage(text("$why You teach it at the Town Hall, under \"$title: recipes\" or under \"Requests\".", NamedTextColor.YELLOW))
+            hasTold = true
+        }
+        waits(if (untaught.isEmpty()) "it knows no recipe yet" else "nobody has taught it what is wanted: ${untaught.inWords()}", brief = "must be taught")
+    }
+
+    private fun tableIn(world: World): BlockPosition? = at.building.design!!.parts.entries.filter { it.value.block == craft.table }
+        .map { at.building.site.at(it.key) }.find { world.blockAt(it).type.item == craft.table }
+
+    companion object {
+        /** In ticks. */
+        private const val LOOK = 40
+        private const val LOOK_AT_WORK = 100
+        private const val SWING = 8
+
+        /** Four seconds for a step at level 1, and a tenth of them less with each level. */
+        fun ticksAt(level: Int): Int = 80 - 8 * (level.coerceIn(1, 5) - 1)
+    }
+}

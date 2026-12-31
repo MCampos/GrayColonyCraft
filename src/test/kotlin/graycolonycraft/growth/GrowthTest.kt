@@ -1,0 +1,598 @@
+package graycolonycraft.growth
+
+import graycolonycraft.GrayColonyCraftPlugin
+import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Body
+import graycolonycraft.building.Building
+import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Builds
+import graycolonycraft.building.InstantBuilder
+import graycolonycraft.building.Job
+import graycolonycraft.building.Look
+import graycolonycraft.building.Stores
+import graycolonycraft.building.jobsOf
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Life
+import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.PassingStorageException
+import graycolonycraft.feature.MenuEntry
+import graycolonycraft.feature.Running
+import graycolonycraft.feature.Shared
+import graycolonycraft.home.HomeFeature
+import graycolonycraft.home.bedsOf
+import graycolonycraft.npc.Population
+import graycolonycraft.placing.ClickMenu
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.block.Chest
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.ItemStack
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.MockBukkit
+import org.mockbukkit.mockbukkit.ServerMock
+import org.mockbukkit.mockbukkit.entity.PlayerMock
+import org.mockbukkit.mockbukkit.world.WorldMock
+import java.io.IOException
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+private const val MINUTE = 1200L
+
+/** A colony with a finished Builder's Hut, whose chest is its store. Only this feature runs, so nobody eats and nobody's happiness changes. */
+internal class GrowthTest {
+    private class FakeBody(start: Location, var name: String) : Body {
+        private var at = start.clone()
+        var size = 1.0
+        override val location get() = at.clone()
+        override val walking get() = false
+        override fun walkTo(place: Location, slowly: Boolean) {
+            at = place.clone()
+        }
+        override fun putAt(place: Location) = walkTo(place)
+        override fun workAt(block: Location) = Unit
+        override fun rename(name: String) {
+            this.name = name
+        }
+        override fun resize(size: Double) {
+            this.size = size
+        }
+        override fun remove() = Unit
+    }
+
+    private class Storage : MemoryStorage() {
+        @Volatile
+        var full = false
+
+        @Volatile
+        var breaks = false
+
+        /** No building can be stored. */
+        @Volatile
+        var broken = false
+
+        /** Before this is open no building is stored. */
+        @Volatile
+        var gate = CountDownLatch(0)
+
+        override fun update(building: Building) {
+            check(gate.await(10, TimeUnit.SECONDS)) { "the gate stays closed" }
+            check(!broken) { "broken" }
+            super.update(building)
+        }
+
+        override fun add(colonist: Colonist, life: Life) {
+            if (full) throw PassingStorageException(IOException("full"))
+            super.add(colonist, life)
+            check(!breaks) { "stored, and then broken" }
+        }
+    }
+
+    private lateinit var server: ServerMock
+    private lateinit var world: WorldMock
+    private lateinit var player: PlayerMock
+    private lateinit var plugin: GrayColonyCraftPlugin
+    private lateinit var service: ColonyService
+    private lateinit var growth: Running
+    private lateinit var colony: Colony
+    private lateinit var hut: Building
+    private val storage = Storage()
+    private val stored = LinkedBlockingQueue<Runnable>()
+    private val bodies = HashMap<UUID, FakeBody>()
+    private var opened: ClickMenu? = null
+    private var seen = false
+
+    @BeforeEach
+    fun start() {
+        server = MockBukkit.mock()
+        plugin = MockBukkit.load(GrayColonyCraftPlugin::class.java)
+        world = server.addSimpleWorld("world")
+        for (x in -3..3) for (z in -3..3) world.loadChunk(x, z)
+        for (x in -30..30) for (z in -30..30) world.getBlockAt(x, 69, z).type = Material.STONE
+        player = server.addPlayer()
+        player.location = Location(world, 0.5, 70.0, 0.5)
+        colony = Colony(UUID.randomUUID(), player.uniqueId, "Alpha", BlockPosition(world.key.toString(), 0, 70, 0), 1, Instant.EPOCH)
+        hut = building(Blueprints.BUILDERS_HUT.name, 20)
+        storage.stored += colony
+        storage.buildings += hut
+    }
+
+    @AfterEach
+    fun stop() {
+        try {
+            service.close()
+        } finally {
+            MockBukkit.unmock()
+        }
+    }
+
+    private fun building(type: String, x: Int, level: Int = 1) =
+        Building(UUID.randomUUID(), colony.id, type, level, BlockPosition(world.key.toString(), x, 70, 10), Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH)
+
+    /** Two of them, so 2 beds at level 1, and 2 more with each level. */
+    private fun residence(level: Int) = arrayOf(building(HomeFeature.RESIDENCE, -20, level), building(HomeFeature.RESIDENCE, -30, level))
+    private fun townHall() = building(Blueprints.TOWN_HALL.name, -40)
+
+    private fun begin(vararg more: Building, colonists: Int = 4) {
+        storage.buildings += more
+        val now = Instant.ofEpochMilli(1_700_000_000_000)
+        storage.colonists += Colonist.NAMES.take(colonists).map { Colonist(UUID.randomUUID(), colony.id, it, now) }.sortedWith(Colonist.ORDER)
+        launch()
+        chestBlock().type = Material.CHEST
+    }
+
+    private fun launch() {
+        service = ColonyService(storage, stored::add, plugin.logger)
+        val stores = Stores(service)
+        val people = Population(plugin, service) { who, name, place -> if (seen) FakeBody(place, name).also { bodies[who.id] = it } else null }
+        val builds = Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }
+        growth = GrowthFeature.start(Shared(plugin, service, builds, stores, people, { emptyList() }, { _, menu -> opened = menu as ClickMenu }))!!
+        people.start()
+    }
+
+    private fun startAgain() {
+        server.scheduler.cancelTasks(plugin)
+        service.close()
+        stored.clear()
+        launch()
+    }
+
+    private val people get() = service.colonistsOf(colony)
+    private val children get() = people.filter { service.lifeOf(it).childSince != null }
+    private fun chestBlock() = Stores(service).chestOf(hut)!!.let { world.getBlockAt(it.x, it.y, it.z) }
+    private val chest: Inventory get() = (chestBlock().state as Chest).blockInventory
+    private fun count(type: Material) = chest.contents.filterNotNull().filter { it.type == type }.sumOf { it.amount }
+    private fun food() = chest.addItem(ItemStack.of(Material.BREAD, 64))
+    private fun messages() = generateSequence { player.nextComponentMessage() }.map { PlainTextComponentSerializer.plainText().serialize(it) }.toList()
+
+    /** Everything that was handed to the storage comes back, in the order of the calls. */
+    private fun flush() {
+        var done = false
+        service.replace(hut) { done = true }
+        while (!done) checkNotNull(stored.poll(10, TimeUnit.SECONDS)) { "the storage does not answer" }.run()
+    }
+
+    private fun minutes(count: Int) = repeat(count) {
+        server.scheduler.performTicks(MINUTE)
+        flush()
+    }
+
+    private fun click(entry: MenuEntry) = entry.click!!(player)
+
+    /** What the menu of the traveller has now: bread, iron, away. */
+    private fun answers(): List<MenuEntry> {
+        click(growth.menu(colony).single())
+        val menu = opened!!
+        return (0 until 3).map { slot -> MenuEntry(menu.getInventory().getItem(slot)!!, menu.at(slot)) }
+    }
+
+    // ---- Children
+
+    @Test
+    fun `a child is born when there is a bed, food and happiness, and it does not work`() {
+        begin(*residence(3), building(Blueprints.LUMBERJACKS_HUT.name, 0))
+        food()
+        minutes(1)
+        val child = children.single()
+        assertEquals(5, people.size)
+        assertEquals(Job.CHILD, service.jobsOf(colony).last().second)
+        assertNull(service.lifeOf(child).job)
+        assertEquals(1, messages().count { it == "A child is born in Alpha: ${child.name}. It is grown up in 5 days." })
+        assertEquals("Grows up in 5.0 days", growth.about(child).single())
+    }
+
+    @Test
+    fun `without a free bed there is no child`() {
+        begin(*residence(2))
+        food()
+        minutes(3)
+        assertEquals(4, people.size)
+    }
+
+    @Test
+    fun `without a free bed there is no child either when there is room for a fourth colonist`() {
+        begin(*residence(1), colonists = 3)
+        food()
+        minutes(3)
+        assertEquals(3, people.size)
+    }
+
+    @Test
+    fun `without food for all there is no child`() {
+        begin(*residence(3))
+        minutes(3)
+        assertEquals(4, people.size)
+        food()
+        minutes(1)
+        assertEquals(5, people.size)
+    }
+
+    @Test
+    fun `when they are not happy there is no child`() {
+        begin(*residence(3))
+        food()
+        people.forEach { who -> service.change(who) { it.copy(happiness = 4.9) } }
+        minutes(3)
+        assertEquals(4, people.size)
+        people.forEach { who -> service.change(who) { it.copy(happiness = 5.0) } }
+        minutes(1)
+        assertEquals(5, people.size)
+    }
+
+    @Test
+    fun `there is one birth in two days at most, also over a restart, and never more people than beds`() {
+        begin(*residence(3))
+        food()
+        minutes(1)
+        assertEquals(5, people.size)
+        minutes(BETWEEN_BIRTHS / 2)
+        startAgain()
+        minutes(BETWEEN_BIRTHS / 2 - 1)
+        assertEquals(5, people.size)
+        minutes(1)
+        assertEquals(6, people.size)
+        minutes(BETWEEN_BIRTHS + 5)
+        assertEquals(6, people.size)
+    }
+
+    @Test
+    fun `after five days it is grown up, over a restart and only while the owner is there, and is seen so`() {
+        seen = true
+        begin(*residence(3))
+        food()
+        minutes(1)
+        val child = children.single()
+        server.scheduler.performTicks(200)
+        assertEquals("Child ${child.name}" to 0.6, bodies.getValue(child.id).let { it.name to it.size })
+        // So that no other child is born.
+        people.forEach { who -> service.change(who) { it.copy(happiness = 0.0) } }
+        minutes(CHILDHOOD / 2)
+        startAgain()
+        minutes(CHILDHOOD / 2 - 2)
+        assertEquals(listOf(child), children)
+        player.disconnect()
+        minutes(DAY_MINUTES)
+        assertEquals(listOf(child), children)
+        player.reconnect()
+        minutes(1)
+        assertEquals(listOf(child), children)
+        minutes(1)
+        assertTrue(children.isEmpty())
+        server.scheduler.performTicks(200)
+        assertEquals(child.name to 1.0, bodies.getValue(child.id).let { it.name to it.size })
+        assertTrue("${child.name} has grown up and has no job yet." in messages())
+    }
+
+    @Test
+    fun `who is grown up takes the next free job`() {
+        begin(*residence(1), building(Blueprints.LUMBERJACKS_HUT.name, 0), colonists = 1)
+        val new = Colonist(UUID.randomUUID(), colony.id, "Zoe", Instant.now())
+        service.close()
+        storage.add(new, Life(childSince = new.createdAt.minusSeconds(60L * (CHILDHOOD - 1))))
+        startAgain()
+        assertNull(service.lifeOf(new).job)
+        minutes(1)
+        assertEquals(Job.LUMBERJACK.id, service.lifeOf(new).job)
+        assertTrue("Zoe has grown up and is a lumberjack now." in messages())
+    }
+
+    // ---- Back to four
+
+    @Test
+    fun `a colony with fewer than four gets one after each day, without beds and food`() {
+        begin(colonists = 2)
+        assertEquals("Somebody joins the colony in 20 minutes", growth.info(colony).single())
+        minutes(DAY_MINUTES - 1)
+        assertEquals(2, people.size)
+        minutes(1)
+        assertEquals(3, people.size)
+        assertTrue(children.isEmpty())
+        minutes(DAY_MINUTES)
+        assertEquals(4, people.size)
+        minutes(2 * DAY_MINUTES)
+        assertEquals(4, people.size)
+    }
+
+    /** Four that are children from now on. */
+    private fun beginWithChildren(vararg more: Building) {
+        begin(*more)
+        people.forEach { who -> service.change(who) { it.copy(childSince = who.createdAt) } }
+        assertEquals(4, children.size)
+    }
+
+    @Test
+    fun `when there are only children, somebody who is grown up comes after a day, once, and works`() {
+        beginWithChildren(*residence(3))
+        assertTrue("Somebody joins the colony in 20 minutes" in growth.info(colony))
+        minutes(DAY_MINUTES - 1)
+        assertEquals(4, people.size)
+        minutes(1)
+        val new = people.single { it !in children }
+        assertEquals(Job.BUILDER.id, service.lifeOf(new).job)
+        assertFalse(growth.info(colony).any { "joins" in it })
+        minutes(DAY_MINUTES + 1)
+        assertEquals(5, people.size)
+    }
+
+    @Test
+    fun `when there are only children and no room, nobody comes until there is some`() {
+        beginWithChildren()
+        minutes(DAY_MINUTES + 5)
+        assertEquals(4, people.size)
+        assertTrue("Nobody is grown up, and nobody can join: all 4 places are taken" in growth.info(colony))
+        residence(3).forEach { service.add(it) {} }
+        minutes(1)
+        assertEquals(1, (people - children).size)
+    }
+
+    @Test
+    fun `time stands still while the owner is away`() {
+        begin(colonists = 2)
+        player.disconnect()
+        minutes(2 * DAY_MINUTES)
+        assertEquals(2, people.size)
+    }
+
+    @Test
+    fun `when nobody can be stored it is tried again`() {
+        begin(colonists = 3)
+        storage.full = true
+        minutes(DAY_MINUTES + 2)
+        assertEquals(3, people.size)
+        storage.full = false
+        minutes(1)
+        assertEquals(4, people.size)
+    }
+
+    // ---- Travellers
+
+    private fun beginWithTraveller(vararg more: Building, colonists: Int = 4) {
+        begin(townHall(), *more, colonists = colonists)
+        minutes(DAY_MINUTES - 1)
+        assertTrue(growth.menu(colony).isEmpty())
+        minutes(1)
+        assertEquals(1, growth.menu(colony).size)
+    }
+
+    @Test
+    fun `a traveller comes after a day, the owner reads it once, and it leaves after another one`() {
+        beginWithTraveller(*residence(3))
+        minutes(DAY_MINUTES - 1)
+        val told = messages()
+        assertEquals(1, told.count { "A traveller has come to the Town Hall of Alpha" in it }, "$told")
+        assertEquals("A traveller waits at the Town Hall for 1 more minutes", growth.info(colony).single())
+        assertEquals("A traveller waits" to "Answer the traveller at the Town Hall", growth.calls(colony).single().let { it.brief to it.todo })
+        minutes(1)
+        assertTrue(growth.menu(colony).isEmpty())
+        assertEquals(listOf("The traveller at the Town Hall of Alpha has moved on."), messages())
+        assertEquals(emptyList<Any>(), growth.calls(colony))
+        minutes(BETWEEN_TRAVELLERS - 1)
+        assertTrue(growth.menu(colony).isEmpty())
+        minutes(1)
+        assertFalse(growth.menu(colony).isEmpty())
+        assertEquals(4, people.size)
+    }
+
+    @Test
+    fun `without a Town Hall no traveller comes`() {
+        begin(*residence(3))
+        minutes(2 * DAY_MINUTES)
+        assertTrue(growth.menu(colony).isEmpty())
+    }
+
+    @Test
+    fun `without room no traveller comes`() {
+        begin(townHall())
+        minutes(2 * DAY_MINUTES)
+        assertTrue(growth.menu(colony).isEmpty())
+    }
+
+    @Test
+    fun `after a restart the traveller is gone and nothing is paid`() {
+        beginWithTraveller(*residence(3))
+        startAgain()
+        assertTrue(growth.menu(colony).isEmpty())
+        assertEquals(4, people.size)
+    }
+
+    @Test
+    fun `it is taken in for iron or for bread, which is taken once`() {
+        beginWithTraveller(*residence(3))
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 20), ItemStack.of(Material.BREAD, 20))
+        messages()
+        val answers = answers()
+        click(answers[1])
+        // More clicks before it has arrived.
+        click(answers[1])
+        click(answers[0])
+        flush()
+        click(answers[1])
+        flush()
+        assertEquals(5, people.size)
+        assertTrue(children.isEmpty())
+        assertEquals(12, count(Material.IRON_INGOT))
+        assertEquals(20, count(Material.BREAD))
+        assertTrue(growth.menu(colony).isEmpty())
+        assertTrue("${people.last().name} has joined Alpha for 8 iron ingots." in messages())
+    }
+
+    @Test
+    fun `when there is not enough, nothing is taken and the owner reads what is missing`() {
+        beginWithTraveller(*residence(3))
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 6), ItemStack.of(Material.BREAD, 14))
+        messages()
+        click(answers()[1])
+        click(answers()[0])
+        flush()
+        assertEquals(4, people.size)
+        assertEquals(listOf(6, 14), listOf(Material.IRON_INGOT, Material.BREAD).map(::count))
+        assertEquals(
+            listOf(
+                "2 iron ingots are missing: the traveller wants 8, and in the chest of the Builder's Hut are 6.",
+                "2 bread are missing: the traveller wants 16, and in the chest of the Builder's Hut are 14.",
+            ),
+            messages(),
+        )
+        assertFalse(growth.menu(colony).isEmpty())
+    }
+
+    @Test
+    fun `when it cannot be stored, the owner has the price back and the traveller still waits`() {
+        beginWithTraveller(*residence(3))
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 8))
+        storage.full = true
+        click(answers()[1])
+        assertEquals(0, count(Material.IRON_INGOT))
+        flush()
+        assertEquals(4, people.size)
+        assertEquals(8, count(Material.IRON_INGOT))
+        storage.full = false
+        click(answers()[1])
+        flush()
+        assertEquals(5, people.size)
+        assertEquals(0, count(Material.IRON_INGOT))
+    }
+
+    @Test
+    fun `when nobody knows whether it was stored, the price does not come back, because the colonist may`() {
+        beginWithTraveller(*residence(3))
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 16))
+        storage.breaks = true
+        val answers = answers()
+        click(answers[1])
+        flush()
+        assertEquals(4, people.size)
+        assertEquals(8, count(Material.IRON_INGOT))
+        // Nobody waits any more, so nothing more is taken.
+        click(answers[1])
+        flush()
+        assertEquals(8, count(Material.IRON_INGOT))
+        startAgain()
+        assertEquals(5, people.size)
+    }
+
+    @Test
+    fun `the price comes back when it was not stored, also if the storage breaks before the answer is there`() {
+        beginWithTraveller(*residence(3))
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 8))
+        storage.full = true
+        click(answers()[1])
+        storage.broken = true
+        service.replace(hut) {}
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (service.canWrite()) {
+            check(System.nanoTime() < end) { "the storage does not break" }
+            Thread.sleep(1)
+        }
+        flush()
+        assertEquals(8, count(Material.IRON_INGOT))
+        startAgain()
+        assertEquals(4, people.size)
+    }
+
+    @Test
+    fun `the price comes back when an earlier write breaks the storage, so that nobody tries to store the traveller`() {
+        beginWithTraveller(*residence(3))
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 8))
+        storage.gate = CountDownLatch(1)
+        storage.broken = true
+        service.replace(hut) {}
+        click(answers()[1])
+        assertEquals(0, count(Material.IRON_INGOT))
+        storage.gate.countDown()
+        flush()
+        assertFalse(service.canWrite())
+        assertEquals(8, count(Material.IRON_INGOT))
+        startAgain()
+        assertEquals(4, people.size)
+    }
+
+    @Test
+    fun `who is sent away leaves at once`() {
+        beginWithTraveller(*residence(3))
+        click(answers()[2])
+        assertTrue(growth.menu(colony).isEmpty())
+        minutes(BETWEEN_TRAVELLERS - 1)
+        assertTrue(growth.menu(colony).isEmpty())
+        assertEquals(4, people.size)
+    }
+
+    // ---- The limit
+
+    @Test
+    fun `the limit is four, then the beds, and 40 at most`() {
+        begin()
+        val newcomers = Newcomers(service)
+        assertEquals(4, newcomers.limitOf(colony))
+        for ((beds, limit) in listOf(2 to 4, 10 to 10, 26 to 26, 42 to 40)) {
+            service.buildingsOf(colony).filter { it.type == HomeFeature.RESIDENCE }.forEach { service.remove(it) {} }
+            flush()
+            repeat(beds / 8) { residence(4).forEach { service.add(it) {} } }
+            residence(1).forEach { service.add(it) {} }
+            flush()
+            assertEquals(beds, service.bedsOf(colony).all)
+            assertEquals(limit, newcomers.limitOf(colony))
+        }
+    }
+
+    @Test
+    fun `two at the same moment do not take the last place both`() {
+        begin(*residence(3), colonists = 5)
+        val newcomers = Newcomers(service)
+        var came = 0
+        assertTrue(newcomers.join(colony, child = true) { if (it != null) came++ })
+        assertFalse(newcomers.join(colony, child = false) { came++ })
+        flush()
+        assertFalse(newcomers.join(colony, child = false) { came++ })
+        flush()
+        assertEquals(1, came)
+        assertEquals(6, people.size)
+    }
+
+    @Test
+    fun `a traveller costs nothing when a child has taken the last bed`() {
+        beginWithTraveller(*residence(3), colonists = 5)
+        chest.addItem(ItemStack.of(Material.IRON_INGOT, 8))
+        food()
+        minutes(1)
+        assertEquals(6, people.size)
+        messages()
+        click(answers()[1])
+        flush()
+        assertEquals(6, people.size)
+        assertEquals(8, count(Material.IRON_INGOT))
+        assertEquals("Alpha is full: it has room for 6 colonists. Build or upgrade a Residence for more beds.", messages().single())
+    }
+}

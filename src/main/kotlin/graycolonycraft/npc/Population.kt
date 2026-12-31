@@ -1,0 +1,420 @@
+package graycolonycraft.npc
+
+import graycolonycraft.building.Blueprint
+import graycolonycraft.building.Body
+import graycolonycraft.building.Building
+import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Job
+import graycolonycraft.building.Person
+import graycolonycraft.building.Site
+import graycolonycraft.building.canStandAt
+import graycolonycraft.building.harmBeside
+import graycolonycraft.building.hurts
+import graycolonycraft.building.isBeside
+import graycolonycraft.building.isInLava
+import graycolonycraft.building.jobsOf
+import graycolonycraft.building.putSafely
+import graycolonycraft.building.safePlace
+import graycolonycraft.building.wayOut
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.feature.Activity
+import graycolonycraft.feature.Day
+import org.bukkit.HeightMap
+import org.bukkit.Location
+import org.bukkit.World
+import org.bukkit.entity.Entity
+import org.bukkit.entity.Player
+import org.bukkit.plugin.Plugin
+import java.util.UUID
+import java.util.logging.Level
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.random.Random
+
+/**
+ * The colonists of all colonies as they are seen. It looks at them every [LOOK_TICKS]: who is missing gets a body, who is free walks about
+ * near the centre, and who stands in the place of a building that goes up is sent away. It never loads a chunk. [newBody] makes the body of
+ * a colonist, with the name above its head, at a place, or null when there can be none now. Here it is seen to what a colonist does when: one of
+ * the [activities] goes before its work, and its work before its free time. Server thread only.
+ */
+class Population internal constructor(
+    private val plugin: Plugin,
+    private val colonies: ColonyService,
+    private val activities: () -> List<Activity> = { emptyList() },
+    private val newBody: (Colonist, String, Location) -> Body?,
+) {
+    /** All numbers are looks. */
+    private inner class Resident(val colonist: Colonist) {
+        /** What it wants to do instead of work, and what it does: that begins when whoever works with it has let go. */
+        var wanted: Activity? = null
+        var activity: Activity? = null
+
+        var job = Job.NONE
+
+        /** What its body has above its head. */
+        var shown = Job.NONE
+        val name = colonist.name
+        val person = Person { place ->
+            shown = job
+            newBody(colonist, job.above + name, place)
+        }
+
+        /** How long it has had no body in the world, and how many bodies were made since it was last seen. */
+        var missing = 0
+        var tries = 0
+
+        /** Where it walks to, for how long, and how many walks in a row ended elsewhere. */
+        var goal: BlockPosition? = null
+        var walked = 0
+        var misses = 0
+        var pause = 0
+
+        var inTheWay = 0
+        var leftAlone = 0
+
+        /** Where it gets out of what hurts it, and for how many looks at that it has been hurt. */
+        var refuge: Location? = null
+        var hurtFor = 0
+
+        fun forgetWalk(pause: Int) {
+            goal = null
+            walked = 0
+            misses = 0
+            this.pause = pause
+        }
+    }
+
+    private class Place(val site: Site, val blueprint: Blueprint) {
+        fun holds(x: Double, z: Double) = !site.isBeside(blueprint, x, z, HALF_WIDTH)
+    }
+
+    /** The colony as it is at one look. */
+    private inner class Surroundings(val world: World, private val centre: BlockPosition, colony: Colony) {
+        private val buildings = colonies.buildingsOf(colony)
+            .mapNotNull { building -> building.design?.let { building.state to Place(building.site, it) } }
+        /** Where the builder is at work, or will be: who has nothing to do there makes room. */
+        private val goingUp = buildings.filter { it.first != BuildingState.FINISHED }.map { it.second }
+        private val players = world.players.filterNot { it.hasMetadata("NPC") }.map { it.location }
+
+        val isWatched = isWatched(centre.x + 0.5, centre.z + 0.5)
+
+        fun isWatched(x: Double, z: Double) = players.any { max(abs(it.x - x), abs(it.z - z)) <= SEEN_FROM }
+
+        fun isInTheWay(here: Location) = goingUp.any { it.holds(here.x, here.z) }
+
+        fun isFar(here: Location) = max(abs(here.x - centre.x), abs(here.z - centre.z)) > RADIUS + 2
+
+        /**
+         * Somewhere near the centre, outside of every building and if possible not beside what hurts. Null when a few tries find none. The centre is
+         * where somebody stood: that may have been in the air, and the ground may be gone. So when nothing is about as high, the surface will do.
+         */
+        fun freePlace(): BlockPosition? {
+            val asHigh = { _: Int, _: Int -> (0..UNEVEN).asSequence().flatMap { sequenceOf(centre.y + it, centre.y - it) } }
+            return freePlace(asHigh) { world.harmBeside(it) == null } ?: freePlace(asHigh)
+                ?: freePlace({ x, z -> sequenceOf(world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1) })
+        }
+
+        private fun freePlace(heights: (Int, Int) -> Sequence<Int>, isGood: (BlockPosition) -> Boolean = { true }): BlockPosition? {
+            repeat(PLACE_TRIES) {
+                val x = centre.x + Random.nextInt(-RADIUS, RADIUS + 1)
+                val z = centre.z + Random.nextInt(-RADIUS, RADIUS + 1)
+                if (!world.isChunkLoaded(x shr 4, z shr 4) || buildings.any { it.second.holds(x + 0.5, z + 0.5) }) return@repeat
+                heights(x, z).map { BlockPosition(centre.world, x, it, z) }.find { world.canStandAt(it) && isGood(it) }?.let { return it }
+            }
+            return null
+        }
+    }
+
+    /** See [graycolonycraft.feature.Running.onDuty]. */
+    internal var onDuty: (Colonist) -> Boolean = { false }
+
+    /** By the id of the colonist. */
+    private val residents = HashMap<UUID, Resident>()
+
+    /** Bodies of dead ones that are still to be removed. */
+    private val dead = mutableListOf<Body?>()
+    private var told = false
+    private var toldOfActivity = false
+    private val day = Day({ activities() }) { activity, cause ->
+        val what = "That a colonist ${activity.what} has failed. It works meanwhile and tries it again; further errors are not logged"
+        if (!toldOfActivity) plugin.logger.log(Level.SEVERE, what, cause)
+        toldOfActivity = true
+    }
+
+    fun start() {
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), LOOK_TICKS, LOOK_TICKS)
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable { residents.values.toList().forEach { guarded(it) { getOut(it) } } }, HURT_TICKS, HURT_TICKS)
+    }
+
+    /** Who builds at [site]. Null when no colony is there. */
+    fun builderFor(site: Site): Person? =
+        site.corner.run { colonies.at(world, x, z) }?.let { withJob(it, Job.BUILDER) }
+
+    /** Who does [job] in [colony], or null. */
+    fun withJob(colony: Colony, job: Job): Person? = residentsOf(colony).find { it.job == job }?.person
+
+    /** Who works in [building], or null. */
+    fun workerOf(building: Building): Person? = colonies.workerOf(building)?.let(::personOf)
+
+    /** [who] as it is seen. Null: it is in no colony. */
+    fun personOf(who: Colonist): Person? =
+        colonies.all().find { it.id == who.colony }?.let(::residentsOf)?.find { it.colonist.id == who.id }?.person
+
+    /** Whose body [being] is, or null. */
+    fun whoIs(being: Entity): Colonist? =
+        if (being !is Player) null else residents.values.find { it.person.body?.isSeenAs(being) == true }?.colonist
+
+    /** [who] has died. Its body goes, and what it did ends; whoever works with it must have let go. */
+    fun forget(who: Colonist) {
+        val resident = residents.remove(who.id) ?: return
+        val body = resident.person.body
+        guarded(resident) { resident.activity?.let { day.tried(it, who, Unit) { it.end(who, body) } } }
+        guarded(resident) {
+            body?.let(dead::add)
+            resident.person.vanish()
+            dead -= body
+        }
+    }
+
+    /** Whose body could not be removed at the death. */
+    private fun removeTheDead() {
+        dead.removeAll { body ->
+            try {
+                body?.remove()
+                true
+            } catch (_: Exception) {
+                false
+            } catch (_: LinkageError) {
+                false
+            }
+        }
+    }
+
+    /** Nobody is left in any world. For the end of the plugin. */
+    fun close() {
+        removeTheDead()
+        residents.values.forEach { guarded(it) { it.person.vanish() } }
+        residents.clear()
+    }
+
+    private fun residentsOf(colony: Colony): List<Resident> = colonies.jobsOf(colony).map { (colonist, job) ->
+        residents.getOrPut(colonist.id) { Resident(colonist) }.also { it.job = job }
+    }
+
+    private fun look() {
+        removeTheDead()
+        colonies.all().forEach(::look)
+    }
+
+    /**
+     * Whoever stands in or on something that hurts leaves it at once, whatever it does. Whoever moves it otherwise waits while it walks, and then sends
+     * it on its way again. In lava, or when it does not get out, it is put there. The way out may lead over what hurts, so it leads only to the
+     * nearest place where somebody can stand; from there an ordinary way leads to where nothing beside it hurts.
+     */
+    private fun getOut(resident: Resident) {
+        val body = resident.person.body
+        val here = body?.location
+        if (here == null || !here.hurts()) {
+            if (resident.refuge != null && here?.harmBeside() != null) here.safePlace()?.let(body::walkTo)
+            resident.refuge = null
+            resident.hurtFor = 0
+            return
+        }
+        if (resident.hurtFor == 0) body.getUp()
+        // A search is not for each look, when there is no such place.
+        if (resident.hurtFor % OUT_LOOKS == 0 && resident.refuge?.hurts() != false) resident.refuge = here.wayOut()
+        resident.hurtFor++
+        val refuge = resident.refuge ?: return
+        if (!here.isInLava() && resident.hurtFor <= OUT_LOOKS) return body.leaveTo(refuge)
+        // Beside what hurts is still better than in it.
+        if (!body.putSafely(refuge, orNear = true)) body.putAt(refuge)
+    }
+
+    private fun look(colony: Colony) {
+        val world = plugin.server.worlds.find { it.key.toString() == colony.centre.world }
+        val around = world?.let { Surroundings(it, colony.centre, colony) }
+        residentsOf(colony).forEach {
+            // Citizens would bring it back with the world. By then there may be a new one.
+            guarded(it) {
+                if (around == null) {
+                    it.person.vanish()
+                } else {
+                    see(it, colony, around.world)
+                    look(it, around)
+                }
+            }
+        }
+    }
+
+    /** What [resident] does from now on. Whoever works with it hears that it is called away, and nothing else happens before he has let go. */
+    private fun see(resident: Resident, colony: Colony, world: World) {
+        resident.wanted = day.activityOf(resident.colonist, colony, world, onDuty(resident.colonist))
+        resident.person.calledAway = resident.wanted?.what
+        resident.person.body?.flees((resident.wanted?.priority ?: 0) >= Activity.FLEE)
+        val last = resident.activity ?: return
+        if (last === resident.wanted) return
+        resident.activity = null
+        day.tried(last, resident.colonist, Unit) { last.end(resident.colonist, bodyIn(resident, world), resident.wanted) }
+    }
+
+    private fun bodyIn(resident: Resident, world: World): Body? = resident.person.body?.takeIf { it.location?.world == world }
+
+    /** Lets the activity go on, if there is one and the work has let go. True: it moves the body itself. */
+    private fun isBusy(resident: Resident, world: World): Boolean {
+        if (resident.person.atWork) return false
+        val activity = resident.wanted ?: return false
+        resident.activity = activity
+        return day.tried(activity, resident.colonist, false) { activity.look(resident.colonist, bodyIn(resident, world), world) }
+    }
+
+    private fun look(resident: Resident, around: Surroundings) {
+        // Also while it works: who moves it sends it on its way again.
+        if (resident.job != resident.shown) {
+            resident.shown = resident.job
+            resident.person.body?.rename(resident.job.above + resident.name)
+        }
+        val body = bodyIn(resident, around.world)
+        body?.resize(if (resident.job == Job.CHILD) CHILD_SIZE else 1.0)
+        if (resident.leftAlone == 0 && isBusy(resident, around.world)) {
+            resident.forgetWalk(0)
+            // Nobody is seen doing it. As soon as there is a body, it goes on with that.
+            if (body == null) bringBack(resident, around) else resident.missing = 0
+            return
+        }
+        if (!resident.person.isFree()) return resident.forgetWalk(0)
+        if (resident.leftAlone > 0) {
+            resident.leftAlone--
+            return
+        }
+        val here = body?.location
+        if (here == null) return bringBack(resident, around)
+        resident.missing = 0
+        resident.tries = 0
+        if (around.isInTheWay(here)) return sendAway(resident, body, around)
+        resident.inTheWay = 0
+        if (around.isWatched || around.isWatched(here.x, here.z)) walkAbout(resident, body, here, around)
+    }
+
+    private fun bringBack(resident: Resident, around: Surroundings) {
+        if (!around.isWatched) return
+        // A new body needs some ticks to appear, and one that was unloaded comes back by itself.
+        val patience = if (resident.person.body == null && resident.tries == 0) 1 else 2 shl resident.tries.coerceAtMost(5)
+        if (++resident.missing < patience) return
+        // The new one comes at the next look, see [Person.appear].
+        if (resident.person.body != null) return resident.person.vanish()
+        val place = around.freePlace()
+        if (place == null) {
+            resident.missing = patience - NO_PLACE_LOOKS
+            return
+        }
+        resident.missing = 0
+        resident.tries++
+        resident.forgetWalk(pause())
+        resident.person.appear(place.middle(around.world))
+    }
+
+    /** The job waits as long as somebody stands there. */
+    private fun sendAway(resident: Resident, body: Body, around: Surroundings) {
+        resident.forgetWalk(0)
+        when (resident.inTheWay++) {
+            AWAY_LOOKS -> around.freePlace()?.let { body.putSafely(it.middle(around.world)) }
+            GONE_LOOKS -> {
+                resident.inTheWay = 0
+                resident.person.vanish()
+            }
+            // Also again: a walk can end a bit too early, at the edge of the building.
+            else -> if (resident.inTheWay == 1 || !body.walking) around.freePlace()?.let { body.walkTo(it.middle(around.world)) }
+        }
+    }
+
+    private fun walkAbout(resident: Resident, body: Body, here: Location, around: Surroundings) {
+        if (body.walking && ++resident.walked < WALK_LOOKS) return
+        resident.walked = 0
+        val far = around.isFar(here)
+        resident.goal?.let {
+            resident.goal = null
+            val there = max(abs(here.x - it.x - 0.5), abs(here.z - it.z - 0.5)) < 2 && abs(here.y - it.y) < 2
+            resident.misses = if (there) 0 else resident.misses + 1
+            resident.pause = if (far) 1 else pause()
+        }
+        if (resident.pause > 0) {
+            resident.pause--
+            return
+        }
+        val place = around.freePlace()
+        if (place == null) {
+            resident.pause = NO_PLACE_LOOKS
+        } else if (resident.misses >= if (far) MISSES_FAR else MISSES) {
+            // In a pit, behind a wall or too far away.
+            resident.forgetWalk(pause())
+            body.putSafely(place.middle(around.world))
+        } else {
+            resident.goal = place
+            body.walkTo(place.middle(around.world), slowly = !far)
+        }
+    }
+
+    private fun pause() = Random.nextInt(PAUSE.first, PAUSE.last + 1)
+
+    private fun BlockPosition.middle(world: World) = Location(world, x + 0.5, y.toDouble(), z + 0.5)
+
+    /** Whatever goes wrong with one, the others and the server go on. */
+    private fun guarded(resident: Resident, work: () -> Unit) {
+        try {
+            work()
+        } catch (e: Exception) {
+            failed(resident, e)
+        } catch (e: LinkageError) {
+            // Another version of Citizens than the one this was compiled against.
+            failed(resident, e)
+        }
+    }
+
+    private fun failed(resident: Resident, cause: Throwable) {
+        resident.leftAlone = ERROR_LOOKS
+        if (!told) plugin.logger.log(Level.WARNING, "A colonist cannot be shown. It is tried again; further errors are not logged", cause)
+        told = true
+        try {
+            resident.person.vanish()
+        } catch (e: Exception) {
+            cause.addSuppressed(e)
+        } catch (e: LinkageError) {
+            cause.addSuppressed(e)
+        }
+    }
+
+    private companion object {
+        const val LOOK_TICKS = 20L
+
+        /** Between two looks at who is hurt by the ground, and after how many of them it is put out of it. The game hurts every 10 ticks. */
+        const val HURT_TICKS = 5L
+        const val OUT_LOOKS = 4
+
+        /** How far from the centre they walk, and how much higher or lower, in blocks. The claim reaches 80 at least. */
+        const val RADIUS = 8
+        const val UNEVEN = 4
+
+        /** While no player is so near, along x and z, nobody walks and nobody appears. */
+        const val SEEN_FROM = 64.0
+        const val HALF_WIDTH = 0.3
+        const val PLACE_TRIES = 24
+        const val CHILD_SIZE = 0.6
+
+        // From here on in looks, so in seconds.
+        val PAUSE = 10..30
+        const val WALK_LOOKS = 60
+        const val NO_PLACE_LOOKS = 10
+        const val ERROR_LOOKS = 60
+
+        /** In the way of a building: then it is put outside, and then taken away. */
+        const val AWAY_LOOKS = 5
+        const val GONE_LOOKS = 8
+
+        /** So many walks in a row may end elsewhere. */
+        const val MISSES = 5
+        const val MISSES_FAR = 2
+    }
+}

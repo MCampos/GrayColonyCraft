@@ -1,0 +1,673 @@
+package graycolonycraft.feature
+
+import graycolonycraft.building.Body
+import graycolonycraft.building.Building
+import graycolonycraft.building.Hands
+import graycolonycraft.building.Person
+import graycolonycraft.building.Store
+import graycolonycraft.building.Stores
+import graycolonycraft.building.Tool
+import graycolonycraft.building.canStandAt
+import graycolonycraft.building.describe
+import graycolonycraft.building.harmBeside
+import graycolonycraft.building.isUsable
+import graycolonycraft.building.orSafePlace
+import graycolonycraft.building.placeFor
+import graycolonycraft.building.placeWith
+import graycolonycraft.building.plain
+import graycolonycraft.building.ticksFor
+import graycolonycraft.building.worn
+import graycolonycraft.building.worth
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.life.isFoe
+import graycolonycraft.work.WHO_WORKS_WHERE
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.Sound
+import org.bukkit.World
+import org.bukkit.block.Block
+import org.bukkit.block.Container
+import org.bukkit.entity.Item
+import org.bukkit.entity.Mob
+import org.bukkit.entity.Player
+import org.bukkit.event.block.BlockBreakEvent
+import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.ItemStack
+import org.bukkit.plugin.Plugin
+import java.util.UUID
+import java.util.logging.Level
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Ticks between two looks at a worker. */
+internal const val LOOK_TICKS = 2
+
+/** Citizens turns a head by 40 degrees in each tick. */
+internal const val TURN_TICKS = 4
+
+/**
+ * Thrown by a worker that cannot go on now: it lets go of the colonist and tries again in [ticks]. [reason] is what its state says. With
+ * [told] the owner also reads it in the chat, once, with [advice] behind it. [brief], [todo] and [stops] are for a sign, see [Call].
+ */
+internal class Waits(
+    val reason: String,
+    val told: Boolean = false,
+    val ticks: Int = AGAIN,
+    val advice: String = "",
+    val brief: String? = null,
+    val todo: String? = null,
+    val stops: Boolean = true,
+) : Exception(reason, null, false, false) {
+    companion object {
+        const val AGAIN = 40
+        const val SLOW = 600
+    }
+}
+
+/** Why there is no work at a post without anybody, and what helps. */
+internal const val NOBODY =
+    "nobody works here, because everybody has other work. With more beds more people come, or choose somebody at the Town Hall, under \"$WHO_WORKS_WHERE\""
+
+/** Where a [Labourer] works, and what it works with. [tell] tells the owner. */
+internal class Workshop(
+    val plugin: Plugin,
+    val colonies: ColonyService,
+    val stores: Stores,
+    val colony: Colony,
+    private val first: Building,
+    val hands: Hands,
+    val personOf: () -> Person?,
+    val tell: (String) -> Unit,
+) {
+    init {
+        hands.brought = { type, count -> stores.brought(colony.id, type, count) }
+    }
+
+    /** As it is now, with its level. */
+    val building: Building get() = colonies.buildingsOf(colony).find { it.id == first.id } ?: first
+
+    /** As in "farmer". */
+    val title: String = Features.workplaces[first.type]?.job?.title?.lowercase() ?: "worker"
+}
+
+/**
+ * One worker. A look comes every [LOOK_TICKS], and [work] does one step in it. The colonist belongs to it from the first walk on, until it
+ * waits or is wanted elsewhere; so [work] has to go on from what it finds in the world and in its [hands]. Server thread only.
+ */
+internal abstract class Labourer(protected val at: Workshop) {
+    protected val hands: Hands get() = at.hands
+
+    /** What it works with, if its chest has one: it fetches the best one, and a better one later. Null: always by hand. */
+    protected open val tool: Tool? = null
+
+    /** Whether [other] is one that it could work with. */
+    fun usesTool(other: ItemStack): Boolean = tool?.all?.isTagged(other.type) == true
+
+    /** What it picks up when it lies about, see [gather]. */
+    protected open val trade: Set<Material> = emptySet()
+
+    /** Null: it works by hand. A precious tool that is almost broken is not used any more, but still there. */
+    private val inUse: ItemStack? get() = hands.tool?.takeIf { it.isUsable }
+
+    /** How many ticks it takes to break [block] with the tool that it has, for [pause]. [breaks] does the same and is seen. */
+    protected fun ticksFor(block: Block): Int = ticksFor(block, inUse)
+
+    /** What it does just now, for the owner: "the farmer harvests". */
+    protected abstract val doing: String
+
+    /** For the owner, as in "5 logs". Null: nothing. */
+    protected open val carried: String? get() = hands.contents.values.sum().takeIf { it > 0 }?.let { "$it items" }
+
+    /** One step. [Waits] says why there is none. The [owner] is online, and the building is there and loaded. */
+    protected abstract fun work(world: World, owner: Player)
+
+    /** Who works just now. In between it is free to walk about. */
+    private var person: Person? = null
+    private var way: Way? = null
+    private var goal: BlockPosition? = null
+    private var missing = 0
+    private var bodies = 0
+    private var pause = 0
+    private var waiting: Waits? = null
+    private var told: String? = null
+    private var toldFor = 0
+    private var failed = false
+    private var releases = 0
+
+    /** The block that it is at, see [breaks], and for how many ticks. */
+    private var hit: Block? = null
+    private var hitFor = 0.0
+
+    /** The body that is seen with its tool in the hand. */
+    private var shownOn: Body? = null
+
+    /** Its trade has a tool, and nobody has one for it. The owner has read it. */
+    private var isByHand = false
+
+    /** Whether [who] is the one that works here. */
+    fun isDoneBy(who: Person?): Boolean = who != null && at.personOf() === who
+
+    /** How long it does not look for a tool, and for loose things. */
+    private var toolPause = 0
+    private var gatherPause = 0
+
+    /** The tick of the last [look]. */
+    private var lookedAt = 0
+
+    /** What it goes to pick up, and what it leaves alone until when, because it did not get there. */
+    private var prey: UUID? = null
+    private val passedBy = HashMap<UUID, Int>()
+
+    val state: String
+        get() = waiting?.let { "the ${at.title} waits: ${it.reason}" + carried?.let { load -> ". It has $load in its hands" }.orEmpty() } ?: doing
+
+    /** For the owner, wherever he reads of it. */
+    val report: WorkNow get() = WorkNow(state, hands.tool, needs(), waiting?.brief)
+
+    /** For who has to go there. A store has a longer name, which says too where its other containers are. */
+    protected val house: String get() = "the ${at.building.design?.title ?: "hut"}"
+
+    private fun needs(): Call? {
+        val who = at.title.replaceFirstChar(Char::uppercase)
+        waiting?.takeIf { it.told || it.todo != null }?.let { return Call("$who: ${it.brief ?: "needs you"}", "The ${at.title} waits: ${it.reason}${it.advice}.", it.todo, it.stops) }
+        val name = lackingTool?.name?.lowercase()?.replace('_', ' ') ?: return null
+        val one = if (name == "shears") name else if (name.first() in "aeiou") "an $name" else "a $name"
+        return Call("$who: no $name", "The ${at.title} has no $name and $withoutTool.", "Put $one into $house", stops = !worksByHand)
+    }
+
+    /** Every [LOOK_TICKS]. */
+    fun look() {
+        lookedAt = at.plugin.server.currentTick
+        toldFor -= LOOK_TICKS
+        pause -= LOOK_TICKS
+        toolPause -= LOOK_TICKS
+        gatherPause -= LOOK_TICKS
+        if (pause > 0) return
+        try {
+            begin()
+            waiting = null
+        } catch (e: Waits) {
+            waits(e)
+        } catch (e: Exception) {
+            fails(e)
+        } catch (e: LinkageError) {
+            // Another version of Citizens than the one this was compiled against.
+            fails(e)
+        }
+    }
+
+    private fun begin() {
+        val building = at.building
+        at.plugin.server.whyPaused(at.colony, building)?.let { throw Waits(it) }
+        val owner = at.plugin.server.getPlayer(at.colony.owner)!!
+        val world = at.plugin.server.worlds.first { it.key.toString() == building.corner.world }
+        if (building.design == null) throw Waits("this version of the plugin does not know its building", ticks = Waits.SLOW)
+        // Between two steps: here it can always let go.
+        (person ?: at.personOf())?.calledAway?.let { throw Waits("it $it") }
+        // Before anything that the owner could bring: that would help nobody.
+        if (!hasPerson()) {
+            putDown(world)
+            throw Waits(NOBODY)
+        }
+        if (!changesTool(world, owner)) work(world, owner)
+    }
+
+    /** True: the owner has read it now. */
+    protected open fun waits(why: Waits): Boolean {
+        waiting = why
+        pause = why.ticks
+        release()
+        if (!why.told || why.reason == told || toldFor > 0) return false
+        told = why.reason
+        toldFor = TOLD_TICKS
+        at.tell(why.reason + why.advice)
+        return true
+    }
+
+    /** The owner reads the same reason again when it comes back: something has gone well. */
+    protected fun wentWell() {
+        told = null
+    }
+
+    private fun fails(cause: Throwable) {
+        if (!failed) at.plugin.logger.log(Level.SEVERE, "The ${at.title} of the colony ${at.colony.id} failed. It goes on; further errors are not logged", cause)
+        failed = true
+        waits(Waits("there was an error, please tell an administrator", told = true, ticks = Waits.SLOW))
+    }
+
+    /** The next step comes in so many [ticks] at the usual speed, sooner or later at another one. */
+    protected fun pause(ticks: Int) {
+        pause = (ticks / (person?.speed ?: 1.0)).roundToInt()
+    }
+
+    /**
+     * Calls [event]. False: whoever heard of it has ended this work, by a stop or by unloading the world. What was in the hands is saved then, so
+     * nothing may come into them or out of them any more.
+     */
+    protected fun goesOnAfter(event: () -> Unit): Boolean {
+        val before = releases
+        event()
+        return releases == before
+    }
+
+    /** Lets go of the colonist. */
+    fun release() {
+        releases++
+        way = null
+        goal = null
+        hit = null
+        shownOn = null
+        person?.run {
+            body?.lookAhead()
+            body?.hold(null)
+            if (dressedIn.isNotEmpty()) body?.wear(emptyMap())
+            dressedIn = emptyMap()
+            rest()
+            leaveWork()
+        }
+        person = null
+    }
+
+    /** Another one comes in its place, or nobody. Then the next look is not later than it must be. */
+    fun handOver() {
+        release()
+        waiting = null
+        pause = 0
+    }
+
+    /**
+     * Nobody works here: what is in the [hands] goes into the chest, where it is safe. The building is loaded. What has no room there stays, is kept as
+     * always, and is tried again.
+     */
+    protected open fun putDown(world: World) {
+        if (hands.isBare) return
+        val store = storeOrNull(world) ?: return
+        for (type in hands.contents.keys.toList()) store.into.forEach { hands.putInto(it, type) }
+        hands.tool?.let { if (store.putTool(it)) hands.tool = null }
+    }
+
+    /** Null: it cannot be used now. */
+    protected fun storeOrNull(world: World): Store? = try {
+        store(world)
+    } catch (_: Waits) {
+        null
+    }
+
+    /** Whether somebody could do the work at all. */
+    protected fun hasPerson() = at.personOf() != null
+
+    /** Turns to [block] and swings the arm. */
+    protected fun swingAt(world: World, block: BlockPosition) {
+        person?.body?.workAt(middle(world, block).add(0.0, 0.5, 0.0))
+    }
+
+    /** Turns to [block], which takes it [TURN_TICKS]: [pause] for them, and it looks there when it does something. */
+    protected fun turnTo(world: World, block: BlockPosition) {
+        person?.body?.lookAt(middle(world, block).add(0.0, 0.5, 0.0))
+    }
+
+    /**
+     * Works at [block], look by look: it looks at it and swings its arm. True once it has done so for [ticksFor], and the block can be taken away
+     * then, without a [pause]. Whoever asks for another block in between begins anew.
+     */
+    protected fun breaks(block: Block): Boolean {
+        if (hit != block) {
+            hit = block
+            hitFor = 0.0
+        }
+        val worker = person ?: return false
+        if (hitFor.toInt() % SWING_TICKS < LOOK_TICKS) swingAt(block.world, positionOf(block.location))
+        hitFor += LOOK_TICKS * worker.speed
+        if (hitFor < ticksFor(block)) return false
+        hit = null
+        return true
+    }
+
+    // ---- Its tool
+
+    /**
+     * Asked at each look before it walks to its chest for a tool. False: it does one step out of a place that nobody can walk out of, such as a
+     * shaft with a ladder.
+     */
+    protected open fun canWalkToChest(world: World): Boolean = true
+
+    /**
+     * Goes for a better tool to the chest that has it, and brings one that is almost broken back. What it had goes into its own hut, and somewhere else
+     * only when that is full. True: it is busy with that.
+     */
+    private fun changesTool(world: World, owner: Player): Boolean {
+        val kind = tool ?: return false
+        if (toolPause > 0 || !hasPerson()) return false
+        // Its work says so when it needs the chest.
+        val store = storeOrNull(world) ?: return false
+        val mine = hands.tool
+        val home = at.building.id
+        var better = store.placeWith(kind)?.takeIf { mine == null || !mine.isUsable || it.bestTool(kind)!!.worth > mine.worth }
+        // A courier brings it: until then it works with what it has.
+        toolIsBrought = better?.building?.id != home && (better != null || inUse == null) && at.stores.carrier.bringsTool(at.building, kind, inUse?.worth ?: 0.0)
+        if (toolIsBrought) better = null
+        val back = if (mine == null || better == null && mine.isUsable) null else store.into.find { it.hasRoom() }
+        if (better == null && back == null) {
+            toolPause = TOOL_TICKS
+            if (!toolIsBrought) saysByHand(world, kind, owner)
+            return false
+        }
+        // First home with the old one, when the better one is somewhere else. In its own hut one takes the place of the other.
+        val place = if (better == null || better.building.id != home && back?.building?.id == home) back!! else better
+        if (!canWalkToChest(world) || !isAt(world, place)) return true
+        swingAt(world, place.chest)
+        shownOn = null
+        hands.tool = if (place === better) place.takeTool(kind) else null
+        // After it has put the old one away it goes for the better one at once.
+        toolPause = if (hands.tool == null) 0 else TOOL_TICKS
+        if (hands.tool != null) isByHand = false
+        if (mine == null) return true
+        if (!place.putTool(mine)) {
+            // There was room a moment ago, so this should not happen. The tool must be somewhere.
+            if (hands.tool == null) {
+                hands.tool = mine
+                toolPause = TOOL_TICKS
+                return false
+            }
+            world.dropItem(middle(world, place.chest).add(0.0, 1.0, 0.0), mine)
+        }
+        if (!mine.isUsable) {
+            val name = mine.type.key.key.replace('_', ' ')
+            val message = "The ${at.title} has brought its $name back to ${place.name}: it is almost broken, and too good for that. Please repair it."
+            owner.sendMessage(text(message, NamedTextColor.YELLOW))
+        }
+        return true
+    }
+
+    /** A courier is to bring it a tool, or a better one. */
+    protected var toolIsBrought = false
+        private set
+
+    /** What it does without a [tool], for the owner: "The miner has no pickaxe and digs by hand". */
+    protected open val withoutTool: String get() = if (tool == Tool.PICKAXE) "digs by hand, which is slow" else "works by hand, which is slow"
+
+    /** Whether it does anything at all without a [tool]. */
+    protected open val worksByHand: Boolean get() = true
+
+    /** Once, until it has had a tool. */
+    private fun saysByHand(world: World, kind: Tool, owner: Player) {
+        if (inUse != null || isByHand) return
+        isByHand = true
+        val name = kind.name.lowercase().replace('_', ' ')
+        val where = at.stores.ownOf(world, at.building)?.name ?: "its hut"
+        owner.sendMessage(text("The ${at.title} has no $name and $withoutTool. Put ${if (kind == Tool.SHEARS) "some" else "one"} into $where.", NamedTextColor.YELLOW))
+    }
+
+    /** For the owner, while it works by hand: what it lacks. Null also when a courier brings one, and when nobody works here any more. */
+    val lackingTool: Tool?
+        get() = tool?.takeIf { isByHand && !toolIsBrought && hasPerson() && at.plugin.server.currentTick - lookedAt <= LOOK_TICKS }
+
+    /** The tool in its hand was used once, for [what]. A plain one breaks in the end. */
+    protected fun wear(what: Block) = wear(what.location)
+
+    private fun wear(place: Location) {
+        val before = inUse ?: return
+        hands.wear(before.worn())
+        if (hands.tool != null && inUse != null) return
+        // Now it looks for another one.
+        toolPause = 0
+        shownOn = null
+        if (hands.tool == null) place.world.playSound(place, Sound.ENTITY_ITEM_BREAK, 1f, 1f)
+    }
+
+    private fun showTool(body: Body) {
+        if (shownOn === body && dressedIn == armour) return
+        shownOn = body
+        body.hold(inUse)
+        if (dressedIn.isEmpty() && armour.isEmpty()) return
+        dressedIn = armour
+        body.wear(armour.mapValues { it.value.clone() })
+    }
+
+    // ---- Fighting
+
+    /**
+     * What it has on while it works, by the slots of a player's armour. They are copies: the real pieces stay where they are, for example in its
+     * chest, and whoever says this wears them down there.
+     */
+    protected open val armour: Map<EquipmentSlot, ItemStack> get() = emptyMap()
+    private var dressedIn: Map<EquipmentSlot, ItemStack> = emptyMap()
+
+    /**
+     * One look of a fight: it goes after [foe] and strikes it with what it has in its hand, or shoots it, when that is a bow and there are arrows
+     * in the [hands]. The game counts the damage and calls its events. False: [foe] is dead, gone or none, see [isFoe]. It never gives up by
+     * itself: whoever calls this sees to how far and for how long it goes after one that it cannot reach.
+     */
+    protected fun fight(foe: Mob): Boolean {
+        if (!foe.isValid || foe.isDead || !isFoe(foe)) return false
+        val body = person?.body?.takeIf { it.location?.world == foe.world && it.being != null }
+        if (body == null) {
+            isAt(foe.world, store(foe.world))
+            return true
+        }
+        val being = body.being!!
+        // Afterwards it sets off anew, wherever it was going to.
+        way = null
+        showTool(body)
+        val bow = inUse?.takeIf { Tool.BOW.all.isTagged(it.type) && hands.count(Material.ARROW) > 0 }
+        val away = being.location.distance(foe.location)
+        when {
+            !being.hasLineOfSight(foe) || away > if (bow == null) REACH else SHOT -> {
+                body.walkTo(foe.location)
+                pause = CHASE_TICKS
+            }
+            bow == null -> {
+                body.workAt(foe.eyeLocation)
+                if (goesOnAfter { being.attack(foe) }) wear(being.location)
+                pause(STRIKE_TICKS)
+            }
+            else -> {
+                if (body.walking) body.walkTo(being.location)
+                body.lookAt(foe.eyeLocation)
+                hands.take(Material.ARROW, 1)
+                if (goesOnAfter { being.shoot(foe, bow) }) wear(being.location)
+                pause(SHOOT_TICKS)
+            }
+        }
+        return true
+    }
+
+    // ---- Things
+
+    /** Its own chest or what is used in its place, and it can be used. */
+    protected open fun store(world: World): Store {
+        val store = at.stores.of(world, at.building) ?: throw Waits("it needs a finished Builder's Hut with its chest", told = true)
+        store.whyNot?.let { throw Waits(it, told = true) }
+        return store
+    }
+
+    /** Whether it is beside the chest of [store]. To take or to put something ask for one of its containers, see [Store.from] and [Store.into]. */
+    protected fun isAt(world: World, store: Store): Boolean {
+        val design = store.building.design!!
+        return isAt(world, store.chest) { from -> world.placeFor(store.chest, store.building.site, design, from) }
+    }
+
+    /** Brings everything in its [hands] to [store], from one container with room to the next. True: they are empty. */
+    protected fun deliver(world: World, store: Store): Boolean {
+        val types = hands.contents.keys.toList()
+        if (types.isEmpty()) return true
+        val place = store.into.find { types.any(it::hasRoom) } ?: throw full(store)
+        if (!isAt(world, place)) return false
+        swingAt(world, place.chest)
+        types.forEach { hands.putInto(place, it) }
+        if (hands.isEmpty) wentWell()
+        return hands.isEmpty
+    }
+
+    /** For who finds no room in [store]. The owner need not do anything when a courier makes some. */
+    protected fun full(store: Store, reason: String = "${store.name} is full", advice: String = "", brief: String = "no room") =
+        if (store.isEmptied) Waits(reason, brief = "the courier makes room")
+        else Waits(reason, told = true, advice = advice, brief = brief, todo = "Make room in $house")
+
+    /** For who does nothing until a courier brings [what]. */
+    protected fun awaits(what: String, ticks: Int = Waits.AGAIN) = Waits("the courier brings it $what", ticks = ticks, brief = "waits for the courier")
+
+    /** Gets [item] out of [store], from one container to the next, until there are [count] in its [hands]. True: it has them. */
+    protected fun fetch(world: World, store: Store, item: String, count: Int): Boolean {
+        val left = count - hands.count(plain(item).type)
+        if (left <= 0) return true
+        val name = item.replace('_', ' ')
+        val isShort = store.count(item) < left
+        if (isBrought(store, item, count) || isShort && at.stores.carrier.brings(at.building, item, left)) throw awaits(name)
+        if (isShort) throw Waits("${store.name} has not enough $name: it needs $count", told = true, brief = "no $name", todo = "Put $left $name into $house")
+        val place = store.placeWith(item) ?: return false
+        if (!isAt(world, place)) return false
+        swingAt(world, place.chest)
+        hands.takeOutOf(place, item, minOf(left, place.count(item)))
+        return hands.count(plain(item).type) >= count
+    }
+
+    /** Whether a courier brings it [count] of [item], which its own hut has not. Then it does something else, or waits, and asks again. */
+    protected fun isBrought(store: Store, item: String, count: Int): Boolean =
+        store.placeWith(item)?.building?.id != at.building.id && at.stores.carrier.brings(at.building, item, count)
+
+    /**
+     * Picks up what lies loose within [range] blocks of its building, is of its [trade], fits into [store] and belongs to nobody, see [LooseThings].
+     * The nearest first. True: it is busy with that. An item is taken out of the world and is in the [hands] in the same moment.
+     */
+    protected fun gather(world: World, store: Store, range: Int): Boolean {
+        if (prey == null && gatherPause > 0) return false
+        val now = at.plugin.server.currentTick
+        passedBy.values.removeIf { it <= now }
+        val centre = middle(world, at.building.site.middle(at.building.design!!))
+        fun mayTake(item: Item) = item.uniqueId !in passedBy && LooseThings.isLoose(item) && item.itemStack.type in trade &&
+            at.colony.claim.containsBlock(at.building.corner.world, item.location.blockX, item.location.blockZ) && store.hasRoom(item.itemStack.type)
+        fun lying(around: Location, away: Int) =
+            world.getNearbyEntities(around, away.toDouble(), away.toDouble(), away.toDouble()) { it is Item && mayTake(it) }.map { it as Item }
+
+        val from = person?.body?.location?.takeIf { it.world == world } ?: centre
+        val item = (prey?.let(world::getEntity) as? Item)?.takeIf(::mayTake) ?: lying(centre, range).minByOrNull { it.location.distanceSquared(from) }
+        prey = item?.uniqueId
+        if (item == null) {
+            gatherPause = GATHER_TICKS
+            return false
+        }
+        val place = positionOf(item.location)
+        val beside = (-1..1).flatMap { y -> (-1..1).flatMap { x -> (-1..1).map { z -> BlockPosition(place.world, place.x + x, place.y + y, place.z + z) } } }
+            .filter(world::canStandAt).minByOrNull { abs(it.x - place.x) + abs(it.y - place.y) + abs(it.z - place.z) }
+        if (beside == null) {
+            passedBy[item.uniqueId] = now + PASSED_TICKS
+            prey = null
+            return true
+        }
+        if (!isAt(world, place) { beside }) return true
+        world.playSound(item.location, Sound.ENTITY_ITEM_PICKUP, 0.5f, 1f)
+        lying(item.location, 2).forEach {
+            val stack = it.itemStack
+            it.remove()
+            hands.add(stack.type, stack.amount)
+        }
+        prey = null
+        return true
+    }
+
+    /**
+     * Breaks [block] in the name of [owner], who is asked by the game's event as for a block of his own. What it would have dropped for the tool
+     * in the [hands], or for [instead], is in the [hands] then; nothing drops, and the tool wears. False: it is still there, because somebody
+     * refuses it or because it holds things.
+     */
+    protected fun takeAway(block: Block, owner: Player, instead: ItemStack? = null): Boolean {
+        val tool = inUse ?: instead
+        if (block.getState(false) is Container) return false
+        val before = block.blockData
+        val drops = dropsOf(block, tool).filterNot { it.isEmpty }
+        swingAt(block.world, BlockPosition(block.world.key.toString(), block.x, block.y, block.z))
+        val event = BlockBreakEvent(block, owner).apply { isDropItems = false }
+        if (!goesOnAfter { at.plugin.server.pluginManager.callEvent(event) }) return false
+        if (event.isCancelled || block.blockData != before || block.getState(false) is Container) return false
+        // Before the neighbours hear that it is gone: one of them may stop the plugin or unload the world, and that saves what is in the hands.
+        hands.add(drops)
+        try {
+            block.type = Material.AIR
+        } finally {
+            if (block.blockData == before) drops.forEach { hands.take(it.type, it.amount) }
+        }
+        if (block.blockData == before) return false
+        if (before.material.hardness > 0) wear(block)
+        return true
+    }
+
+    /** What [block] would drop now for the tool that it works with. The game rolls the dice each time. */
+    protected fun dropsOf(block: Block): List<ItemStack> = dropsOf(block, inUse)
+
+    private fun dropsOf(block: Block, tool: ItemStack?) = (if (tool == null) block.drops else block.getDrops(tool)).toList()
+
+    // ---- Walking
+
+    /**
+     * Brings it to the place for [goal] that [choose] finds, with the place where it is. True when it is there. Also when there is no place: then
+     * it works from where it is.
+     */
+    protected fun isAt(world: World, goal: BlockPosition, choose: (BlockPosition?) -> BlockPosition?): Boolean {
+        val worker = person ?: (at.personOf() ?: throw Waits(NOBODY)).also {
+            if (!it.work()) throw Waits("it still ends its other work")
+            person = it
+        }
+        val here = worker.body?.location?.takeIf { it.world == world }
+        var now = way
+        if (now == null || this.goal != goal || !world.canStandAt(positionOf(now.place))) {
+            val place = choose(here?.let(::positionOf)) ?: return true
+            now = Way(middle(world, place)).also { way = it }
+            this.goal = goal
+            missing = 0
+            bodies = 0
+        }
+        val body = worker.body
+        if (body == null || here == null) {
+            missing += LOOK_TICKS
+            if (body != null) {
+                if (missing > APPEAR) worker.vanish()
+                return false
+            }
+            missing = 0
+            if (now.place.orSafePlace() == null) {
+                throw Waits("nobody can appear at its work, because ${now.place.harmBeside()?.describe()} is right beside it and no safe place is near", told = true, ticks = Waits.SLOW)
+            }
+            if (bodies++ == BODIES || !worker.appear(now.place)) {
+                throw Waits("it cannot be seen: the plugin Citizens does not run, or does not show it", told = true, ticks = Waits.SLOW)
+            }
+            return false
+        }
+        missing = 0
+        showTool(body)
+        return when (now.look(body, LOOK_TICKS)) {
+            Arrival.THERE -> true
+            Arrival.ON_THE_WAY -> false
+            Arrival.STUCK -> throw Waits(now.whyNot ?: "it neither walks nor can be moved. Please tell an administrator", told = true, ticks = Waits.SLOW)
+        }
+    }
+
+    private fun positionOf(place: Location) = BlockPosition(place.world.key.toString(), place.blockX, place.blockY, place.blockZ)
+
+    private fun middle(world: World, place: BlockPosition) = Location(world, place.x + 0.5, place.y.toDouble(), place.z + 0.5)
+
+    private companion object {
+        // In ticks.
+        const val TOLD_TICKS = 20 * 60
+        const val APPEAR = 40
+        const val SWING_TICKS = 6
+        const val TOOL_TICKS = 100
+        const val GATHER_TICKS = 100
+        const val PASSED_TICKS = 20 * 300
+
+        const val BODIES = 3
+
+        /** The game lets a sword strike with all its force after 12.5 ticks, and a bow is drawn after 20. */
+        const val STRIKE_TICKS = 14
+        const val SHOOT_TICKS = 30
+        const val CHASE_TICKS = 6
+
+        // In blocks.
+        const val REACH = 2.8
+        const val SHOT = 16.0
+    }
+}

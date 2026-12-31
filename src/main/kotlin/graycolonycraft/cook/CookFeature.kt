@@ -1,0 +1,43 @@
+package graycolonycraft.cook
+
+import graycolonycraft.building.Building
+import graycolonycraft.building.Job
+import graycolonycraft.building.Workplace
+import graycolonycraft.building.designs.COOKHOUSE_LEVELS
+import graycolonycraft.colony.Colony
+import graycolonycraft.feature.CoreRecipe
+import graycolonycraft.feature.Crew
+import graycolonycraft.feature.Feature
+import graycolonycraft.feature.Request
+import graycolonycraft.feature.Running
+import graycolonycraft.feature.Shared
+import graycolonycraft.food.FOODS
+import org.bukkit.Material
+import org.bukkit.inventory.RecipeChoice
+import java.util.UUID
+
+/** The type of the building. The database holds it: never change it. */
+internal const val COOKHOUSE = "cookhouse"
+
+/** The Cookhouse and its cook. That the colonists eat there is in [graycolonycraft.food.pantriesOf]. */
+internal object CookFeature : Feature {
+    override val designs = COOKHOUSE_LEVELS
+    override val workplaces = listOf(Workplace(COOKHOUSE, Job("cook", "Cook", "Cook ", Material.SMOKER)))
+
+    override fun recipes() = listOf(CoreRecipe(designs.first(), RecipeChoice.MaterialChoice(Material.BRICK)))
+
+    override fun start(shared: Shared): Running {
+        shared.plugin.server.pluginManager.registerEvents(OvenMarks, shared.plugin)
+        val cooks = HashMap<UUID, Cook>()
+        val crew = Crew(shared, COOKHOUSE) { place -> Cook(place, shared).also { cooks[place.building.id] = it } }
+        return object : Running by crew {
+            /** What it cooks with, what it has cooked and all other food is for the people who come here. */
+            override fun keeps(building: Building, item: Material): Int =
+                if (building.type == COOKHOUSE && (item in FOODS || item in Dish.ingredients || item in Dish.products || item in FIRE)) Int.MAX_VALUE else 0
+
+            override fun requests(colony: Colony): List<Request> = shared.colonies.buildingsOf(colony)
+                .filter { it.isInUse && cooks[it.id]?.lacksFuel == true && shared.colonies.workerOf(it) != null }
+                .map { Request("coal", 8, "the Cookhouse, to cook with", it) }
+        }
+    }
+}

@@ -1,0 +1,278 @@
+package graycolonycraft.growth
+
+import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Job
+import graycolonycraft.building.Store
+import graycolonycraft.building.jobsOf
+import graycolonycraft.building.plain
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.StoreResult
+import graycolonycraft.command.refuse
+import graycolonycraft.feature.Call
+import graycolonycraft.feature.Feature
+import graycolonycraft.feature.MenuEntry
+import graycolonycraft.feature.Running
+import graycolonycraft.feature.Shared
+import graycolonycraft.food.hasFoodForAll
+import graycolonycraft.food.worldOf
+import graycolonycraft.placing.ClickMenu
+import graycolonycraft.placing.inLines
+import graycolonycraft.placing.picture
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Location
+import org.bukkit.Material
+import org.bukkit.World
+import org.bukkit.entity.Player
+import java.time.Duration
+import java.util.Locale
+import java.util.UUID
+
+/** Children, travellers who want to stay, and the way back to four colonists. */
+internal object GrowthFeature : Feature {
+    override fun start(shared: Shared): Running = Growth(shared)
+}
+
+/** A day of the game. Everything here is in minutes in which the owner is online. */
+internal const val DAY_MINUTES = 20
+internal const val CHILDHOOD = 5 * DAY_MINUTES
+internal const val BETWEEN_BIRTHS = 2 * DAY_MINUTES
+
+/** From when a traveller has gone, or has stayed, to the next one. The first one comes a day after the start. */
+internal const val BETWEEN_TRAVELLERS = 3 * DAY_MINUTES
+
+private const val HAPPY_ENOUGH = 5.0
+
+/** What a traveller wants. The owner chooses one. */
+internal enum class Price(val item: Material, val count: Int, val title: String) {
+    FOOD(Material.BREAD, 16, "bread"),
+    IRON(Material.IRON_INGOT, 8, "iron ingots"),
+}
+
+/**
+ * The age of a child in minutes, null for a grown one. What is stored moves back by a minute with each minute that counts. So the time between it
+ * and the arrival is the age, also after a restart.
+ */
+internal fun ColonyService.ageOf(who: Colonist): Int? =
+    lifeOf(who).childSince?.let { Duration.between(it, who.createdAt).toMinutes().toInt().coerceAtLeast(0) }
+
+private class Growth(private val shared: Shared) : Running {
+    /** Not stored: after a start it begins again. */
+    private class Clock {
+        /** How long somebody has been needed, see [needsSomebody]. */
+        var tooFew = 0
+        var sinceBirth = BETWEEN_BIRTHS
+        var untilTraveller = DAY_MINUTES
+
+        /** For how long the traveller still waits. Null: there is none. */
+        var stays: Int? = null
+    }
+
+    private val colonies = shared.colonies
+    private val newcomers = Newcomers(colonies)
+
+    /** By the id of the colony. */
+    private val clocks = HashMap<UUID, Clock>()
+
+    init {
+        shared.plugin.server.scheduler.runTaskTimer(shared.plugin, Runnable { colonies.all().forEach(::minute) }, MINUTE_TICKS, MINUTE_TICKS)
+    }
+
+    private fun clockOf(colony: Colony) = clocks.getOrPut(colony.id, ::Clock)
+
+    private fun minute(colony: Colony) {
+        if (ownerOf(colony) == null) return
+        val clock = clockOf(colony)
+        growUp(colony)
+        comeBack(colony, clock)
+        travel(colony, clock)
+        beBorn(colony, clock)
+    }
+
+    private fun ownerOf(colony: Colony): Player? = shared.plugin.server.getPlayer(colony.owner)
+
+    private fun tell(colony: Colony, message: String) = ownerOf(colony)?.sendMessage(text(message, NamedTextColor.GREEN))
+
+    // ---- Children
+
+    private fun ageOf(who: Colonist): Int? = colonies.ageOf(who)
+
+    private fun growUp(colony: Colony) {
+        for (who in colonies.colonistsOf(colony)) {
+            val age = ageOf(who) ?: continue
+            val grown = age + 1 >= CHILDHOOD
+            // The service gives it a job in the same call.
+            colonies.change(who) { it.copy(childSince = if (grown) null else it.childSince?.minus(Duration.ofMinutes(1))) }
+            if (!grown) continue
+            val job = colonies.jobsOf(colony).find { it.first.id == who.id }?.second ?: Job.NONE
+            val work = if (job == Job.NONE) "has no job yet" else "is a ${job.title.lowercase()} now"
+            tell(colony, "${who.name} has grown up and $work.")
+        }
+    }
+
+    private fun beBorn(colony: Colony, clock: Clock) {
+        clock.sinceBirth++
+        val people = colonies.colonistsOf(colony)
+        // The youngest child still knows it after a restart.
+        val last = minOf(clock.sinceBirth, people.mapNotNull(::ageOf).minOrNull() ?: BETWEEN_BIRTHS)
+        if (last < BETWEEN_BIRTHS || people.isEmpty() || !newcomers.hasBed(colony)) return
+        if (people.map { colonies.lifeOf(it).happiness }.average() < HAPPY_ENOUGH || !shared.hasFoodForAll(colony)) return
+        newcomers.join(colony, child = true) { child ->
+            if (child == null) return@join
+            clock.sinceBirth = 0
+            tell(colony, "A child is born in ${colony.name}: ${child.name}. It is grown up in ${CHILDHOOD / DAY_MINUTES} days.")
+        }
+    }
+
+    // ---- Back to four
+
+    /** Also when there are only children: nobody would work until the first one is grown up. */
+    private fun needsSomebody(colony: Colony): Boolean {
+        val people = colonies.colonistsOf(colony)
+        return people.size < Colonist.FIRST || people.all { colonies.lifeOf(it).childSince != null }
+    }
+
+    /** Without food or price: a colony that has lost its people could have none of them. Only the limit counts, and with fewer than four there is room. */
+    private fun comeBack(colony: Colony, clock: Clock) {
+        if (!needsSomebody(colony)) {
+            clock.tooFew = 0
+            return
+        }
+        if (++clock.tooFew < DAY_MINUTES) return
+        newcomers.join(colony, child = false) { new ->
+            // Not stored: it is tried again a minute later.
+            if (new == null) return@join
+            clock.tooFew = 0
+            tell(colony, "${new.name} has heard that ${colony.name} needs people, and has joined it.")
+        }
+    }
+
+    // ---- Travellers
+
+    private fun travel(colony: Colony, clock: Clock) {
+        val stays = clock.stays
+        if (stays != null) {
+            clock.stays = stays - 1
+            if (stays > 1) return
+            leave(clock)
+            tell(colony, "The traveller at the Town Hall of ${colony.name} has moved on.")
+            return
+        }
+        if (clock.untilTraveller > 0) clock.untilTraveller--
+        if (clock.untilTraveller > 0 || newcomers.isBusy(colony) || !newcomers.hasRoom(colony)) return
+        if (colonies.buildingsOf(colony).none { it.type == Blueprints.TOWN_HALL.name && it.isInUse }) return
+        clock.stays = DAY_MINUTES
+        tell(
+            colony,
+            "A traveller has come to the Town Hall of ${colony.name} and would like to stay, for ${Price.entries.joinToString(" or ", transform = ::describe)}. " +
+                "Use the lectern there to answer within a day.",
+        )
+    }
+
+    private fun leave(clock: Clock) {
+        clock.stays = null
+        clock.untilTraveller = BETWEEN_TRAVELLERS
+    }
+
+    private fun describe(price: Price) = "${price.count} ${price.title}"
+
+    private fun takeIn(player: Player, colony: Colony, price: Price) {
+        val clock = clockOf(colony)
+        val stays = clock.stays ?: return player.refuse("The traveller is no longer there.")
+        if (!colonies.canWrite()) return player.refuse("Nobody can join now: the data of the colonies cannot be stored. The log of the server says why.")
+        if (newcomers.isBusy(colony)) return player.refuse("Somebody is joining ${colony.name} just now. Try it again.")
+        if (!newcomers.hasRoom(colony)) {
+            return player.refuse("${colony.name} is full: it has room for ${newcomers.limitOf(colony)} colonists. Build or upgrade a Residence for more beds.")
+        }
+        val world = shared.worldOf(colony)
+        val store = world?.let { shared.stores.ofColony(it, colony) }
+            ?: return player.refuse("There is no store to pay from. Build a Builder's Hut first.")
+        store.whyNot?.let { return player.refuse("Nothing can be paid: $it.") }
+        val item = price.item.key.key
+        if (!store.take(item, price.count)) {
+            val there = store.count(item)
+            return player.refuse("${price.count - there} ${price.title} are missing: the traveller wants ${price.count}, and in ${store.name} are $there.")
+        }
+        // From here on nobody can pay for the same one again.
+        leave(clock)
+        var result = StoreResult.STORED
+        val comes = newcomers.join(colony, child = false, failed = { result = it }) { new ->
+            if (new != null) {
+                tell(colony, "${new.name} has joined ${colony.name} for ${describe(price)}.")
+            } else if (result != StoreResult.SWITCHED_OFF) {
+                // The traveller is not stored for sure.
+                giveBack(world, store, price)
+                clock.stays = stays
+                ownerOf(colony)?.refuse("The traveller could not join ${colony.name}, and you have got back what you paid. Try it again later.")
+            } else {
+                // It may be stored all the same, and would then be there after the next start.
+                ownerOf(colony)?.refuse("The data of the colonies cannot be stored any more. Whether the traveller has joined is seen after the next start of the server.")
+            }
+        }
+        check(comes) { "there was room a moment ago" }
+    }
+
+    /** What does not fit any more lies at the store. */
+    private fun giveBack(world: World, store: Store, price: Price) {
+        val left = store.put(price.item, price.count)
+        if (left == 0) return
+        val at = store.chest
+        world.dropItem(Location(world, at.x + 0.5, at.y + 1.0, at.z + 0.5), plain(price.item.key.key).apply { amount = left })
+    }
+
+    // ---- For the owner
+
+    override fun menu(colony: Colony): List<MenuEntry> {
+        val stays = clockOf(colony).stays ?: return emptyList()
+        val lines = "Would like to stay, and waits for $stays more minutes. Click to answer.".inLines()
+        return listOf(
+            MenuEntry(picture(Material.LEATHER_BOOTS, "A traveller", lines)) { player ->
+                shared.open(player, ClickMenu(shared.plugin.server, "A traveller", colony.owner) { answers(colony) })
+            },
+        )
+    }
+
+    override fun calls(colony: Colony): List<Call> {
+        val stays = clockOf(colony).stays ?: return emptyList()
+        val words = "A traveller waits at the Town Hall for $stays more minutes and would like to stay. Use the lectern there to answer."
+        return listOf(Call("A traveller waits", words, "Answer the traveller at the Town Hall"))
+    }
+
+    private fun answers(colony: Colony): List<MenuEntry> {
+        if (clockOf(colony).stays == null) return listOf(MenuEntry(picture(Material.LEATHER_BOOTS, "Nobody is waiting", emptyList())))
+        val prices = Price.entries.map { price ->
+            val lines = "Is taken out of the store of the colony".inLines()
+            MenuEntry(picture(price.item, "Take in for ${describe(price)}", lines)) { takeIn(it, colony, price) }
+        }
+        return prices + MenuEntry(picture(Material.BARRIER, "Send away", emptyList())) {
+            val clock = clockOf(colony)
+            if (clock.stays != null) leave(clock)
+        }
+    }
+
+    /** Only what there is to say. */
+    override fun info(colony: Colony): List<String> {
+        val clock = clockOf(colony)
+        val people = colonies.colonistsOf(colony)
+        val ages = people.mapNotNull(::ageOf)
+        return listOfNotNull(
+            ages.maxOrNull()?.let { "Children: ${ages.size}, the oldest grows up in ${days(CHILDHOOD - it)} days" },
+            when {
+                !needsSomebody(colony) -> null
+                newcomers.hasRoom(colony) -> "Somebody joins the colony in ${(DAY_MINUTES - clock.tooFew).coerceAtLeast(1)} minutes"
+                else -> "Nobody is grown up, and nobody can join: all ${newcomers.limitOf(colony)} places are taken"
+            },
+            clock.stays?.let { "A traveller waits at the Town Hall for $it more minutes" },
+        )
+    }
+
+    override fun about(colonist: Colonist): List<String> = listOfNotNull(ageOf(colonist)?.let { "Grows up in ${days(CHILDHOOD - it)} days" })
+
+    private fun days(minutes: Int) = "%.1f".format(Locale.ROOT, minutes.toDouble() / DAY_MINUTES)
+
+    private companion object {
+        const val MINUTE_TICKS = 1200L
+    }
+}
