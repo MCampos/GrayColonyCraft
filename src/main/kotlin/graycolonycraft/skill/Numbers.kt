@@ -49,7 +49,7 @@ enum class Act(val points: Double, val most: Double? = null) {
 
     /**
      * The cook has made a dish, or taken a piece out of an oven. He makes no more than is eaten, for ten people about one in two minutes. Eight, what one
-     * coal cooks, count in full when they come out together; a whole stack that somebody has put into the oven does not.
+     * coal cooks, count in full when they come out together; of a larger batch only as many.
      */
     MEAL_COOKED(1.5, most = 12.0),
 

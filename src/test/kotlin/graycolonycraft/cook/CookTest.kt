@@ -833,11 +833,19 @@ internal class CookTest {
     }
 
     @Test
-    fun `a whole stack out of an oven teaches no more than eight pieces`() {
+    fun `of a large batch out of the oven only eight pieces count`() {
         val learnt = Learnt(service, people.first())
-        ovens.first().result = ItemStack.of(Material.COOKED_BEEF, 64)
+        chest.put(Material.BEEF, 8)
+        chest.put(Material.COAL, 1)
         ticks(400)
-        assertEquals(64, all(Material.COOKED_BEEF))
-        learnt.assertIs(Act.MEAL_COOKED.most!!)
+        assertEquals(8, ovens.sumOf { it.count(Material.BEEF) })
+        // So many he puts in at once for more people.
+        val oven = ovens.first { it.count(Material.BEEF) > 0 }
+        oven.smelting = ItemStack.of(Material.BEEF, 16)
+        oven.fuel = ItemStack.of(Material.COAL, 2)
+        burn()
+        ticks(300)
+        assertEquals(16, barrel.count(Material.COOKED_BEEF))
+        learnt.assertIs(8 * Act.MEAL_COOKED.points)
     }
 }

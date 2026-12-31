@@ -358,7 +358,9 @@ internal class SkillFeatureTest {
         begin()
         ticks(100)
         assertNotNull(shared.people.personOf(miner)!!.body?.location)
-        service.skills.set(miner, levels(Skill.STRENGTH to 3))
+        // The other skills are at the limit without a home, so that only one can rise.
+        val others = Skill.entries.filter { it != Skill.STRENGTH }.map { it to 10 }.toTypedArray()
+        service.skills.set(miner, levels(Skill.STRENGTH to 3, *others))
         var acts = 0
         while (levelOf(miner, Skill.STRENGTH) == 3) {
             assertEquals(0, sparkles)
@@ -369,7 +371,7 @@ internal class SkillFeatureTest {
         assertEquals(1, sparkles)
         repeat(20) { service.skills.learns(miner, Act.BLOCK_MINED) }
         assertEquals(1, sparkles)
-        service.skills.set(miner, levels(Skill.STRENGTH to 3))
+        service.skills.set(miner, levels(Skill.STRENGTH to 3, *others))
         repeat(acts) { service.skills.learns(miner, Act.BLOCK_MINED) }
         assertEquals(4, levelOf(miner, Skill.STRENGTH))
         assertEquals(1, sparkles)
