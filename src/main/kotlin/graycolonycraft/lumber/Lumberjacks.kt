@@ -123,7 +123,7 @@ internal class Lumberjacks(
         val hands = LeftBehind.takeUp(plugin, world, hut.id, keepsTool = true)?.also { toSave += world }
             ?: read { Hands.takeFrom(world, handsOf(colony))?.also { LeftBehind.keepTool(world, hut.id, hut.corner, it) } } ?: Hands()
         atWork += hut.id
-        val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }) { reason ->
+        val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }, { colonies.workerOf(hut) }) { reason ->
             plugin.logger.info("The lumberjack of the colony ${colony.id} waits. Its owner reads: $reason")
             val message = "The lumberjack waits: $reason. It goes on by itself as soon as it can."
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
