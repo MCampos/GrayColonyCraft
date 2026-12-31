@@ -40,7 +40,7 @@ internal class RecipesTest {
                 assertTrue(fits, "$type: ${recipe.makes} ${recipe.product} out of $takes")
             }
         }
-        assertEquals(listOf(159, 87, 8, 27), trades.map { it.recipes.size })
+        assertEquals(listOf(162, 87, 8, 27), trades.map { it.recipes.size })
     }
 
     @Test

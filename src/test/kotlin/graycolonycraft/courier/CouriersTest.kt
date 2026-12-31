@@ -44,6 +44,9 @@ import graycolonycraft.guard.Weapons
 import graycolonycraft.npc.Population
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
+import graycolonycraft.skill.Skill
+import graycolonycraft.skill.Skills
+import graycolonycraft.skill.pointsAt
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.WarehouseFeature
 import graycolonycraft.warehouse.WarehouseWith
@@ -87,7 +90,7 @@ private val hands = HashMap<UUID, Hands>()
 
 /** Two trades that are in no plan, and what their workers do. */
 private object Sheds : Feature {
-    val types = listOf("mill", "forge")
+    val types = listOf("mill", "forge", "quarry")
     val jobs = HashMap<String, Trader.(World) -> Unit>()
     val tools = HashMap<String, Tool>()
 
@@ -96,7 +99,7 @@ private object Sheds : Feature {
     var asked = listOf<Request>()
 
     override val designs = types.map(::rowOf)
-    override val workplaces = types.map { Workplace(it, Job("${it}er", "${it}er", "${it}er ", Material.BUCKET)) }
+    override val workplaces = types.map { Workplace(it, if (it == "quarry") Job.MINER else Job("${it}er", "${it}er", "${it}er ", Material.BUCKET)) }
 
     override fun start(shared: Shared): Running {
         val crews = types.map { type -> Crew(shared, type) { place -> Trader(place).also { hands[place.building.id] = place.hands } } }
@@ -245,6 +248,7 @@ internal class CouriersTest {
 
     private val mill by lazy { building("mill", 0, 0) }
     private val forge by lazy { building("forge", 0, -30) }
+    private val quarry by lazy { building("quarry", 0, -30) }
     private val warehouse by lazy { building(WAREHOUSE, 0, 30) }
     private val hut by lazy { building(CourierFeature.TYPE, 30, 0) }
     private val second by lazy { building(CourierFeature.TYPE, 30, 20) }
@@ -707,6 +711,67 @@ internal class CouriersTest {
             assertTrue(shared.wanted.toMake(colony).isEmpty())
             hasIt()
         }
+    }
+
+    /** Who works in the quarry has this level in its main skill. */
+    private fun setLevel(level: Int) = service.skills.set(service.workerOf(quarry)!!, Skills(mapOf(Skill.STRENGTH to pointsAt(level)), Skill.FOCUS, Skill.MANA))
+
+    private fun beginAtQuarry(level: Int, vararg tools: Material) {
+        Sheds.tools["quarry"] = Tool.PICKAXE
+        Sheds.jobs["quarry"] = { throw Waits("it works") }
+        begin(quarry, warehouse, hut)
+        setLevel(level)
+        tools.forEach { boxes(warehouse)[0].addItem(ItemStack.of(it)) }
+        counted()
+    }
+
+    @Test
+    fun `a courier brings the best tool that its worker may use, the better one when its level is there, and it keeps that when its skill falls`() {
+        beginAtQuarry(1, Material.DIAMOND_PICKAXE, Material.STONE_PICKAXE, Material.WOODEN_PICKAXE)
+        until("it has the one of stone") { handsOf(quarry).tool?.type == Material.STONE_PICKAXE }
+        ticks(3000)
+        assertEquals(Material.STONE_PICKAXE to 1, handsOf(quarry).tool?.type to counts(warehouse, Material.DIAMOND_PICKAXE))
+        assertEquals("There is a diamond pickaxe, but ${service.workerOf(quarry)!!.name} needs Strength 20 for it and has 1", workIn(quarry)!!.tooGood)
+        setLevel(20)
+        until("it has the one of diamond") { handsOf(quarry).tool?.type == Material.DIAMOND_PICKAXE }
+        setLevel(12)
+        ticks(3000)
+        assertEquals(Material.DIAMOND_PICKAXE, handsOf(quarry).tool?.type)
+        assertEquals(null, workIn(quarry)!!.tooGood)
+    }
+
+    @Test
+    fun `nobody brings a tool that is too good, and one that will do is made`() {
+        beginAtQuarry(8, Material.NETHERITE_PICKAXE, Material.DIAMOND_PICKAXE)
+        val who = service.workerOf(quarry)!!.name
+        until("it says so") { workIn(quarry)?.tooGood != null }
+        assertEquals("There is a netherite pickaxe, but $who needs Strength 35 for it and has 8", workIn(quarry)!!.tooGood)
+        ticks(3000)
+        assertEquals(null, handsOf(quarry).tool)
+        assertEquals("Put an iron pickaxe into the Quarry", workIn(quarry)!!.needs!!.todo)
+        Sheds.asked = listOf(Request("wooden_pickaxe", 1, "the Quarry", quarry, Tool.PICKAXE, level = 8))
+        assertEquals(listOf(8), shared.wanted.toMake(colony).map { it.level })
+        Sheds.asked = listOf(Request("wooden_pickaxe", 1, "the Quarry", quarry, Tool.PICKAXE, level = 20))
+        assertTrue(shared.wanted.toMake(colony).isEmpty())
+    }
+
+    @Test
+    fun `who takes over a tool that is too good works with it until there is one for its own level`() {
+        beginAtQuarry(20, Material.DIAMOND_PICKAXE)
+        until("it has it") { handsOf(quarry).tool?.type == Material.DIAMOND_PICKAXE }
+        val first = service.workerOf(quarry)!!
+        val next = service.colonistsOf(colony).first { it.id != first.id && it.id != service.workerOf(hut)?.id }
+        service.skills.set(next, Skills(mapOf(Skill.STRENGTH to pointsAt(3)), Skill.FOCUS, Skill.MANA))
+        assertEquals(null, service.send(next, quarry, first) { leaving -> running.forEach { it.handsOver(leaving) } })
+        assertEquals(next.id, service.workerOf(quarry)!!.id)
+        ticks(2000)
+        assertEquals(1, all()[Material.DIAMOND_PICKAXE])
+        assertEquals(Material.DIAMOND_PICKAXE, handsOf(quarry).tool?.type)
+        boxes(warehouse)[0].addItem(ItemStack.of(Material.STONE_PICKAXE))
+        counted()
+        until("it has its own") { handsOf(quarry).tool?.type == Material.STONE_PICKAXE }
+        ticks(2000)
+        assertEquals(Material.STONE_PICKAXE, handsOf(quarry).tool?.type)
     }
 
     @Test

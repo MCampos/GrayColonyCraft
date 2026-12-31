@@ -10,6 +10,8 @@ import graycolonycraft.colony.untilStored
 import graycolonycraft.placing.SeeingPlayer
 import graycolonycraft.placing.SeeingWorld
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.Skill
+import graycolonycraft.skill.ToolLimit
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
@@ -72,6 +74,7 @@ internal class GroundTest {
         private var released = false
         override val speed get() = speeds.first
         override val diggingSpeed get() = speeds.second
+        override val toolLimit get() = limit
         override fun learns(act: Act) {
             learnt += act
         }
@@ -144,6 +147,9 @@ internal class GroundTest {
     /** How fast the builder places and digs. */
     private var speeds = 1.0 to 1.0
     private val learnt = mutableListOf<Act>()
+
+    /** Which tools the builder may use. */
+    private var limit = ToolLimit.NONE
 
     private inner class StuckBody(start: Location) : Body {
         private var at: Location? = start.clone().also { puts += it }
@@ -1340,6 +1346,21 @@ internal class GroundTest {
         until("the hollow is filled") { hollow.all { it.type == Material.DIRT } }
         assertTrue(gone.type.isAir)
         assertEquals(List(hill + hollow.size) { Act.GROUND_MOVED }, learnt.filter { it == Act.GROUND_MOVED })
+    }
+
+    @Test
+    fun `it takes only a tool that its level allows, and says why not the better one`() {
+        hill()
+        limit = ToolLimit(3, "Edith", Skill.ADAPTABILITY)
+        chest.addItem(ItemStack.of(Material.DIAMOND_SHOVEL))
+        order()
+        until("it digs") { learnt.isNotEmpty() }
+        assertNull(hands.tool)
+        val told = messages().single { "no shovel" in it }
+        assertTrue("There is a diamond shovel, but Edith needs Adaptability 20 for it and has 3. Put one of stone into" in told, told)
+        chest.addItem(ItemStack.of(Material.STONE_SHOVEL))
+        until("it has the other one") { hands.tool?.type == Material.STONE_SHOVEL }
+        assertEquals(1, count(Material.DIAMOND_SHOVEL))
     }
 
     @Test

@@ -8,6 +8,7 @@ import graycolonycraft.building.Builds
 import graycolonycraft.building.InstantBuilder
 import graycolonycraft.building.Look
 import graycolonycraft.building.Stores
+import graycolonycraft.building.Tool
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -21,6 +22,7 @@ import graycolonycraft.feature.WorkNow
 import graycolonycraft.food.FoodFeature
 import graycolonycraft.food.speedOf
 import graycolonycraft.npc.Population
+import graycolonycraft.placing.Clickable
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
@@ -50,6 +52,10 @@ internal class SkillFeatureTest {
     private lateinit var shared: Shared
     private lateinit var colony: Colony
     private lateinit var skills: Running
+    private var opened: Clickable? = null
+
+    /** What the work of everybody takes. */
+    private var kind: Tool? = null
     private val storage = MemoryStorage()
 
     /** Nobody has a body, unless a test says so. */
@@ -76,7 +82,7 @@ internal class SkillFeatureTest {
 
     private val working = object : Running {
         override fun keepsTool(building: Building, tool: ItemStack) = building.type == "mine" && tool.type.key.key.endsWith("_pickaxe")
-        override fun workOf(who: Colonist): WorkNow? = if (who.id in hands) WorkNow("works", hands[who.id]) else null
+        override fun workOf(who: Colonist): WorkNow? = if (who.id in hands) WorkNow("works", hands[who.id], kind = kind) else null
     }
 
     @BeforeEach
@@ -123,7 +129,7 @@ internal class SkillFeatureTest {
         val stores = Stores(service)
         var running = emptyList<Running>()
         val people = Population(plugin, service, { emptyList() }) { _, _, place -> bodyAt(place) }
-        shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }, stores, people, { running }) { _, _ -> }
+        shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }, stores, people, { running }) { _, menu -> opened = menu as Clickable }
         skills = SkillFeature.start(shared)!!
         running = listOf(working, FoodFeature.start(shared)!!, skills)
         people.start()
@@ -257,6 +263,33 @@ internal class SkillFeatureTest {
         assertEquals(listOf("★★★☆☆ Strength 23, Stamina 1"), skills.about(miner))
         service.change(miner) { it.copy(childSince = Instant.now()) }
         assertEquals(emptyList<String>(), skills.about(miner))
+    }
+
+    /** What the page of [who] says of its tool. */
+    private fun toolOf(who: Colonist): List<String> {
+        (skills as ShowsPeople).show(server.getPlayer(colony.owner)!!, colony, who)
+        val meta = opened!!.inventory.getItem(8)?.itemMeta ?: return emptyList()
+        val plain = PlainTextComponentSerializer.plainText()
+        return listOf(plain.serialize(meta.displayName()!!), meta.lore().orEmpty().joinToString(" ", transform = plain::serialize))
+    }
+
+    @Test
+    fun `the page of somebody says which tool it uses, and from which level on the next better kind`() {
+        val miner = worker("miner", building("mine", 0))
+        val fisher = worker("fisher", building("fishers_hut", 20))
+        val farmhand = worker("courier", building("couriers_hut", -20))
+        hands[miner.id] = ItemStack.of(Material.STONE_PICKAXE)
+        begin()
+        ticks(21)
+        kind = Tool.PICKAXE
+        service.skills.set(miner, levels(Skill.STRENGTH to 14))
+        assertEquals(listOf("Works with: stone pickaxe", "${miner.name} may use a pickaxe of up to iron. Of diamond from Strength 20 on. It is 14 now."), toolOf(miner))
+        service.skills.set(miner, levels(Skill.STRENGTH to 35))
+        assertEquals(listOf("Works with: stone pickaxe", "${miner.name} may use every pickaxe there is."), toolOf(miner))
+        assertEquals(emptyList<String>(), toolOf(farmhand))
+        kind = Tool.FISHING_ROD
+        hands[fisher.id] = null
+        assertEquals("Has no fishing rod now", toolOf(fisher).first())
     }
 
     private fun levels(vararg levels: Pair<Skill, Int>) = Skills(levels.associate { (skill, level) -> skill to pointsAt(level) }, Skill.MANA, Skill.CREATIVITY)

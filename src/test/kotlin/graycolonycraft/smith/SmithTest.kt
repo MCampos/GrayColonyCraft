@@ -81,6 +81,9 @@ internal class SmithTest {
 
     /** Which tools somebody there has none of. */
     private var tools: List<Tool> = emptyList()
+
+    /** What they may use. */
+    private var toolLevel = 99
     private var opened: Clickable? = null
 
     @BeforeEach
@@ -128,7 +131,7 @@ internal class SmithTest {
             override fun requests(colony: Colony) = asked.mapNotNull { (type, count) ->
                 (count - inventoryOf(hut).count(type)).takeIf { it > 0 }?.let { Request(type.item, it, "somebody", hut) }
             } + tools.filter { kind -> inventoryOf(hut).contents.none { it != null && kind.all.isTagged(it.type) } }
-                .map { Request("wooden_${it.name.lowercase()}", 1, "somebody", hut, it) }
+                .map { Request("wooden_${it.name.lowercase()}", 1, "somebody", hut, it, level = toolLevel) }
         })
         stores.instead = Warehouses(server, service, stores, shared.goods::othersFor, shared.goods::bringsItself)::storeFor
         people.start()
@@ -205,6 +208,18 @@ internal class SmithTest {
         until("it is made") { all(Material.DIAMOND_PICKAXE) == 1 }
         rests()
         assertEquals(6, all(Material.DIAMOND))
+    }
+
+    @Test
+    fun `it is of stone for who may not use iron, although iron is there`() {
+        with(inventoryOf(house)) { put(Material.IRON_INGOT, 9); put(Material.STICK, 9); put(Material.COBBLESTONE, 9); put(Material.DIAMOND, 9) }
+        tools = listOf(Tool.PICKAXE)
+        toolLevel = 7
+        begin(*tables, level = 5)
+        until("it is made") { all(Material.STONE_PICKAXE) == 1 }
+        rests()
+        assertEquals(listOf(0, 1, 0), pickaxes())
+        assertEquals(9, all(Material.IRON_INGOT))
     }
 
     @Test
