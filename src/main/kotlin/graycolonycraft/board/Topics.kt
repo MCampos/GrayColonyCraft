@@ -32,6 +32,10 @@ import graycolonycraft.growth.ageOf
 import graycolonycraft.home.bedsOf
 import graycolonycraft.life.isSentInside
 import graycolonycraft.request.Requests
+import graycolonycraft.skill.isBeginner
+import graycolonycraft.skill.levelsOf
+import graycolonycraft.skill.neededNowBy
+import graycolonycraft.skill.tradesAt
 import graycolonycraft.upgrade.Upgrades
 import graycolonycraft.warehouse.emptySlots
 import graycolonycraft.work.WHO_WORKS_WHERE
@@ -347,9 +351,22 @@ internal class Topics(private val shared: Shared) {
 
     private fun workOf(who: Colonist) = shared.running.firstNotNullOfOrNull { it.workOf(who) }
 
+    /** Who would do the work of [who] best, of all who are grown up, and what the owner reads about it. Null: nobody knows what it asks for. */
+    private fun bestAt(colony: Colony, who: Colonist, job: Job): Pair<Colonist, String>? {
+        val needed = shared.neededNowBy(who) ?: return null
+        val best = colonies.skills.bestOf(colonies.colonistsOf(colony).filter { colonies.lifeOf(it).childSince == null }, needed) ?: return null
+        val type = colonies.buildingsOf(colony).find { it.id == colonies.lifeOf(who).workplace }?.type
+        val trade = (type?.let(::tradesAt)?.find { it.skills == needed }?.title ?: job.title).lowercase()
+        val levels = colonies.skills.levelsOf(best, needed)
+        return best to if (best.id == who.id) "The best $trade in ${colony.name}, with $levels" else "The best $trade in ${colony.name} would be ${best.name}, with $levels"
+    }
+
+    /** Whoever is the best at the work, and no beginner, has a star behind the name, if there is room. */
     private fun worker(colony: Colony, who: Colonist, job: Job): SignText {
         val life = colonies.lifeOf(who)
-        val name = nameOf(who, job)
+        val best = bestAt(colony, who, job)
+        val name = nameOf(who, job).let { if (best?.first?.id == who.id && !colonies.skills.isBeginner(who, shared.neededNowBy(who)!!) && fits("$it $STAR")) "$it $STAR" else it }
+        val more = listOfNotNull(best?.second)
         val place = colonies.buildingsOf(colony).find { it.id == life.workplace }
         if (place != null && shared.plugin.server.whyPaused(colony, place) != null) {
             return SignText(name, Mood.PAUSED, Entry("Paused, because nobody is near the hut", "Paused: nobody is near"))
@@ -368,10 +385,10 @@ internal class Topics(private val shared: Shared) {
         val food = life.food.roundToInt()
         val full = FULL.toInt()
         val hunger = if (hungry) Entry("Hungry: food $food of $full", "Hungry: $food/$full") else Entry("Food $food of $full")
-        val tool = work?.tool ?: return SignText(name, mood, listOf(first, hunger), fullNameOf(who, job))
+        val tool = work?.tool ?: return SignText(name, mood, listOf(first, hunger), fullNameOf(who, job), more)
         // What it does comes first. When that needs two lines, the rest has to do with one.
         val rest = if (first.within(1) != listOf(Entry.MORE)) listOf(tool(tool), hunger) else listOf(both(tool, food))
-        return SignText(name, mood, listOf(first) + rest, fullNameOf(who, job))
+        return SignText(name, mood, listOf(first) + rest, fullNameOf(who, job), more)
     }
 
     private fun nameOf(tool: ItemStack) = tool.type.key.key.replace('_', ' ').replaceFirstChar(Char::uppercase)
@@ -401,6 +418,7 @@ internal class Topics(private val shared: Shared) {
 
     private companion object {
         const val COLONY = "Your colony"
+        const val STAR = "★"
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
     }
 }

@@ -42,6 +42,22 @@ where the same kind was brought from within a day, nor by what it only puts away
 2.5. The builder places by his main skill and takes blocks away by the second one (`Person.diggingSpeed`). A courier walks faster instead, by at most
 30 % (`walkFactorAt`, `Person.walkingSpeed`): the last block before its goal, and a second try after a way that has failed, it goes at the usual pace.
 
+## Who works where
+
+- A free post goes to whoever suits it best of those without work: the main skill decides, then the second one, then who came first. Who has a post
+  keeps it.
+- `Trades.kt` knows the trades, two for a guard and one for each hut of the herders. Stars, from one to five, go by the main skill; the table is in
+  `Numbers.kt`.
+- The page "Who works where" shows for each post who suits it best, warns of beginners, and proposes one exchange when it is clearly better. Nobody is
+  moved without a click.
+
+## What the owner sees
+
+- "People" at the Town Hall shows everybody, and a click opens a page for one of them, see `PeoplePages.kt`. The place for the next better tool on it is
+  `PeoplePages.tool`; until something limits the tools it stays empty.
+- `NewLevels.kt` shows a new level at the colonist. In the chat the owner reads of each tenth one, at most once a minute.
+- `/colony info` names the best at each trade. On the Status Board they have a star, and a click on the sign of a worker names the best one.
+
 ## Colonies from before
 
 Who had a job when the skills came begins at level 20 in its main skill and 10 in the second. Who worked with netherite begins at 35: its tool, or the

@@ -3,6 +3,7 @@ package graycolonycraft.colony
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
+import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -47,6 +48,9 @@ fun ColonyService.untilStored(storage: MemoryStorage) {
         Thread.sleep(1)
     }
 }
+
+/** Everything at level 1. */
+internal val NOBODY_BETTER = Skills(Skill.entries.associateWith { 0.0 }, gift = Skill.INTELLIGENCE, weakness = Skill.MANA)
 
 /** Keeps in memory what it is given. */
 open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
@@ -108,7 +112,11 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     val skills = ConcurrentHashMap<UUID, Skills>()
     val hadWork = ConcurrentHashMap<UUID, String>()
 
-    override fun loadSkills() = skills.toMap()
+    /** Nobody suits anything better than the others, so that the first who came gets the first post. False: they get skills by chance, as on a server. */
+    protected open val allAlike = true
+
+    override fun loadSkills() =
+        (if (allAlike) colonists.filterNot { hadWork.containsKey(it.id) }.associate { it.id to NOBODY_BETTER } else emptyMap()) + skills
     override fun loadHadWork() = hadWork.filterKeys { !skills.containsKey(it) }
     override fun update(lives: Map<UUID, Life>, skills: Map<UUID, Skills>) {
         if (lives.isNotEmpty()) update(lives)

@@ -75,7 +75,7 @@ private val BEGINS = DoubleArray(TOP_LEVEL + 1).also { for (level in 2..TOP_LEVE
 fun pointsAt(level: Int): Double = BEGINS[level.coerceIn(1, TOP_LEVEL)]
 
 /** The level of who has so many [points]. */
-fun levelAt(points: Double): Int = (TOP_LEVEL downTo 2).firstOrNull { points >= BEGINS[it] } ?: 1
+fun levelAt(points: Double): Int = BEGINS.binarySearch(points, 1, TOP_LEVEL + 1).let { if (it >= 0) it else -it - 2 }.coerceAtLeast(1)
 
 /** Of what the main skill learns the others get so much, and the opposite ones lose it. */
 internal const val FOR_SECOND = 0.5
@@ -102,6 +102,18 @@ internal val NEW_PEOPLE = 1..9
 internal const val OLD_HAND_MAIN = 20
 internal const val OLD_HAND_SECOND = 10
 internal const val OLD_HAND_NETHERITE = 35
+
+/** From each of these levels in the main skill on somebody has one star more for a trade. */
+private val STARS = listOf(1, 8, 20, 35, 50)
+
+/** How well a trade suits who has [level] in its main skill, as in "★★★☆☆". */
+fun starsFor(level: Int): String = STARS.count { level >= it }.let { "★".repeat(it) + "☆".repeat(STARS.size - it) }
+
+/** Below this level in the main skill of a trade somebody has only one star, and the owner is warned before he sends him there. */
+internal val BEGINNER = STARS[1]
+
+/** An exchange is proposed when the main skills of those at work are higher by so many levels after it. */
+internal const val CLEARLY = 10
 
 /** From 4 at level 1 to 100 at level 99, faster at first. */
 private fun percentAt(level: Int): Double = (level + 1).let { 2.0 * it - (it / 10.0) * (it / 10.0) }

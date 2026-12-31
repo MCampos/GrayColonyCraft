@@ -11,6 +11,7 @@ import graycolonycraft.colony.ColonyService
 import graycolonycraft.command.describe
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
+import graycolonycraft.skill.ShowsPeople
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Material
 import org.bukkit.Server
@@ -29,8 +30,8 @@ private const val COLONISTS = 7
 private const val SLOTS = 54
 
 /**
- * What a player reads at the lectern of a Town Hall, as it was at that moment: in the first row the colony and its colonists, then the
- * buildings, then what the [features] show, then what the building that goes up still needs. [world] is the one of the colony.
+ * What a player reads at the lectern of a Town Hall, as it was at that moment: in the first row the colony and its colonists, each with a page of
+ * its own behind it, then the buildings, then what the [features] show, then what the building that goes up still needs. [world] is the one of the colony.
  */
 internal class ColonyMenu(
     private val server: Server,
@@ -45,6 +46,9 @@ internal class ColonyMenu(
     private val entries: List<MenuEntry> = features().flatMap { it.menu(colony) }.take(ENTRIES)
     private val firstEntry: Int
 
+    /** What a click on the first row opens. */
+    private val people = HashMap<Int, (Player) -> Unit>()
+
     init {
         val buildings = colonies.buildingsOf(colony).take(BUILDINGS)
         firstEntry = 9 + rowsFor(buildings.size)
@@ -58,10 +62,15 @@ internal class ColonyMenu(
         // No heads: for those the client or the server would ask for a skin.
         val colonists = colonies.jobsOf(colony)
         val shown = if (colonists.size > COLONISTS) COLONISTS - 1 else COLONISTS
-        colonists.take(shown).forEachIndexed { i, (colonist, job) -> menu.setItem(2 + i, picture(colonist, job)) }
+        val pages = features().firstNotNullOfOrNull { it as? ShowsPeople }
+        colonists.take(shown).forEachIndexed { i, (colonist, job) ->
+            menu.setItem(2 + i, picture(colonist, job))
+            if (pages != null) people[2 + i] = { pages.show(it, colony, colonist) }
+        }
         colonists.drop(shown).takeIf { it.isNotEmpty() }?.let { more ->
             val names = more.joinToString { (who, job) -> if (job == Job.NONE) who.name else "${who.name} (${job.title.lowercase()})" }
             menu.setItem(2 + shown, picture(Material.PAPER, "And ${more.size} more", names.inLines()))
+            if (pages != null) people[2 + shown] = { pages.showAll(it, colony) }
         }
         buildings.forEachIndexed { i, building -> menu.setItem(9 + i, picture(building)) }
         entries.forEachIndexed { i, entry -> menu.setItem(firstEntry + i, entry.picture) }
@@ -77,7 +86,7 @@ internal class ColonyMenu(
         listOf(line("Level: ${building.level}")) + builds.state(building).replaceFirstChar(Char::uppercase).inLines(),
     )
 
-    override fun at(slot: Int): ((Player) -> Unit)? = entries.getOrNull(slot - firstEntry)?.click
+    override fun at(slot: Int): ((Player) -> Unit)? = people[slot] ?: entries.getOrNull(slot - firstEntry)?.click
 
     override fun again() = ColonyMenu(server, colonies, builds, features, colony, world)
 

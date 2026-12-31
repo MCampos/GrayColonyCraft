@@ -24,6 +24,9 @@ import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.ColonyMenu
 import graycolonycraft.placing.HallTest
 import graycolonycraft.placing.SeeingWorld
+import graycolonycraft.skill.Skill
+import graycolonycraft.skill.Skills
+import graycolonycraft.skill.pointsAt
 import graycolonycraft.storage.SqliteColonyStorage
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
@@ -392,6 +395,26 @@ internal class BoardTest : HallTest() {
         assertEquals(Mood.WELL.colour, mood())
         val many = (Topics(shared).back(colony(), 1)).single()
         assertEquals(listOf("Builder ${people[0].name}", "Miner ${people[1].name}"), many.entries.map { it.words })
+    }
+
+    @Test
+    fun `the best of a trade has a star, and a click names the best one, also when that is somebody else`() {
+        found()
+        finishHut()
+        stand(2, other("mine"))
+        val (_, miner, idle) = colonies.colonistsOf(colony())
+        fun give(who: graycolonycraft.colony.Colonist, level: Int) = colonies.skills.set(who, Skills(mapOf(Skill.STRENGTH to pointsAt(level)), Skill.MANA, Skill.CREATIVITY))
+        fun sign() = Topics(shared).back(colony(), 2)[1]
+        fun words() = PlainTextComponentSerializer.plainText().serialize(sign().inFull).lines()
+        assertEquals("Miner ${miner.name}", sign().title)
+        give(miner, 8)
+        // The longest names have no room for it.
+        assertEquals("Miner ${miner.name} ★".takeIf(::fits) ?: "Miner ${miner.name}", sign().title)
+        assertEquals("Miner ${miner.name}", words().first())
+        assertEquals("- The best miner in Alpha, with Strength 8, Stamina 1", words().last())
+        give(idle, 9)
+        assertEquals("Miner ${miner.name}", sign().title)
+        assertEquals("- The best miner in Alpha would be ${idle.name}, with Strength 9, Stamina 1", words().last())
     }
 
     @Test

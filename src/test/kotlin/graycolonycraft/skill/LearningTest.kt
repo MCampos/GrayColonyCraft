@@ -24,6 +24,8 @@ import java.util.logging.Logger
 /** A farmer, a home, and what comes of its work. */
 class LearningTest {
     private class SkillStorage : MemoryStorage() {
+        override val allAlike = false
+
         @Volatile
         var isFull = false
 
