@@ -47,8 +47,11 @@ enum class Act(val points: Double, val most: Double? = null) {
     /** A piece that the smelter has taken out of an oven: from 6 at level 1, with one oven, to about 45 at level 5, with five. */
     PIECE_SMELTED(0.1, most = 3.0),
 
-    /** The cook has made a dish, or taken a piece out of an oven. He makes no more than is eaten, for ten people about one in two minutes. */
-    MEAL_COOKED(1.5),
+    /**
+     * The cook has made a dish, or taken a piece out of an oven. He makes no more than is eaten, for ten people about one in two minutes. Eight, what one
+     * coal cooks, count in full when they come out together; a whole stack that somebody has put into the oven does not.
+     */
+    MEAL_COOKED(1.5, most = 12.0),
 
     // A herder waits for his animals. At a hut of level 3 there are in a minute about one fed, half a one slaughtered, and a few shorn.
     ANIMAL_FED(1.5),

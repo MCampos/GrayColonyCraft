@@ -831,4 +831,13 @@ internal class CookTest {
         assertEquals(2, barrel.count(Material.BREAD))
         learnt.assertIs(5 * Act.MEAL_COOKED.points)
     }
+
+    @Test
+    fun `a whole stack out of an oven teaches no more than eight pieces`() {
+        val learnt = Learnt(service, people.first())
+        ovens.first().result = ItemStack.of(Material.COOKED_BEEF, 64)
+        ticks(400)
+        assertEquals(64, all(Material.COOKED_BEEF))
+        learnt.assertIs(Act.MEAL_COOKED.most!!)
+    }
 }
