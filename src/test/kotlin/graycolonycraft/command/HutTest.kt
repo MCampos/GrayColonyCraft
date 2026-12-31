@@ -13,6 +13,7 @@ import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.CreateResult
 import graycolonycraft.colony.NOBODY_BETTER
 import graycolonycraft.colony.create
+import graycolonycraft.hutsign.isHutSign
 import graycolonycraft.storage.SqliteColonyStorage
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -143,8 +144,8 @@ abstract class HutTest {
         (-36..-6).flatMap { z -> (69..75).map { world.getBlockAt(x, it, z) } }
     }.associate { it.location to it.blockData.asString }
 
-    /** How many blocks stand above the ground. */
-    protected fun built() = world().count { it.key.blockY >= 70 && it.value != "minecraft:air" }
+    /** How many blocks stand above the ground, without the sign that a finished building gets by itself. */
+    protected fun built() = world().count { it.key.blockY >= 70 && it.value != "minecraft:air" && !it.key.block.isHutSign() }
 
     protected fun assertNothingHappens(before: Map<Location, String> = world()) {
         tick(STEP * 3)

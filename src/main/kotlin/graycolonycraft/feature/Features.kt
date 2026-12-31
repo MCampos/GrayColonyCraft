@@ -18,6 +18,7 @@ import graycolonycraft.growth.GrowthFeature
 import graycolonycraft.guard.GuardFeature
 import graycolonycraft.herd.HerdFeature
 import graycolonycraft.home.HomeFeature
+import graycolonycraft.hutsign.HutSignFeature
 import graycolonycraft.life.LifeFeature
 import graycolonycraft.life.ShelterFeature
 import graycolonycraft.lumber.LumberFeature
@@ -39,6 +40,7 @@ internal object Features {
         GrowthFeature, LifeFeature, ShelterFeature, StyleFeature,
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
         RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, HerdFeature, WorkFeature, SkillFeature,
+        HutSignFeature,
     )
 
     var all: List<Feature> = emptyList()

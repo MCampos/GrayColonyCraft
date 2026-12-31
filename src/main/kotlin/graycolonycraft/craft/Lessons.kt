@@ -119,8 +119,8 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
         val title = hut.title()
         // The board asks often, and nobody minds some seconds.
         val untaught = demand.untaught(colony, trade, hut, age = 5 * Demand.SECOND).map { it.product }
-        if (untaught.isNotEmpty()) return Call("$title: teach it", "Nobody has taught the $title what is wanted: ${untaught.inWords()}.", "Teach it at the Town Hall")
-        return if (colonies.taughtIn(hut).isEmpty()) Call("$title: no recipe", "The $title knows no recipe yet.", "Teach it at the Town Hall", stops = false) else null
+        if (untaught.isNotEmpty()) return Call("$title: teach it", "Nobody has taught the $title what is wanted: ${untaught.inWords()}.", "Teach it at its sign or at the Town Hall")
+        return if (colonies.taughtIn(hut).isEmpty()) Call("$title: no recipe", "The $title knows no recipe yet.", "Teach it at its sign or at the Town Hall", stops = false) else null
     }
 
     private companion object {

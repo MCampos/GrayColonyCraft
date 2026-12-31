@@ -16,18 +16,23 @@ internal class TunnelMenu(private val shared: Shared) {
 
     fun entries(colony: Colony, minerOf: (Building) -> Miner?): List<MenuEntry> {
         if (minesOf(colony).isEmpty()) return emptyList()
-        val lines = "Shows each tunnel of the mines, how long it is and why it ends.".inLines()
-        return listOf(
-            MenuEntry(picture(Material.OAK_FENCE, "Mine tunnels", lines)) { player ->
-                shared.open(player, ClickMenu(server, "Mine tunnels", colony.owner) { page(colony, minerOf) })
-            },
-        )
+        return listOf(entry(colony, "Shows each tunnel of the mines, how long it is and why it ends.") { page(minesOf(colony), minerOf) })
     }
+
+    /** The same for one [mine]. */
+    fun entriesOf(mine: Building, minerOf: (Building) -> Miner?): List<MenuEntry> {
+        val colony = shared.colonies.all().find { it.id == mine.colony } ?: return emptyList()
+        fun now() = minesOf(colony).filter { it.id == mine.id }
+        return if (now().isEmpty()) emptyList() else listOf(entry(colony, "Shows each tunnel of this mine, how long it is and why it ends.") { page(now(), minerOf) })
+    }
+
+    private fun entry(colony: Colony, words: String, page: () -> List<MenuEntry>) =
+        MenuEntry(picture(Material.OAK_FENCE, "Mine tunnels", words.inLines())) { player -> shared.open(player, ClickMenu(server, "Mine tunnels", colony.owner, page)) }
 
     private fun minesOf(colony: Colony) = shared.colonies.buildingsOf(colony).filter { it.type == MineFeature.TYPE && it.isInUse }
 
-    private fun page(colony: Colony, minerOf: (Building) -> Miner?): List<MenuEntry> {
-        val shown = minesOf(colony).flatMap { mine ->
+    private fun page(mines: List<Building>, minerOf: (Building) -> Miner?): List<MenuEntry> {
+        val shown = mines.flatMap { mine ->
             val world = server.worlds.find { it.key.toString() == mine.corner.world } ?: return@flatMap emptyList()
             val shaft = Shaft(world, mine.site)
             val ladder = shaft.ladder(0)

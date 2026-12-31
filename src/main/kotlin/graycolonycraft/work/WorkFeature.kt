@@ -42,7 +42,7 @@ internal object WorkFeature : Feature {
 }
 
 /** First the workplaces, then for one of them the people. Everything is asked anew when it is drawn, and again at the click. Server thread only. */
-private class WorkPage(private val shared: Shared) : Running {
+internal class WorkPage(private val shared: Shared) : Running {
     private val colonies = shared.colonies
     private val skills = colonies.skills
 
@@ -73,7 +73,7 @@ private class WorkPage(private val shared: Shared) : Running {
         return listOf(MenuEntry(picture(Material.NAME_TAG, WHO_WORKS_WHERE, lines)) { open(it, colony) })
     }
 
-    private fun open(player: Player, colony: Colony) =
+    fun open(player: Player, colony: Colony) =
         shared.open(player, ClickMenu(player.server, WHO_WORKS_WHERE, colony.owner) { listOfNotNull(exchangeIn(colony)?.let { entry(colony, it) }) + postsOf(colony).map { entry(colony, it) } })
 
     private fun entry(colony: Colony, post: Post): MenuEntry {

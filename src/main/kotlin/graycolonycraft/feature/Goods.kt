@@ -244,13 +244,22 @@ internal class Goods(private val shared: Shared) {
     /** Something lies ready in [owner], or is on its way there. [key] says which place that is: no other one has it. */
     private class Ready(val key: Any, val owner: Building, val count: Int)
 
+    /** Of a request [count] lie ready in the [owner], or are on their way there. */
+    class Place(val owner: Building, val count: Int, val isOnTheWay: Boolean)
+
+    /** The [requests] without what lies ready for them or is on its way, see [ready]: nobody has to make that. Those that nobody can bring anything for are left out. */
+    fun notReady(world: World, colony: Colony, requests: List<Request>): List<Request> = requests.zip(ready(world, colony, requests)).mapNotNull { (request, places) ->
+        val left = request.count - (places ?: return@mapNotNull null).sumOf { it.count }
+        if (left == 0) null else request.with(left)
+    }
+
     /**
-     * The [requests] without what lies ready for them or is on its way: nobody has to make that. The same thing is there for one of them only, the first.
+     * Where each of the [requests] lies ready, or is on its way to, in their order. The same thing is there for one of them only, the first.
      * For who asks counts only what gets to him, or he would wait for ever: he fetches it himself, or a courier brings it, each by its own rules. For the
-     * builder it is only what is on its way; what lies there is off already. Requests that nobody can bring anything for are left out, or it would be
+     * builder it is only what is on its way; what lies there is off already. Null: nobody can bring anything for it, so it must not be made, or it would be
      * made again and again. It only looks: nothing is held, loaded or noted.
      */
-    fun notReady(world: World, colony: Colony, requests: List<Request>): List<Request> {
+    fun ready(world: World, colony: Colony, requests: List<Request>): List<List<Place>?> {
         val ordered by lazy(LazyThreadSafetyMode.NONE) { shared.colonies.buildingsOf(colony).firstOrNull()?.let { stillNeeded(world, it) }.orEmpty() }
         val ways = onTheWay(colony)
         fun coming(to: Building, type: Material) = ways.filter { it.to.id == to.id }.sumOf { it.things[type] ?: 0 }
@@ -272,8 +281,8 @@ internal class Goods(private val shared: Shared) {
                 .filter { (_, chests) -> chests.isNotEmpty() }
         }
         val askers = requests.filter { it.isOfFeature }.groupBy({ it.what }, { it.to?.id })
-        return requests.mapNotNull { request ->
-            val to = request.to ?: return@mapNotNull null
+        return requests.map { request ->
+            val to = request.to ?: return@map null
             val type = Material.matchMaterial(request.item)
             // Never below 0: of what another one has used there, this one may see nothing.
             fun open(ready: Ready) = maxOf(0, ready.count - (used[Triple(request.isOfFeature, ready.key, request.what)] ?: 0))
@@ -286,14 +295,16 @@ internal class Goods(private val shared: Shared) {
             val held = if (request.kind != null || type == null || !request.isOfFeature) 0 else (ordered[type] ?: 0) + shortOf(shorts, to, type, ::coming)
             val some = (places.sumOf(::open) - held).coerceIn(0, request.count)
             var left = some
+            val found = mutableListOf<Place>()
             // First what is his own, then what lies in the hut of somebody who asks for the same and does not get it from there, then what all can have.
             val turn = askers[request.what].orEmpty()
             for (ready in places.sortedBy { if (it.owner.id == to.id) 0 else if (it.owner.id in turn) 1 else 2 }) {
                 val share = minOf(left, open(ready))
                 used.merge(Triple(request.isOfFeature, ready.key, request.what), share, Int::plus)
                 left -= share
+                if (share > 0) found += Place(ready.owner, share, ready.key is Load)
             }
-            if (some == request.count) null else request.with(request.count - some)
+            found
         }
     }
 

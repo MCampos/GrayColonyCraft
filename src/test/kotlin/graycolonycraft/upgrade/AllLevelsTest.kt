@@ -13,6 +13,7 @@ import graycolonycraft.building.Stores
 import graycolonycraft.building.Styles
 import graycolonycraft.command.STEP
 import graycolonycraft.feature.Features
+import graycolonycraft.hutsign.isHutSign
 import graycolonycraft.placing.BUTTON_CONFIRM
 import graycolonycraft.placing.BUTTON_STYLES
 import graycolonycraft.placing.HallTest
@@ -47,7 +48,8 @@ class AllLevelsTest : HallTest() {
     private fun itemOf(block: Block): Material? {
         val data = block.blockData
         return when {
-            block.type.isAir || block.type == Material.WATER -> null
+            // The sign beside the door comes by itself and costs nothing.
+            block.type.isAir || block.type == Material.WATER || block.isHutSign() -> null
             (data as? Door)?.half == Bisected.Half.TOP || (data as? Bed)?.part == Bed.Part.HEAD -> null
             block.type == Material.WALL_TORCH -> Material.TORCH
             Tag.WALL_SIGNS.isTagged(block.type) -> Material.valueOf(block.type.name.replace("_WALL_", "_"))
@@ -66,7 +68,8 @@ class AllLevelsTest : HallTest() {
     }
 
     private fun assertStands(building: Building, design: Blueprint) = design.cells.forEach {
-        val block = world.getBlockAt(building.site.at(it).x, building.site.at(it).y, building.site.at(it).z).type.key.key
+        val there = world.getBlockAt(building.site.at(it).x, building.site.at(it).y, building.site.at(it).z)
+        val block = if (there.isHutSign()) "air" else there.type.key.key
         val part = design.parts[it]
         assertTrue(if (part == null) block == "air" else block == part.block || block in part.alsoFine, "$block at $it of level ${design.level}")
     }

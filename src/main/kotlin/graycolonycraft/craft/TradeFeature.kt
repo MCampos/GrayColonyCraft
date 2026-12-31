@@ -53,6 +53,12 @@ internal abstract class TradeFeature(val trade: Trade, final override val design
             }
 
             override fun calls(colony: Colony): List<Call> = listOfNotNull(lessons.callFor(colony))
+
+            private fun colonyOf(hut: Building) = shared.colonies.all().find { it.id == hut.colony && demand.hutOf(it, trade)?.id == hut.id }
+
+            override fun menuOf(building: Building): List<MenuEntry> = colonyOf(building)?.let(::menu).orEmpty()
+
+            override fun callsOf(building: Building): List<Call> = colonyOf(building)?.let(::calls).orEmpty()
         }
     }
 }

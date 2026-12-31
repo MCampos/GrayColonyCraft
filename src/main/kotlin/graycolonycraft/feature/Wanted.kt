@@ -11,6 +11,7 @@ import graycolonycraft.building.withDirt
 import graycolonycraft.colony.Colony
 import org.bukkit.Material
 import org.bukkit.World
+import java.util.IdentityHashMap
 import java.util.UUID
 
 /** Somebody makes [count] more of [what] for others, see [Wanted.promise]. */
@@ -29,6 +30,17 @@ internal class Wanted(private val shared: Shared) {
     /** [requests] are what nobody makes, [made] what somebody has promised, and [unknown] the reasons why more may be missing. */
     internal class Missing(val requests: List<Request>, val unknown: List<String>, val made: List<Pair<Request, Building>>)
 
+    /** How a [request] stands: what of it is [there] and only has to be brought, what is [made] by whom, and how many [nobody] has or makes. */
+    internal class Standing(val request: Request, val there: List<Goods.Place>, val made: List<Pair<Building, Int>>) {
+        val nobody: Int = request.count - there.sumOf { it.count } - made.sumOf { it.second }
+    }
+
+    /** All that is asked for, the most urgent first, with the reasons why more may be missing. */
+    internal class Answer(val all: List<Standing>, val unknown: List<String>, internal val at: Int)
+
+    /** The last one of each colony, by its id. */
+    private val answers = HashMap<UUID, Answer>()
+
     private val promises = mutableListOf<Promise>()
     private val now: Int get() = shared.plugin.server.currentTick
 
@@ -42,7 +54,33 @@ internal class Wanted(private val shared: Shared) {
      * For who makes things: what lies nowhere in the colony and nobody has promised. Two that ask one after the other never get the same. What a feature
      * asks for without [Request.to] is not in it: nobody could bring it. It looks at every order, so ask it once a second at most.
      */
-    fun toMake(colony: Colony): List<Request> = split(colony, notThere(colony), emptyList()).requests
+    fun toMake(colony: Colony): List<Request> = if (worldOf(colony) == null) emptyList() else look(colony).all.filter { it.nobody > 0 && canGetTo(it.request) }.map { it.request.with(it.nobody) }
+
+    /**
+     * For the owner: where that is what the colony lacks. It may be [age] ticks old, because it costs as much as [toMake]. Whoever asks that one has
+     * brought this up to date too.
+     */
+    fun answer(colony: Colony, age: Int = 0): Answer = answers[colony.id]?.takeIf { now - it.at < age } ?: look(colony)
+
+    /** What is lacking in [building], as in [answer]. In the Builder's Hut that is the material for all that is ordered. */
+    fun lackingIn(colony: Colony, building: Building, age: Int): List<Standing> = answer(colony, age).all.filter { it.request.to?.id == building.id }
+
+    /** Without a Builder's Hut in use nothing gets to the builder, and it would be made again and again. */
+    private fun canGetTo(request: Request) = if (request.isOfFeature) request.to != null else request.to?.isInUse == true
+
+    private fun look(colony: Colony): Answer {
+        val unknown = mutableListOf<String>()
+        val all = all(colony, unknown)
+        val can = all.filter(::canGetTo)
+        val world = worldOf(colony)
+        val ready = if (world == null) emptyList() else shared.goods.ready(world, colony, can)
+        val places = can.zip(ready).toMap(IdentityHashMap())
+        val left = can.map { request -> request.with(request.count - places[request].orEmpty().sumOf { it.count }) }
+        val made = can.zip(promisedTo(colony, left)).toMap(IdentityHashMap())
+        return Answer(all.map { Standing(it, places[it].orEmpty(), made[it].orEmpty()) }, unknown, now).also { answers[colony.id] = it }
+    }
+
+    private fun worldOf(colony: Colony): World? = shared.plugin.server.worlds.find { it.key.toString() == colony.centre.world }
 
     // ---- Who makes it
 
@@ -96,22 +134,24 @@ internal class Wanted(private val shared: Shared) {
         ?.let { shared.colonies.workerOf(it)?.id }
 
     /** What of [all] is promised goes to the first who need it. */
-    private fun split(colony: Colony, all: List<Request>, unknown: List<String>): Missing {
+    private fun promisedTo(colony: Colony, all: List<Request>): List<List<Pair<Building, Int>>> {
         forget()
         val left = promises.filter { it.maker.colony == colony.id }.associateWith { it.count }.toMutableMap()
-        val made = mutableListOf<Pair<Request, Building>>()
-        val open = all.mapNotNull { request ->
+        return all.map { request ->
             var rest = request.count
-            for (promise in left.keys.filter { it.what == request.what }) {
+            left.keys.filter { it.what == request.what }.mapNotNull { promise ->
                 val some = minOf(rest, left.getValue(promise))
-                if (some == 0) continue
                 left[promise] = left.getValue(promise) - some
                 rest -= some
-                made += request.with(some) to promise.maker
+                if (some == 0) null else promise.maker to some
             }
-            if (rest == 0) null else request.with(rest)
         }
-        return Missing(open, unknown, made)
+    }
+
+    private fun split(colony: Colony, all: List<Request>, unknown: List<String>): Missing {
+        val promised = all.zip(promisedTo(colony, all))
+        val open = promised.mapNotNull { (request, makers) -> (request.count - makers.sumOf { it.second }).let { if (it == 0) null else request.with(it) } }
+        return Missing(open, unknown, promised.flatMap { (request, makers) -> makers.map { (maker, count) -> request.with(count) to maker } })
     }
 
     // ---- What is lacking
@@ -129,12 +169,8 @@ internal class Wanted(private val shared: Shared) {
 
     /** [all] without what lies ready for it or is on its way. */
     private fun notThere(colony: Colony): List<Request> {
-        val world = shared.plugin.server.worlds.find { it.key.toString() == colony.centre.world } ?: return emptyList()
-        val all = all(colony, mutableListOf())
-        val (asked, ordered) = all.partition { it.isOfFeature }
-        // Without a Builder's Hut in use nothing gets to the builder, and it would be made again and again.
-        val (first, later) = ordered.filter { it.to?.isInUse == true }.partition { it.isFirst }
-        return shared.goods.notReady(world, colony, first + asked + later)
+        val world = worldOf(colony) ?: return emptyList()
+        return shared.goods.notReady(world, colony, all(colony, mutableListOf()).filter(::canGetTo))
     }
 
     private fun worldOf(building: Building): World? = shared.plugin.server.worlds.find { it.key.toString() == building.corner.world }

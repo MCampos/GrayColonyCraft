@@ -94,6 +94,10 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
         return trade.recipesFor(request).filter { it.key in taught && hut.workingLevel >= it.from }
     }
 
+    /** What this hut could make and somebody asks for, but it lies in the Warehouse already and only has to be brought. */
+    fun readyInWarehouse(): List<Material> = shared.wanted.answer(colony, age = OLD).all
+        .filter { one -> one.there.any { it.owner.type == WAREHOUSE && !it.isOnTheWay } }.mapNotNull { knownFor(it.request).firstOrNull()?.product }.distinct()
+
     private fun plan(round: Round) {
         val free = HashMap<Material, Int>()
         fun freeOf(type: Material): Int = free[type] ?: round.counted[type]?.free ?: 0

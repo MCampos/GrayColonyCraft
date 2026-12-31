@@ -14,7 +14,8 @@ This is an early version. Back up your world before you try it.
   herders. They need a bed and food, and the colony grows.
 - **Goods move by themselves.** A courier carries what is needed between the Warehouse and the huts, and craftspeople make what somebody
   asks for, once you have taught them how.
-- **Chest menus and signs** show what goes on, who is hungry and what is missing.
+- **Chest menus and signs** show what goes on, who is hungry and what is missing. Every building where somebody works has a sign of its own
+  beside the door. Right-click it for its workers, recipes, settings and news.
 - The land of a colony is protected from other players.
 
 ## What you need

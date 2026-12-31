@@ -235,6 +235,28 @@ internal class WantedTest {
     }
 
     @Test
+    fun `the owner learns where each part of it is, and nothing is counted twice`() {
+        val house = building("warehouse", -30, -30)
+        begin(saws, stones, house)
+        asked = listOf(Request("oak_fence", 12, "the one", saws), Request("oak_fence", 2, "the other", stones))
+        inventoryOf(house).addItem(ItemStack.of(Material.OAK_FENCE, 5))
+        shared.goods.onTheWay = { listOf(Goods.Load(saws, mapOf(Material.OAK_FENCE to 1))) }
+        shared.wanted.promise(stones, asked[0], 4)!!
+        fun words() = shared.wanted.answer(home).all.map { one -> shared.whereaboutsOf(home, one).associate { it.words to it.count } }
+        val (one, other) = words()
+        assertEquals(12, one.values.sum())
+        assertEquals(2, other.values.sum())
+        assertEquals(1, one["on the way with a courier"])
+        val carried = (one.entries + other.entries).filter { "Warehouse" in it.key }
+        assertEquals(5, carried.sumOf { it.value })
+        assertEquals(4, (one.entries + other.entries).filter { "is making" in it.key }.sumOf { it.value })
+        assertEquals(4, (one[NOBODY_HAS_IT] ?: 0) + (other[NOBODY_HAS_IT] ?: 0))
+        assertEquals(4, toMake().sumOf { it.second })
+        // Of itself a place knows only what it lacks.
+        assertEquals(listOf(12), shared.wanted.lackingIn(home, saws, age = 0).map { it.request.count })
+    }
+
+    @Test
     fun `what lies ready is made for nobody again, and is there for one only`() {
         val third = building("fishers_hut", -30, -30)
         begin(saws, stones, third)
