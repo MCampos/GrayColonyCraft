@@ -63,7 +63,8 @@ class FoundingTest : HallTest() {
 
         val (founded, colonists, rename) = next(player).split("\n")
         assertEquals("Your colony \"Colony of Player0\" is founded. Centre: 100, 70, -19 in ${world.key}.", founded)
-        assertTrue(Regex("Colonists: [A-Z][a-z]+ \\(builder\\)(, [A-Z][a-z]+){3}").matches(colonists), colonists)
+        // Whoever suits it best builds.
+        assertTrue(Regex("Colonists: [A-Z][a-z]+(, [A-Z][a-z]+){3}").matches(colonists.replaceFirst(" (builder)", "")) && " (builder)" in colonists, colonists)
         assertEquals("To give it another name: /colony rename <name>", rename)
         val message = next(player)
         assertEquals(

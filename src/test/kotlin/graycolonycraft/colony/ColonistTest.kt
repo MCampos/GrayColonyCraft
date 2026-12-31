@@ -5,6 +5,9 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Job
 import graycolonycraft.building.Look
 import graycolonycraft.building.jobsOf
+import graycolonycraft.skill.Skill
+import graycolonycraft.skill.Skills
+import graycolonycraft.skill.pointsAt
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -141,6 +144,35 @@ class ColonistTest {
         repeat(2) { service(storage) { assertEquals(four.zip(jobs), it.jobsOf(home)) } }
         assertEquals(Life("builder", hut.id), storage.lives[four[0].id])
         assertEquals(Life("lumberjack", lodge.id), storage.lives[four[1].id])
+    }
+
+    private fun good(skill: Skill, level: Int) = Skills(mapOf(skill to pointsAt(level)), Skill.MANA, Skill.CREATIVITY)
+
+    @Test
+    fun `a free post goes to whoever suits it best, and who has one keeps it`() {
+        val home = colony()
+        val storage = MemoryStorage(home)
+        val four = Colonist.firstOf(home)
+        val (lodge, hut) = hut(home, "lumberjacks_hut") to hut(home, "builders_hut")
+        storage.colonists += four
+        storage.buildings += listOf(lodge, hut)
+        storage.skills[four[1].id] = good(Skill.STRENGTH, 5)
+        storage.skills[four[2].id] = good(Skill.ADAPTABILITY, 6)
+        storage.skills[four[3].id] = good(Skill.STRENGTH, 5)
+        val jobs = listOf(Job.NONE, Job.LUMBERJACK, Job.BUILDER, Job.NONE)
+        service(storage) { service ->
+            assertEquals(four.zip(jobs), service.jobsOf(home))
+            // By now somebody else is better.
+            service.skills.set(four[3], good(Skill.STRENGTH, 40))
+            service.skills.set(four[0], good(Skill.ADAPTABILITY, 40))
+            service.change(four[0]) { it.copy(food = 7.0) }
+            assertEquals(four.zip(jobs), service.jobsOf(home))
+        }
+        service(storage) { service ->
+            assertEquals(four.zip(jobs), service.jobsOf(home))
+            service.change(four[1]) { it.copy(childSince = Instant.now()) }
+            assertEquals(four[3], service.workerOf(lodge))
+        }
     }
 
     @Test

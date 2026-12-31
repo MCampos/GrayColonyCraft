@@ -4,11 +4,14 @@ import graycolonycraft.GrayColonyCraftPlugin
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.Builds
+import graycolonycraft.building.Job
 import graycolonycraft.building.Site
 import graycolonycraft.building.inFrontOf
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.CreateResult
+import graycolonycraft.colony.NOBODY_BETTER
 import graycolonycraft.colony.create
 import graycolonycraft.storage.SqliteColonyStorage
 import net.kyori.adventure.text.Component.text
@@ -101,6 +104,24 @@ abstract class HutTest {
             Thread.sleep(2)
         }
         assertTrue(result is CreateResult.Created, "$result")
+        val colony = (result as CreateResult.Created).colony
+        makeAlike(colony)
+        // Nothing of it is on its way any more when the test goes on.
+        var isStored = false
+        colonies.restyle(colony, colony.style) { isStored = true }
+        while (!isStored) {
+            check(System.nanoTime() < deadline) { "not stored" }
+            tick(1)
+            Thread.sleep(2)
+        }
+    }
+
+    /** From now on nobody in the new [colony] suits anything better than the others: the first one builds, and each post goes to the next one. */
+    protected fun makeAlike(colony: Colony) {
+        val people = colonies.colonistsOf(colony)
+        people.forEach { colonies.skills.set(it, NOBODY_BETTER) }
+        colonies.change(people.single { colonies.lifeOf(it).job == Job.BUILDER.id }) { it.copy(job = null) }
+        assertEquals(Job.BUILDER.id, colonies.lifeOf(people.first()).job)
     }
 
     protected fun lookFrom(x: Int, y: Int, z: Int, yaw: Float) {

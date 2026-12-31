@@ -8,6 +8,7 @@ import graycolonycraft.building.worth
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Feature
+import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.storeOf
@@ -16,7 +17,7 @@ import graycolonycraft.guard.GuardFeature
 import org.bukkit.World
 import org.bukkit.inventory.ItemStack
 
-/** What the owner reads of the skills of his colonists. How they learn is in [Learning]. */
+/** What the owner sees of the skills of his colonists. How they learn is in [Learning]. */
 internal object SkillFeature : Feature {
     override fun start(shared: Shared): Running = SkillsAtWork(shared)
 }
@@ -25,9 +26,11 @@ internal object SkillFeature : Feature {
  * How many times faster [who] works for its main skill. Without a job it is 1, and for a courier too: he walks faster instead, see [walkFactorAt].
  */
 internal fun Shared.workFactorOf(who: Colonist): Double {
-    if (colonies.lifeOf(who).job == COURIER) return 1.0
+    if (isCourier(who)) return 1.0
     return neededNowBy(who)?.let { workFactorAt(colonies.skills.levelOf(who, it.main)) } ?: 1.0
 }
+
+internal fun Shared.isCourier(who: Colonist): Boolean = colonies.lifeOf(who).job == COURIER
 
 /** As [Learning.neededBy], with what a guard has in its hand. */
 internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
@@ -38,20 +41,23 @@ internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
 
 private const val COURIER = "courier"
 
-private class SkillsAtWork(private val shared: Shared) : Running {
+private class SkillsAtWork(private val shared: Shared, private val pages: PeoplePages = PeoplePages(shared)) : Running, ShowsPeople by pages {
     private val colonies = shared.colonies
     private val armoury = Armoury(shared.stores)
+    private val levels = NewLevels(shared)
 
     /** For how many looks something waits to be stored, and how often something had been stored then. */
     private var waited = 0
     private var saved = colonies.skillsSaved
 
     init {
+        colonies.skills.learnt = levels::learnt
         shared.plugin.server.scheduler.runTaskTimer(shared.plugin, Runnable(::look), 20L, LOOK_TICKS)
     }
 
     private fun look() {
         for (colony in colonies.all()) for (who in colonies.colonistsOf(colony)) if (colonies.skills.of(who).hadWork != null) lookAtTool(who, colony)
+        colonies.all().forEach(levels::tell)
         save()
     }
 
@@ -104,17 +110,19 @@ private class SkillsAtWork(private val shared: Shared) : Running {
 
     // ---- For the owner
 
-    /** Those of its job first. */
-    override fun about(colonist: Colonist): List<String> {
-        val skills = colonies.skills.of(colonist)
-        val needed = shared.neededNowBy(colonist)
-        return Skill.entries.sortedBy { if (it == needed?.main) 0 else if (it == needed?.second) 1 else 2 }.map { skill ->
-            val notes = listOfNotNull(
-                "main skill".takeIf { skill == needed?.main }, "second skill".takeIf { skill == needed?.second },
-                "gift".takeIf { skill == skills.gift }, "weakness".takeIf { skill == skills.weakness },
-            )
-            "${skill.title}: level ${skills.levelOf(skill)}" + if (notes.isEmpty()) "" else " (${notes.joinToString()})"
+    /** Only what counts for its work. The rest is on its own page, see [PeoplePages]. */
+    override fun about(colonist: Colonist): List<String> = listOfNotNull(shared.neededNowBy(colonist)?.let { colonies.skills.markOf(colonist, it) })
+
+    override fun menu(colony: Colony): List<MenuEntry> = listOf(pages.entry(colony))
+
+    /** Of the trades for which [colony] has a building: who would be the best there, whatever they do now. */
+    override fun info(colony: Colony): List<String> {
+        val grown = colonies.colonistsOf(colony).filter { colonies.lifeOf(it).childSince == null }
+        val trades = colonies.buildingsOf(colony).filter { it.isInUse }.map { it.type }.distinct().flatMap(::tradesAt)
+        val best = trades.mapNotNull { trade ->
+            colonies.skills.bestOf(grown, trade.skills)?.let { "${trade.title}: ${it.name} (${trade.skills.main.title} ${colonies.skills.levelOf(it, trade.skills.main)})" }
         }
+        return if (best.isEmpty()) emptyList() else listOf("Best at each trade: ${best.joinToString()}")
     }
 
     private companion object {

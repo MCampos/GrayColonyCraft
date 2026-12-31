@@ -14,11 +14,21 @@ import java.util.UUID
 class Learning internal constructor(private val colonies: ColonyService, known: Map<UUID, Skills>, private val changed: (UUID, Skills) -> Unit) {
     private val all = known.toMutableMap()
 
+    /** Hears of what somebody has learnt at work: how it was before, and how it is now. */
+    internal var learnt: (who: Colonist, before: Skills, after: Skills) -> Unit = { _, _, _ -> }
+
     /** Who is not there any more has begun nothing. */
     fun of(who: Colonist): Skills = all[who.id] ?: NOBODY
 
     /** From 1 to [TOP_LEVEL]. */
     fun levelOf(who: Colonist, skill: Skill): Int = of(who).levelOf(skill)
+
+    /** The higher, the better [who] suits work that asks for these [skills]: the main one decides, and the second one only between equals. */
+    internal fun suitOf(who: Colonist, skills: JobSkills): Int = of(who).let { it.levelOf(skills.main) * (TOP_LEVEL + 1) + it.levelOf(skills.second) }
+
+    /** Who of [people] suits best. Of several alike it is the first, and also when nobody knows what the work asks for. */
+    internal fun bestOf(people: List<Colonist>, skills: JobSkills?): Colonist? =
+        if (skills == null) people.firstOrNull() else people.maxByOrNull { suitOf(it, skills) }
 
     /** What the work that [who] has asks for, with a [bow] in the hand or without. Null: it has none. */
     fun neededBy(who: Colonist, bow: Boolean = false): JobSkills? {
@@ -37,7 +47,9 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
         val needed = neededBy(who, bow = act == Act.ARROW_HIT) ?: return
         val hut = life.workplace?.let { buildingOf(who, it) }?.workingLevel ?: 0
         val faster = fasterWith(hut, homeOf(who)) * fasterWith(before.levelOf(Skill.INTELLIGENCE))
-        set(who, before.after(act.points * times * faster, needed, limitOf(who)))
+        val after = before.after(act.points * times * faster, needed, limitOf(who))
+        set(who, after)
+        learnt(who, before, after)
     }
 
     /** Up to this level [who] can learn in its home. */

@@ -5,6 +5,10 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
 import graycolonycraft.building.jobsOf
 import graycolonycraft.command.SWITCHED_OFF
+import graycolonycraft.skill.Skill
+import graycolonycraft.skill.Skills
+import graycolonycraft.skill.pointsAt
+import graycolonycraft.skill.workFactorAt
 import graycolonycraft.storage.damageOwnerIndex
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.event.inventory.ClickType
@@ -17,6 +21,7 @@ import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import java.time.Instant
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** The page "Who works where" of the Town Hall, through the whole plugin and with the real database. */
 class WorkMenuTest : HallTest() {
@@ -72,22 +77,112 @@ class WorkMenuTest : HallTest() {
         // Nobody works there, so it is the first.
         assertEquals(listOf("Cookhouse, level 1", "Farm, level 1", "Mine, level 1", "Fisher's Hut, level 1"), names())
         assertTrue(words("Cookhouse, level 1").endsWith("Nobody works here Click to choose somebody"))
-        assertTrue(words("Farm, level 1").endsWith("$farmer works here Click to choose somebody else"))
+        assertTrue(words("Farm, level 1").endsWith("$farmer works here ★☆☆☆☆ Stamina 1, Athletics 1 Click to choose somebody else"))
         click("Cookhouse, level 1")
         assertEquals(4, names().size)
-        assertTrue(words(farmer).startsWith("Farmer, in the Farm Right now: "), words(farmer))
-        assertTrue(words(farmer).endsWith("Click to send $farmer to the Cookhouse. The Farm will have one fewer worker."), words(farmer))
+        assertTrue(words(farmer).startsWith("★☆☆☆☆ Adaptability 1, Knowledge 1 Farmer, in the Farm Right now: "), words(farmer))
+        assertTrue(words(farmer).endsWith("Click to send $farmer to the Cookhouse. The Farm will have one fewer worker. ${careful(farmer, "Adaptability")}"), words(farmer))
         click(farmer)
         assertEquals("$farmer now works in the Cookhouse.", answer())
         assertEquals(listOf(null, farmer), listOf(who("farm"), who("cookhouse")))
         // The list is open, as it is now.
         assertTrue("Nobody works here" in words("Farm, level 1"))
         click("Mine, level 1")
-        assertTrue(words(farmer).endsWith("Click to send $farmer to the Mine. $miner will move to the Cookhouse."), words(farmer))
+        assertTrue(words(farmer).endsWith("Click to send $farmer to the Mine. $miner will move to the Cookhouse. ${careful(farmer, "Strength")} ${careful(miner, "Adaptability")}"), words(farmer))
         click(farmer)
         assertEquals("$farmer now works in the Mine. $miner now works in the Cookhouse.", answer())
         restart()
         assertEquals(listOf(null, farmer, miner), listOf("farm", "mine", "cookhouse").map(::who))
+    }
+
+    private fun careful(name: String, skill: String) = "Careful: $name is a beginner at this work, with $skill 1, and will be slow at first."
+
+    private fun give(name: String, vararg levels: Pair<Skill, Int>) = colonies.skills.set(
+        colonies.colonistsOf(colony).single { it.name == name }, Skills(levels.associate { (skill, level) -> skill to pointsAt(level) }, Skill.MANA, Skill.CREATIVITY),
+    )
+
+    @Test
+    fun `who suits a post best comes first, with levels and stars, and only a beginner is warned about`() {
+        begin()
+        val (farmer, miner, fisher) = listOf("farm", "mine", "fishers_hut").map { who(it)!! }
+        give(farmer, Skill.ADAPTABILITY to 8)
+        give(miner, Skill.ADAPTABILITY to 8, Skill.KNOWLEDGE to 4)
+        give(fisher, Skill.ADAPTABILITY to 7, Skill.KNOWLEDGE to 60)
+        val builder = colonies.jobsOf(colony).first { it.second.id == "builder" }.first.name
+        give(builder, Skill.ADAPTABILITY to 50)
+        openPage()
+        click("Cookhouse, level 1")
+        assertEquals(listOf(miner, farmer, fisher, builder), names())
+        assertTrue(words(miner).startsWith("★★☆☆☆ Adaptability 8, Knowledge 4 "), words(miner))
+        assertEquals(listOf(false, false, true), listOf(miner, farmer, fisher).map { "Careful: $it is a beginner" in words(it) })
+    }
+
+    @Test
+    fun `a clear exchange is proposed, one click makes it, and then there is none`() {
+        begin()
+        val (farmer, miner) = listOf(who("farm")!!, who("mine")!!)
+        give(farmer, Skill.STRENGTH to 8, Skill.STAMINA to 4)
+        give(miner, Skill.STRENGTH to 1, Skill.STAMINA to 6)
+        openPage()
+        assertTrue("A better exchange" !in names())
+        give(farmer, Skill.STRENGTH to 23, Skill.STAMINA to 4)
+        openPage()
+        assertEquals(
+            "$farmer to the Mine: Strength 23, Stamina 4. $miner has Strength 1, Stamina 6. " +
+                "$miner to the Farm: Stamina 6, Athletics 1. $farmer has Stamina 4, Athletics 1. Click to let them change places",
+            words("A better exchange"),
+        )
+        assertEquals(farmer, who("farm"))
+        // It is not what it was any more.
+        give(farmer)
+        click("A better exchange")
+        assertEquals("Something has changed meanwhile. Please look again.", answer())
+        assertEquals(farmer, who("farm"))
+        give(farmer, Skill.STRENGTH to 23, Skill.STAMINA to 4)
+        openPage()
+        click("A better exchange")
+        assertEquals("$farmer now works in the Mine. $miner now works in the Farm.", answer())
+        assertEquals(listOf(miner, farmer), listOf(who("farm"), who("mine")))
+        assertTrue("A better exchange" !in names())
+    }
+
+    @Test
+    fun `from the Town Hall one click opens the page of somebody, and it says what they can and what holds them back`() {
+        begin()
+        val miner = who("mine")!!
+        give(miner, Skill.STRENGTH to 23, Skill.STAMINA to 9)
+        player.inventory.setItemInMainHand(null)
+        use(spot)
+        assertTrue(words(miner).startsWith("Miner "), words(miner))
+        assertTrue("★★★☆☆ Strength 23, Stamina 9" in words(miner) && "Athletics" !in words(miner), words(miner))
+        click(miner)
+        assertEquals(11, names().count { ": level " in it })
+        assertEquals("Strength: level 23", name(menu.getItem(19)!!))
+        assertEquals(23, menu.getItem(19)!!.amount)
+        val strength = words("Strength: level 23")
+        assertTrue("0% of the way to level 24 The main skill for this job Main skill for: " in strength, strength)
+        assertTrue("Lumberjack" in strength && "Pig herder" in strength && "Guard with a sword" in strength, strength)
+        assertTrue("No job needs this skill." in words("Mana: level 1") && "A gift: $miner learns this faster" in words("Mana: level 1"))
+        assertEquals("Without a home nobody can learn beyond level 10. Strength cannot rise any further. $miner needs a better home to learn more.", words("No home"))
+        val speed = names().single { it.startsWith("Speed of work: ") }
+        assertTrue(words(speed).startsWith("Strength 23: ${((workFactorAt(23) - 1) * 100).roundToInt()}% faster Happiness 5 of 10: neither faster nor slower"), words(speed))
+        click("Back to everybody")
+        assertEquals(colonies.colonistsOf(colony).map { it.name } + "Back to the Town Hall", names())
+        assertEquals(23, menu.contents.filterNotNull().single { name(it) == miner }.amount)
+        assertEquals("Miner, in the Mine ★★★☆☆ Strength 23, Stamina 9 Gift: Mana Weakness: Creativity Click to see more", words(miner))
+        // Whoever has died meanwhile.
+        val body = colonies.colonistsOf(colony).single { it.name == miner }
+        click(miner)
+        var gone = false
+        colonies.lose(body) { gone = true }
+        while (!gone) {
+            tick(1)
+            Thread.sleep(1)
+        }
+        click("Back to everybody")
+        assertTrue(miner !in names())
+        click("Back to the Town Hall")
+        assertTrue(menu.holder is ColonyMenu)
     }
 
     @Test

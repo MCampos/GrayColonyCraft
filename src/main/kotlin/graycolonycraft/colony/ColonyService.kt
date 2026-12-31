@@ -8,6 +8,7 @@ import graycolonycraft.building.posts
 import graycolonycraft.feature.Features
 import graycolonycraft.skill.Learning
 import graycolonycraft.skill.Skills
+import graycolonycraft.skill.skillsFor
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -197,9 +198,9 @@ class ColonyService(
     }
 
     /**
-     * Sees to it that everybody has the right job. The first colonist builds, from the start. A finished workplace gets the first grown colonist
-     * who has no job; a second one is given only when every workplace has its first. Who has lost its workplace is free, and who has lost its home
-     * has none.
+     * Sees to it that everybody has the right job. Somebody builds from the start on. A free post, also that one, goes to whoever suits it best of the
+     * grown colonists without a job, and of several alike to the first who came. A second worker is given only when every workplace has its first. Who
+     * has a post keeps it. Who has lost its workplace is free, and who has lost its home has none.
      */
     private fun giveJobs(colony: Colony) {
         val people = colonistsOf(colony)
@@ -216,7 +217,7 @@ class ColonyService(
         }
         fun give(job: Job, place: Building?) {
             val who = people.find { lifeOf(it).job == job.id && lifeOf(it).workplace == null }
-                ?: people.find { lifeOf(it).run { this.job == null && childSince == null } } ?: return
+                ?: skills.bestOf(people.filter { lifeOf(it).run { this.job == null && childSince == null } }, skillsFor(job.id, place?.type)) ?: return
             set(who, lifeOf(who).copy(job = job.id, workplace = place?.id))
         }
         if (people.none { lifeOf(it).job == Job.BUILDER.id }) give(Job.BUILDER, null)
