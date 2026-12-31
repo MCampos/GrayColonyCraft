@@ -907,7 +907,7 @@ internal class CrafterTest {
         rests()
         asked = listOf(Material.OAK_FENCE to 1)
         ticks(3000)
-        assertEquals(listOf("Nobody has taught the Sawmill what is wanted: oak fence. You teach it at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
+        assertEquals(listOf("Nobody has taught the Sawmill what is wanted: oak fence. You teach it at the sign beside its door or at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
     }
 
     @Test

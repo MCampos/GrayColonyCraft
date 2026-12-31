@@ -118,6 +118,8 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
 
     private fun worldOf(building: Building): World? = plugin.server.worlds.find { it.key.toString() == building.corner.world }
 
+    private fun BlockPosition.isLoaded(world: World) = world.isChunkLoaded(x shr 4, z shr 4)
+
     private fun colonyOf(building: Building): Colony? = colonies.all().find { it.id == building.colony }
 
     // ---- Some buildings at a time
@@ -150,7 +152,8 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         if (building.state == BuildingState.FINISHED) hang(track, world) else takeAway(track)
         val after = noted.copy(sign = track.sign)
         if (after != before) after.writeTo(chunk, building.id)
-        track.sign?.let { write(world.blockAt(it), textOf(colony, building, workers, matters)) }
+        // It may hang in the chunk beside that of the building.
+        track.sign?.takeIf { it.isLoaded(world) }?.let { write(world.blockAt(it), textOf(colony, building, workers, matters)) }
     }
 
     private fun guarded(building: Building, work: () -> Unit) {
@@ -226,7 +229,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
 
     private fun hang(track: Track, world: World) {
         val building = track.building
-        val own = track.sign?.let { if (world.isChunkLoaded(it.x shr 4, it.z shr 4)) world.blockAt(it) else return }
+        val own = track.sign?.let { if (it.isLoaded(world)) world.blockAt(it) else return }
         if (own != null && own.hutOfSign() == building.id) {
             track.hasNoPlace = false
             return
@@ -276,7 +279,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
     private fun takeAway(track: Track): Boolean {
         val world = worldOf(track.building) ?: return false
         track.sign?.let {
-            if (!world.isChunkLoaded(it.x shr 4, it.z shr 4)) return false
+            if (!it.isLoaded(world)) return false
             remove(world.blockAt(it), track.building.id)
         }
         track.sign = null

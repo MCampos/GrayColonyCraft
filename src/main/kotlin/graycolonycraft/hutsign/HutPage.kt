@@ -94,8 +94,13 @@ internal class HutPage(private val shared: Shared) {
             val colour = if (where.words == NOBODY_HAS_IT) NamedTextColor.RED else NamedTextColor.GREEN
             "${where.count}: ${where.words}".inLines().map { it.color(colour) }
         }
+        val any = one.request.kind?.let { "Any ${it.name.lowercase().replace('_', ' ')} will do.".inLines() }.orEmpty()
         val todo = if (one.nobody > 0) "Put it into the ${shared.builds.title(building)} or the Warehouse.".inLines() else emptyList()
-        return MenuEntry(picture(Material.matchMaterial(item) ?: Material.CHEST, "Lacking: ${one.request.count} ${item.replace('_', ' ')}", parts + todo))
+        // As on the page "Requests": why nobody makes it although somebody could.
+        val hint = if (one.nobody > 0) shared.running.firstNotNullOfOrNull { it.hintFor(colony, one.request) } else null
+        val lines = parts + any + todo + hint?.words?.inLines().orEmpty().map { it.color(NamedTextColor.YELLOW) }
+        val type = Material.matchMaterial(item)?.takeIf { it.isItem } ?: Material.CHEST
+        return MenuEntry(picture(type, "Lacking: ${one.request.count} ${item.replace('_', ' ')}", lines), hint?.click)
     }
 
     // ---- News
