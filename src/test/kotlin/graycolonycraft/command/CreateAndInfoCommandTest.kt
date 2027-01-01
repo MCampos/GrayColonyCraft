@@ -31,7 +31,8 @@ class CreateAndInfoCommandTest : HutTest() {
         val info = reply("colony info")
         val colonists = info.split("\n")[4]
         assertTrue(Regex("Colonists: [A-Z][a-z]+ \\(builder\\)(, [A-Z][a-z]+){3}").matches(colonists), colonists)
-        val start = "Colony \"New Town\"\nLevel: 1\nCenter: 100, 70, -21 in ${world.key}\nClaim: 11 x 11 chunks\n$colonists\n" +
+        val start = "Colony \"New Town\"\nLevel: 1\nCenter: 100, 70, -21 in ${world.key}\nClaim: 176 x 176 blocks. With the " +
+            "Town Hall at level 2: 208 x 208 blocks\n$colonists\n" +
             "Town Hall: none yet. Craft one from a lectern with eight planks around it, and use it in your claim.\n"
         // Between them are the lines of the features.
         assertTrue(info.startsWith(start) && info.endsWith("\nBuildings: none"), info)

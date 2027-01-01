@@ -209,8 +209,8 @@ class BuildCommandTest : HutTest() {
         found()
         val other = server.addPlayer()
         // The next chunk after the claim's last one.
-        other.location = Location(world, (17 * 16 + 1).toDouble(), 70.0, -20.5)
-        found(other, "Beta")
+        other.location = Location(world, 0.5, 70.0, -20.5)
+        foundNear(other, "Beta", 17 * 16 + 1)
         lookFrom(190, 70, -21, 0f)
 
         assertEquals("This place belongs to the colony \"Beta\".", orderHut())

@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Builds
 import graycolonycraft.building.jobsOf
 import graycolonycraft.colony.Claim
+import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.feature.Running
 import net.kyori.adventure.text.Component.text
@@ -15,6 +16,9 @@ internal const val HOW_TO_FOUND = "A colony begins with a Town Hall. Craft one f
 internal const val NO_COLONY = "You have no colony yet. $HOW_TO_FOUND"
 
 private const val NO_TOWN_HALL = "Town Hall: none yet. Craft one from a lectern with eight planks around it, and use it in your claim."
+
+/** As in "176 x 176 blocks". */
+internal val Claim.size: String get() = "$blocks x $blocks blocks"
 
 internal class InfoCommand(
     private val colonies: ColonyService,
@@ -32,9 +36,9 @@ internal class InfoCommand(
         sender.sendMessage(
             text(
                 "Colony \"${colony.name}\"\n" +
-                    "Level: ${colony.level}\n" +
+                    "Level: ${colonies.hallLevelOf(colony).coerceAtLeast(1)}\n" +
                     "Center: ${colony.centre.describe()}\n" +
-                    "Claim: ${Claim.SIDE} x ${Claim.SIDE} chunks\n" +
+                    "Claim: ${land(colony)}\n" +
                     describe(colonies.jobsOf(colony)) + "\n" +
                     (if (buildings.any { it.type == Blueprints.TOWN_HALL.name }) "" else "$NO_TOWN_HALL\n") +
                     features().flatMap { it.info(colony) }.joinToString("") { "$it\n" } +
@@ -42,6 +46,16 @@ internal class InfoCommand(
                 NamedTextColor.GREEN,
             ),
         )
+    }
+
+    private fun land(colony: Colony): String {
+        val other = colonies.inTheWayOf(colony)
+        val next = colony.level + 1
+        return colony.claim.size + when {
+            other != null -> ". It cannot grow: the land of the colony \"${other.name}\" is in the way"
+            next !in Claim.LEVELS -> ""
+            else -> ". With the Town Hall at level $next: ${colony.claimAt(next).size}"
+        }
     }
 
     companion object {

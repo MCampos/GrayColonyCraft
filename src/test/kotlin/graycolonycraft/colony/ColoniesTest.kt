@@ -6,6 +6,7 @@ import graycolonycraft.building.Look
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -72,6 +73,11 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     override fun rename(colony: Colony): Refusal? = Colonies(stored).nameRefusalFor(colony).also {
         late()
         if (it == null) stored.replaceAll { old -> if (old.id == colony.id) old.copy(name = colony.name) else old }
+    }
+    override fun grow(colony: UUID, hall: Int): Int {
+        late()
+        val now = stored.single { it.id == colony }
+        return Colonies(stored).levelFor(now, hall).also { level -> stored.replaceAll { if (it.id == colony) it.copy(level = level) else it } }
     }
     override fun restyle(colony: UUID, style: String) = late().run { stored.replaceAll { if (it.id == colony) it.copy(style = style) else it } }
     val deadNames = ConcurrentHashMap<UUID, Set<String>>()
@@ -219,13 +225,10 @@ class ColoniesTest {
     @Test
     fun `claims may touch but not overlap`() {
         for (sign in listOf(1, -1)) {
-            assertNull(refusalFor(colony("Beta", x = sign * 11 * 16)))
-            assertNull(refusalFor(colony("Beta", z = sign * 11 * 16)))
+            assertFalse(first.claim.overlaps(colony("Beta", x = sign * 11 * 16).claim))
+            assertFalse(first.claim.overlaps(colony("Beta", z = sign * 11 * 16).claim))
             // One chunk nearer, at a corner.
-            assertEquals(
-                Refusal.ClaimOverlaps(first),
-                refusalFor(colony("Beta", x = sign * 10 * 16, z = sign * 10 * 16)),
-            )
+            assertTrue(first.claim.overlaps(colony("Beta", x = sign * 10 * 16, z = sign * 10 * 16).claim))
         }
     }
 

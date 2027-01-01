@@ -117,6 +117,13 @@ abstract class HutTest {
         }
     }
 
+    /** The colony of [who] is nearer to another one than a new one may be: both are from before there was a distance. Its centre comes to [x]. */
+    protected fun foundNear(who: PlayerMock, name: String, x: Int) {
+        who.location = who.location.add(100_000.0, 0.0, 0.0)
+        found(who, name)
+        restart { sql { it.execute("UPDATE colony SET center_x = $x WHERE name = '$name'") } }
+    }
+
     /** From now on nobody in the new [colony] suits anything better than the others: the first one builds, and each post goes to the next one. */
     protected fun makeAlike(colony: Colony) {
         val people = colonies.colonistsOf(colony)

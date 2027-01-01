@@ -1,6 +1,7 @@
 package graycolonycraft.feature
 
 import graycolonycraft.border.BorderFeature
+import graycolonycraft.border.LandNewsFeature
 import graycolonycraft.board.BoardFeature
 import graycolonycraft.building.Blueprint
 import graycolonycraft.building.BuilderFeature
@@ -40,7 +41,7 @@ internal object Features {
         GrowthFeature, LifeFeature, ShelterFeature, StyleFeature,
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
         RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, HerdFeature, WorkFeature, SkillFeature,
-        HutSignFeature,
+        HutSignFeature, LandNewsFeature,
     )
 
     var all: List<Feature> = emptyList()

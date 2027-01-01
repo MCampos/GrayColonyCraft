@@ -8,7 +8,12 @@ sealed interface Refusal {
 
     data class OwnerHasColony(override val existing: Colony) : Refusal
     data class NameTaken(override val existing: Colony) : Refusal
-    data class ClaimOverlaps(override val existing: Colony) : Refusal
+
+    /**
+     * The land of the new colony would be only [distance] blocks from that of the nearest one. [blocks] to the [way], as in "north", it has room, also
+     * from all others.
+     */
+    data class TooClose(override val existing: Colony, val distance: Int, val blocks: Int, val way: String) : Refusal
 }
 
 /** A set of colonies in memory and the rules between them. Not safe for use by several threads. */
@@ -33,9 +38,35 @@ class Colonies(initial: Collection<Colony>) {
     fun refusalFor(new: Colony): Refusal? {
         ownedBy(new.owner)?.let { return Refusal.OwnerHasColony(it) }
         nameRefusalFor(new)?.let { return it }
-        all.find { it.claim.overlaps(new.claim) }?.let { return Refusal.ClaimOverlaps(it) }
-        return null
+        return tooClose(new)
     }
+
+    private fun tooClose(new: Colony): Refusal.TooClose? {
+        val others = all.filter { it.centre.world == new.centre.world }.map { it to it.claim.square }
+        val land = new.claim
+        val (nearest, distance) = others.map { (colony, square) -> colony to square.distanceTo(land.square) }.minByOrNull { it.second } ?: return null
+        if (distance >= Claim.APART) return null
+        // Land is made of whole chunks, so it has room from the edge of a chunk on.
+        fun chunksTo(x: Int, z: Int) = generateSequence(1) { it + 1 }.first { far ->
+            val there = land.copy(chunkX = land.chunkX + far * x, chunkZ = land.chunkZ + far * z).square
+            others.all { (_, square) -> square.distanceTo(there) >= Claim.APART }
+        }
+        val (way, blocks) = listOf(
+            "east" to 16 * chunksTo(1, 0) - (new.centre.x and 15), "west" to 16 * chunksTo(-1, 0) - 15 + (new.centre.x and 15),
+            "south" to 16 * chunksTo(0, 1) - (new.centre.z and 15), "north" to 16 * chunksTo(0, -1) - 15 + (new.centre.z and 15),
+        ).minBy { it.second }
+        return Refusal.TooClose(nearest, distance, blocks, way)
+    }
+
+    /** The colony with this [id] as it is now. */
+    fun find(id: UUID): Colony? = all.find { it.id == id }
+
+    /** Whose land is in the way when that of [colony] gets the size of [level], or null. */
+    fun inTheWay(colony: Colony, level: Int): Colony? = colony.claimAt(level).let { land -> all.find { it.id != colony.id && it.claim.overlaps(land) } }
+
+    /** The level whose size the land of [colony] can have when its Town Hall is at level [hall]: the highest one with room, and never less than it has. */
+    fun levelFor(colony: Colony, hall: Int): Int =
+        (hall.coerceIn(Claim.LEVELS) downTo colony.level + 1).firstOrNull { inTheWay(colony, it) == null } ?: colony.level
 
     /** Another one than [colony] that has its name, in whatever capitals, or null. */
     fun nameRefusalFor(colony: Colony): Refusal.NameTaken? =

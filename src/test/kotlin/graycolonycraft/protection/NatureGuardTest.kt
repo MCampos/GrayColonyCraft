@@ -51,8 +51,8 @@ class NatureGuardTest : ClaimTest() {
 
     @Test
     fun `from one colony into the next is from outside too`() {
-        stranger.location = org.bukkit.Location(world, 280.5, 70.0, 0.5)
-        found(stranger, "Beta")
+        stranger.location = org.bukkit.Location(world, 0.5, 70.0, 0.5)
+        foundNear(stranger, "Beta", 280)
         val east = world.getBlockAt(192, 70, 0)
         assertEquals("Beta", colonies.at(world.key.toString(), east.x, east.z)?.name)
         refused(BlockFromToEvent(inside, east))

@@ -1,11 +1,13 @@
 package graycolonycraft.colony
 
+import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Job
 import graycolonycraft.building.Styles
 import graycolonycraft.building.posts
 import graycolonycraft.feature.Features
+import graycolonycraft.mine.workingLevel
 import graycolonycraft.skill.Learning
 import graycolonycraft.skill.Skills
 import graycolonycraft.skill.skillsFor
@@ -142,6 +144,49 @@ class ColonyService(
             }
         }
         begun = true
+    }
+
+    /** Hears of a colony whose Town Hall has just been finished, when the land has the size that it gets by that. */
+    internal var landSettled: (Colony) -> Unit = {}
+
+    init {
+        // Also colonies from before land could grow, and those whose land could not be stored the last time. The oldest first.
+        for (colony in colonies.all()) {
+            if (!mayGrow(colony)) continue
+            try {
+                hasGrown(colony, storage.grow(colony.id, hallLevelOf(colony)))
+            } catch (e: PassingStorageException) {
+                logger.log(Level.SEVERE, "How large the land of the colony ${colony.id} is could not be stored. The next start tries it again", e)
+            }
+        }
+    }
+
+    /** The highest level at which a Town Hall of [colony] was finished, also while it goes up to the next one or is mended. 0: there is none. */
+    fun hallLevelOf(colony: Colony): Int =
+        buildings.filter { it.colony == colony.id && it.type == Blueprints.TOWN_HALL.name && it.isInUse }.maxOfOrNull { it.workingLevel } ?: 0
+
+    /** Whose land keeps that of [colony] from being as large as its Town Hall allows, or null. */
+    fun inTheWayOf(colony: Colony): Colony? = now(colony).let { if (it.level < hallLevelOf(it)) colonies.inTheWay(it, it.level + 1) else null }
+
+    private fun mayGrow(colony: Colony) = colonies.levelFor(colony, hallLevelOf(colony)) > colony.level
+
+    private fun hasGrown(colony: Colony, level: Int) {
+        val now = now(colony)
+        if (level <= now.level) return
+        colonies.replace(now.copy(level = level))
+        logger.info("The land of the colony ${colony.id} has grown to ${colony.claimAt(level).run { "$blocks x $blocks" }} blocks")
+    }
+
+    /** The land gets the size that the Town Hall allows now. It counts when it is stored: until then a neighbour may be the first. */
+    private fun grow(colony: Colony) {
+        val hall = hallLevelOf(colony)
+        var level = colony.level
+        write("How large the land of the colony ${colony.id} is", { level = storage.grow(colony.id, hall) }) { result ->
+            // When it is not stored the next start tries it again.
+            if (result != StoreResult.STORED) return@write
+            hasGrown(colony, level)
+            landSettled(now(colony))
+        }
     }
 
     /** Everybody but those who [have] some gets skills. [hadWork] is what the storage says of that, by the id of the colonist. */
@@ -387,7 +432,7 @@ class ColonyService(
     }
 
     /** As it is now: [colony] may be from before a change. */
-    private fun now(colony: Colony): Colony = colonies.all().find { it.id == colony.id } ?: colony
+    fun now(colony: Colony): Colony = colonies.find(colony.id) ?: colony
 
     /** The id of the style in which [colony] builds when its owner chooses no other one. */
     fun styleOf(colony: Colony): String = now(colony).style
@@ -502,7 +547,9 @@ class ColonyService(
     /** It is finished at once, but only in memory: until [storeFinished] the next start still has it unfinished. */
     fun finish(building: Building) {
         buildings.replaceAll { if (it.id == building.id) building.copy(state = BuildingState.FINISHED) else it }
-        colonyOf(building)?.let(::giveJobs)
+        val colony = colonyOf(building) ?: return
+        giveJobs(colony)
+        if (building.type == Blueprints.TOWN_HALL.name && hallLevelOf(colony) > colony.level) grow(colony)
     }
 
     /** For a building that was given to [finish]. If it cannot be stored, the log says so. */

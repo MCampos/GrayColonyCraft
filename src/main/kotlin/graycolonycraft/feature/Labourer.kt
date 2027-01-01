@@ -86,15 +86,18 @@ internal class Workshop(
     val plugin: Plugin,
     val colonies: ColonyService,
     val stores: Stores,
-    val colony: Colony,
+    private val founded: Colony,
     private val first: Building,
     val hands: Hands,
     val personOf: () -> Person?,
     val whoIs: () -> Colonist? = { null },
     val tell: (String) -> Unit,
 ) {
+    /** As it is now: its land may have grown. */
+    val colony: Colony get() = colonies.now(founded)
+
     init {
-        hands.brought = { type, count -> stores.brought(colony.id, type, count) }
+        hands.brought = { type, count -> stores.brought(founded.id, type, count) }
     }
 
     /** As it is now, with its level. */

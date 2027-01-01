@@ -40,6 +40,12 @@ interface ColonyStorage : AutoCloseable {
     /** Stores the name of [colony] unless another one has it; then the refusal comes back. Check and store are one step. Throws like [create]. */
     fun rename(colony: Colony): Refusal?
 
+    /**
+     * Stores the level that [Colonies.levelFor] gives the land of the [colony] with this id beside the stored ones when its Town Hall is at level [hall].
+     * That level comes back. Check and store are one step. Throws like [create].
+     */
+    fun grow(colony: UUID, hall: Int): Int
+
     /** Stores the style of the colony with this id. Throws like [create]. */
     fun restyle(colony: UUID, style: String)
 
