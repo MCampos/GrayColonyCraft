@@ -22,6 +22,7 @@ import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 
 /**
  * Walks one [errand] after the other, which [all] choose. It takes and puts only at the container where it stands, and looks anew there what it finds.
@@ -116,10 +117,13 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
     /** A container as somebody sees it who fetches, and as it is, for the tools. */
     private fun chestsOf(world: World, from: Building): List<Pair<Store, Stock>> = shared.goods.toFetch(world, from).zip(shared.stores.containersOf(world, from))
 
+    private fun isSpare(world: World, from: Building, tool: ItemStack) =
+        shared.goods.toolsIn(from, shared.stores.containersOf(world, from)).any { (_, tools) -> tools.any(tool::isSimilar) }
+
     private fun leftOf(errand: Errand): Map<Material, Int> = errand.items.mapValues { (type, count) -> count - hands.count(type) }.filterValues { it > 0 }
 
     private fun collect(world: World, errand: Errand) {
-        var tool = errand.tool?.takeIf { hands.tool == null }
+        var tool = errand.tool?.takeIf { hands.tool == null && (goal != null || isSpare(world, errand.from, it)) }
         fun offers(chest: Pair<Store, Stock>) = leftOf(errand).keys.any { chest.first.count(it.key.key) > 0 } ||
             tool?.let { chest.second.tools().any(it::isSimilar) } == true
 
@@ -139,7 +143,8 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
             if (isFirst) this.errand = null else errand.isLoaded = true
             return
         }
-        tool = errand.tool?.takeIf { hands.tool == null }
+        // A guard may wear by now what was spare when this errand began.
+        tool = errand.tool?.takeIf { hands.tool == null && isSpare(world, errand.from, it) }
         val chest = chestsOf(world, errand.from).find { it.second.chest == next.chest }?.takeIf(::offers) ?: return
         swingAt(world, next.chest)
         for ((type, count) in leftOf(errand)) {

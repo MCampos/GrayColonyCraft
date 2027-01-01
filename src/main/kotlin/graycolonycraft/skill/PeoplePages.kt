@@ -16,6 +16,7 @@ import graycolonycraft.food.storeOf
 import graycolonycraft.food.topOf
 import graycolonycraft.food.worldOf
 import graycolonycraft.guard.GuardFeature
+import graycolonycraft.guard.ShowsArmour
 import graycolonycraft.placing.Clickable
 import graycolonycraft.placing.ColonyMenu
 import graycolonycraft.placing.inLines
@@ -131,6 +132,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             4 to MenuEntry(picture(Material.NAME_TAG, "Good at", suits(who).take(3).flatMap { "${it.title}: ${skills.markOf(who, it.skills)}".inLines() })),
             6 to MenuEntry(home(colony, who, needed)),
             tool(colony, who)?.let { 8 to it },
+            shared.running.firstNotNullOfOrNull { it as? ShowsArmour }?.armourOf(who)?.let { 17 to it },
             back,
         ).toMap() + SKILL_SLOTS.zip(sorted).associate { (slot, skill) -> slot to MenuEntry(picture(who, skill, needed)) }
     }

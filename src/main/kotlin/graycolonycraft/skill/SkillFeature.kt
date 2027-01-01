@@ -55,7 +55,7 @@ internal const val COURIER = "courier"
 
 private class SkillsAtWork(private val shared: Shared, private val pages: PeoplePages = PeoplePages(shared)) : Running, ShowsPeople by pages {
     private val colonies = shared.colonies
-    private val armoury = Armoury(shared.stores)
+    private val armoury = Armoury(shared)
     private val levels = NewLevels(shared)
 
     /** For how many looks something waits to be stored, and how often something had been stored then. */
@@ -103,7 +103,7 @@ private class SkillsAtWork(private val shared: Shared, private val pages: People
         if (hut.design?.let { world.hasLoaded(hut.site, it) } != true) return null
         if (colonies.lifeOf(who).job == Job.BUILDER.id) return toolsOfBuilder(colony, hut, world)
         val work = shared.running.firstNotNullOfOrNull { it.workOf(who) } ?: return null
-        val armour = if (hut.type == GuardFeature.TYPE) armoury.of(world, hut, colonies.workersOf(hut).indexOfFirst { it.id == who.id }).values else emptyList()
+        val armour = if (hut.type == GuardFeature.TYPE) armoury.of(world, hut, who).values else emptyList()
         return listOf(work.tool ?: return toFetch(hut, world)?.plus(armour)) + armour
     }
 
@@ -111,7 +111,7 @@ private class SkillsAtWork(private val shared: Shared, private val pages: People
     private fun toFetch(hut: Building, world: World): List<ItemStack>? {
         val store = shared.stores.of(world, hut)?.takeIf { it.whyNot == null } ?: return null
         fun isIts(tool: ItemStack) = hut.type == GuardFeature.TYPE && Tool.SWORD.all.isTagged(tool.type) || shared.running.any { it.keepsTool(hut, tool) }
-        return listOfNotNull(Tool.entries.mapNotNull(store::bestTool).filter(::isIts).maxByOrNull { it.worth })
+        return listOfNotNull((Tool.entries - ARMOUR.toSet()).mapNotNull(store::bestTool).filter(::isIts).maxByOrNull { it.worth })
     }
 
     /** He puts his tool back after each work, and takes the best one again. */

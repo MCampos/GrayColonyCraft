@@ -223,6 +223,32 @@ internal class SmithTest {
     }
 
     @Test
+    fun `of armour it makes just the piece that is lacking, of iron and once, and none of what lies ready`() {
+        with(inventoryOf(house)) { put(Material.IRON_INGOT, 30); put(Material.IRON_BOOTS, 1) }
+        tools = listOf(Tool.HELMET, Tool.BOOTS)
+        toolLevel = 8
+        begin("iron_helmet", "iron_chestplate", "iron_leggings", "iron_boots")
+        until("it is made") { all(Material.IRON_HELMET) == 1 }
+        rests()
+        assertEquals(listOf(1, 0, 0, 1, 25), listOf(Material.IRON_HELMET, Material.IRON_CHESTPLATE, Material.IRON_LEGGINGS, Material.IRON_BOOTS, Material.IRON_INGOT).map(::all))
+    }
+
+    @Test
+    fun `it makes no armour for who may not wear iron, and a tool comes first`() {
+        with(inventoryOf(house)) { put(Material.IRON_INGOT, 5); put(Material.STICK, 2) }
+        tools = listOf(Tool.HELMET, Tool.PICKAXE)
+        toolLevel = 8
+        begin("iron_helmet", "iron_pickaxe")
+        until("the tool is made") { all(Material.IRON_PICKAXE) == 1 }
+        rests()
+        assertEquals(0, all(Material.IRON_HELMET))
+        toolLevel = 7
+        inventoryOf(house).put(Material.IRON_INGOT, 9)
+        ticks(1500)
+        assertEquals(0 to 11, all(Material.IRON_HELMET) to all(Material.IRON_INGOT))
+    }
+
+    @Test
     fun `below level 4 the diamonds stay, and it asks for iron`() {
         with(inventoryOf(house)) { put(Material.STICK, 9); put(Material.DIAMOND, 9) }
         tools = listOf(Tool.PICKAXE)

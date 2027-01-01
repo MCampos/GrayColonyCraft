@@ -1,7 +1,9 @@
 package graycolonycraft.skill
 
 import graycolonycraft.building.Tool
+import graycolonycraft.building.worth
 import org.bukkit.Material
+import org.bukkit.enchantments.Enchantment
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -26,7 +28,20 @@ internal class EquipmentTest {
             listOf("leather_boots" to 1, "chainmail_helmet" to 1, "iron_helmet" to 8, "diamond_leggings" to 20, "netherite_chestplate" to 35) +
             listOf("bow" to 1, "fishing_rod" to 1, "shears" to 1)
         for ((name, level) in levels) assertEquals(level, levelFor(Material.matchMaterial(name)!!), name)
-        for (tool in Tool.entries) for (type in tool.all.values) assertEquals(tool.hasLimit, type.key.key.substringBefore('_') in setOf("wooden", "stone", "copper", "golden", "iron", "diamond", "netherite"), "$type")
+        for (tool in Tool.entries - ARMOUR.toSet()) for (type in tool.all.values) assertEquals(tool.hasLimit, type.key.key.substringBefore('_') in setOf("wooden", "stone", "copper", "golden", "iron", "diamond", "netherite"), "$type")
+    }
+
+    @Test
+    fun `armour has levels too, and is worth the more the better it protects`() {
+        assertTrue(ARMOUR.all { it.hasLimit && it.isArmour })
+        assertFalse(Tool.SWORD.isArmour)
+        fun helmet(of: String, protection: Int = 0) = ItemStack.of(Material.matchMaterial("${of}_helmet")!!).apply { if (protection > 0) addUnsafeEnchantment(Enchantment.PROTECTION, protection) }
+        val order = listOf("leather", "golden", "copper", "chainmail", "iron").map { helmet(it) } + helmet("iron", 2) + helmet("diamond") + helmet("iron", 4) + helmet("netherite")
+        assertEquals(order, order.reversed().sortedBy { it.worth })
+        assertTrue(order.all { it.worth > 0 })
+        assertEquals(listOf(4, 5, 6, 7), listOf(1, 8, 20, 35).map { level -> listOf("leather", "golden", "copper", "chainmail", "iron", "diamond", "netherite").count { Tool.HELMET.fits(helmet(it), level) } })
+        assertEquals("Any boots of leather, gold, copper or chain will do" to "Any helmet up to iron will do", anyOf(Tool.BOOTS, 1) to anyOf(Tool.HELMET, 8))
+        assertEquals("There are diamond boots, but Edith needs Strength 20 for them and has 14", ToolLimit(14, "Edith", Skill.STRENGTH).whyNot(Material.DIAMOND_BOOTS))
     }
 
     @Test

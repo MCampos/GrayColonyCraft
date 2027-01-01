@@ -30,6 +30,7 @@ import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
+import graycolonycraft.skill.isArmour
 import graycolonycraft.skill.pointsAt
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Bukkit
@@ -285,6 +286,11 @@ internal class GuardTest {
     }
 
     private fun damageOf(item: ItemStack) = (item.itemMeta as Damageable).damage
+
+    /** Without the armour, which has its own tests. */
+    private fun asksFor() = guards.requests(home).filter { it.kind?.isArmour != true }
+    private fun asksForArmour() = guards.requests(home).filter { it.kind?.isArmour == true }
+    private fun setLevel(level: Int, who: Colonist = guard) = service.skills.set(who, Skills(mapOf(Skill.STRENGTH to pointsAt(level)), Skill.FOCUS, Skill.MANA))
 
     // ---- The tower
 
@@ -601,30 +607,29 @@ internal class GuardTest {
         foe.remove()
         seconds(12)
         assertTrue(guards.onDuty(guard))
-        assertEquals(listOf("iron_sword" to 1), guards.requests(home).map { it.item to it.count })
+        assertEquals(listOf("iron_sword" to 1), asksFor().map { it.item to it.count })
         // So that somebody can make it, and it finds its way here.
-        assertEquals(listOf(tower.id to Tool.SWORD), guards.requests(home).map { it.to?.id to it.kind })
-        assertEquals(listOf("SWORD"), shared.wanted.toMake(home).map { it.what })
+        assertEquals(listOf(tower.id to Tool.SWORD), asksFor().map { it.to?.id to it.kind })
+        assertEquals(listOf("SWORD", "HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS"), shared.wanted.toMake(home).map { it.what })
         put(ItemStack.of(Material.STONE_SWORD))
-        assertEquals(emptyList<Any>(), guards.requests(home), "it lies there, and only has to be taken")
+        assertEquals(emptyList<Any>(), asksFor(), "it lies there, and only has to be taken")
         until("it has it") { bodyOf().held?.type == Material.STONE_SWORD }
         assertFalse(UNARMED in state, state)
-        assertEquals(emptyList<Any>(), guards.requests(home))
+        assertEquals(emptyList<Any>(), asksFor())
     }
 
     @Test
     fun `it takes only a sword that its level allows, and asks for one`() {
         begin()
-        fun setLevel(level: Int) = service.skills.set(guard, Skills(mapOf(Skill.STRENGTH to pointsAt(level)), Skill.FOCUS, Skill.MANA))
         setLevel(4)
         put(ItemStack.of(Material.DIAMOND_SWORD))
         seconds(20)
         assertNull(bodyOf().held)
-        val request = guards.requests(home).single()
+        val request = asksFor().single()
         assertEquals(listOf("stone_sword", 1, 1), listOf(request.item, request.count, request.level))
         assertTrue(request.who.endsWith("There is a diamond sword, but ${guard.name} needs Strength 20 for it and has 4"), request.who)
         put(ItemStack.of(Material.STONE_SWORD))
-        assertEquals(emptyList<Any>(), guards.requests(home))
+        assertEquals(emptyList<Any>(), asksFor())
         until("it has it") { bodyOf().held?.type == Material.STONE_SWORD }
         setLevel(20)
         until("it has the better one") { bodyOf().held?.type == Material.DIAMOND_SWORD }
@@ -644,12 +649,12 @@ internal class GuardTest {
         }
         assertEquals(Tool.BOW, Weapons.of(world, tower))
         // No sword besides, or both would be made for it.
-        assertEquals(listOf("bow" to 1, "arrow" to 128), guards.requests(home).map { it.item to it.count })
-        assertEquals(Tool.BOW, guards.requests(home).first().kind)
+        assertEquals(listOf("bow" to 1, "arrow" to 128), asksFor().map { it.item to it.count })
+        assertEquals(Tool.BOW, asksFor().first().kind)
         put(ItemStack.of(Material.BOW), ItemStack.of(Material.ARROW, 64))
-        assertFalse(guards.requests(home).any { it.item == "bow" })
+        assertFalse(asksFor().any { it.item == "bow" })
         until("it has it") { bodyOf().held?.type == Material.BOW }
-        assertFalse(guards.requests(home).any { it.item == "bow" })
+        assertFalse(asksFor().any { it.item == "bow" })
     }
 
     @Test
@@ -661,7 +666,7 @@ internal class GuardTest {
         put(ItemStack.of(Material.IRON_SWORD))
         seconds(60)
         assertEquals(named.itemMeta, bodyOf().held?.itemMeta)
-        assertEquals(emptyList<Any>(), guards.requests(home))
+        assertEquals(emptyList<Any>(), asksFor())
     }
 
     // ---- Creepers
@@ -1059,7 +1064,7 @@ internal class GuardTest {
         assertEquals(Tool.BOW, Weapons.of(world, tower))
         until("it has the bow again") { bodyOf().held?.type == Material.BOW && arrows() == 29 }
         assertEquals(1, chest().count(Material.IRON_SWORD))
-        assertEquals(listOf("arrow" to 128 - 29), guards.requests(home).map { it.item to it.count })
+        assertEquals(listOf("arrow" to 128 - 29), asksFor().map { it.item to it.count })
         assertEquals(128, guards.keeps(tower, Material.ARROW))
         click()
         assertNull(Weapons.of(world, tower))
@@ -1169,11 +1174,73 @@ internal class GuardTest {
             return opened!!.inventory.contents.filterNotNull().flatMap { it.lore().orEmpty() }
                 .joinToString(" ") { net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it) }
         }
-        assertTrue("not enough armor" in lines(), lines())
+        assertTrue("Boots: none" in lines(), lines())
         put(ItemStack.of(Material.IRON_BOOTS))
         until("it wears all") { bodyOf().worn.size == 4 }
-        assertFalse("not enough armor" in lines(), lines())
+        assertFalse("Boots: none" in lines(), lines())
         assertTrue(messages().none { "armor" in it })
+    }
+
+    @Test
+    fun `it wears only what its level allows and asks for the rest, and what it wears it keeps when its skill falls`() {
+        begin()
+        setLevel(4)
+        seconds(3)
+        put(ItemStack.of(Material.DIAMOND_HELMET), ItemStack.of(Material.LEATHER_BOOTS))
+        until("it has the boots on") { bodyOf().worn.keys == setOf(EquipmentSlot.FEET) }
+        assertEquals(listOf("leather_helmet", "leather_chestplate", "leather_leggings"), asksForArmour().map { it.item })
+        assertTrue(asksForArmour().all { it.count == 1 && it.level == 1 })
+        val who = asksForArmour().first().who
+        assertTrue(who.endsWith("There is a diamond helmet, but ${guard.name} needs Strength 20 for it and has 4"), who)
+        setLevel(20)
+        until("it has the helmet on") { bodyOf().worn[EquipmentSlot.HEAD]?.type == Material.DIAMOND_HELMET }
+        assertEquals(listOf("iron_chestplate" to 20, "iron_leggings" to 20), asksForArmour().map { it.item to it.level })
+        seconds(3)
+        setLevel(4)
+        seconds(30)
+        assertEquals(Material.DIAMOND_HELMET, bodyOf().worn[EquipmentSlot.HEAD]?.type)
+        // Taken out and put back it is one like any other.
+        chest().remove(Material.DIAMOND_HELMET)
+        until("it is off") { EquipmentSlot.HEAD !in bodyOf().worn }
+        seconds(3)
+        put(ItemStack.of(Material.DIAMOND_HELMET))
+        seconds(30)
+        assertNull(bodyOf().worn[EquipmentSlot.HEAD])
+        assertEquals(1, chest().count(Material.DIAMOND_HELMET))
+    }
+
+    @Test
+    fun `of two guards the one who may use less gets what it can wear, and only the other one waits for iron`() {
+        begin(level = 3)
+        val (first, second) = service.workersOf(tower)
+        setLevel(30, first)
+        setLevel(3, second)
+        seconds(3)
+        put(ItemStack.of(Material.CHAINMAIL_HELMET))
+        until("the second has it") { bodyOf(second).worn[EquipmentSlot.HEAD]?.type == Material.CHAINMAIL_HELMET }
+        assertEquals(listOf("iron_helmet" to 20), asksForArmour().filter { it.kind == Tool.HELMET }.map { it.item to it.level })
+        assertNull(bodyOf(first).worn[EquipmentSlot.HEAD])
+        put(ItemStack.of(Material.IRON_HELMET))
+        until("the first has that") { bodyOf(first).worn[EquipmentSlot.HEAD]?.type == Material.IRON_HELMET }
+        assertEquals(Material.CHAINMAIL_HELMET, bodyOf(second).worn[EquipmentSlot.HEAD]?.type)
+        assertTrue(asksForArmour().none { it.kind == Tool.HELMET })
+    }
+
+    @Test
+    fun `just what nobody wears is spare, also of two alike, and what is too good for all stays`() {
+        begin(level = 3)
+        service.workersOf(tower).forEach { setLevel(8, it) }
+        seconds(3)
+        val named = ItemStack.of(Material.IRON_HELMET).apply { editMeta { it.displayName(text("Mine")) } }
+        put(ItemStack.of(Material.IRON_HELMET), ItemStack.of(Material.IRON_HELMET), ItemStack.of(Material.IRON_HELMET), ItemStack.of(Material.DIAMOND_HELMET))
+        fun spare() = shared.goods.toolsIn(tower, shared.stores.containersOf(world, tower)).flatMap { it.second }
+        assertEquals(listOf(Material.IRON_HELMET), spare().map { it.type })
+        assertTrue(shared.goods.isForWarehouse(tower, spare().single()))
+        chest().removeItem(ItemStack.of(Material.IRON_HELMET))
+        assertEquals(emptyList<Any>(), spare())
+        // One with a name does not leave by itself, as with tools.
+        put(named)
+        assertTrue(spare().none { it.isSimilar(named) && shared.goods.isForWarehouse(tower, it) })
     }
 
     // ---- Hurt, and at night

@@ -75,3 +75,16 @@ Rods, bows and shears are for everybody. The levels are in `Numbers.kt` (`levelF
 - When only better tools are there, the smith makes one that will do, and `ToolLimit.tooGoodIn` says why the better one stays where it is.
 - The builder may use any pickaxe for a block that only a better one can take away. Else a building could never be finished.
 - Who had work before there were skills has no limit until its tool has been looked at.
+
+## Armour of the guards
+
+A guard wears copies. The real pieces lie in the chests of its tower and are worn down there, so nothing of it is in its hands. All of this is in `guard/Armoury.kt`.
+
+- The levels are those of the tools. The skill of the weapon in the hand decides, see `armourLimitOf`: everything of leather, gold, copper and chain from level 1 on.
+- In a tower the guard who may use the fewest pieces chooses first, and each takes the best that it may wear. The data of the world remembers what each one
+  wears: of that kind it goes on wearing when its skill falls. What is too good for everybody there stays in the chest.
+- Helmets, chestplates, leggings and boots are kinds of `Tool` (`isArmour`), so they are asked for, brought, counted and made by the same code. Nobody works with them.
+- A tower asks for each piece that somebody has none of. A better one is only brought when it lies ready. Without a courier the guard goes for it, and the
+  piece moves from that chest into the tower's in one go; where that is full, the old piece and the new one change places.
+- What nobody wears any more goes to the Warehouse. `Goods.staying` says what does not leave, piece by piece, because two may be alike.
+- The smith makes armour of iron, for who may wear it and has none, after the tools.
