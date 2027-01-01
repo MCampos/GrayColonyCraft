@@ -475,7 +475,7 @@ internal class GroundTest {
         assertEquals("1 ${type.key.key.replace('_', ' ')}, 1 oak plank".split(", ").toSet(), work().warning!!.substringAfter(": ").removeSuffix(".").split(", ").toSet())
         // On another one it is none of the builder's business.
         plant.blockData = (data ?: return).apply { setFace(plant.getFace(planks)!!, false) }
-        assertEquals("1 oak planks", work().warning!!.substringAfter(": ").removeSuffix("."))
+        assertEquals("1 oak plank", work().warning!!.substringAfter(": ").removeSuffix("."))
     }
 
     @ParameterizedTest
