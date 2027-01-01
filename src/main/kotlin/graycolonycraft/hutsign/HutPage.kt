@@ -22,6 +22,7 @@ import graycolonycraft.food.worldOf
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
+import graycolonycraft.warehouse.KnowsRoom
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.skill.PageMenu
 import graycolonycraft.skill.ShowsPeople
@@ -34,7 +35,7 @@ import org.bukkit.Material
 import org.bukkit.entity.Player
 
 /**
- * The page of one building: who works there, what is lacking, what can be set, and the news. Everybody can read it, and only the owner's clicks do
+ * The page of one building: who works there, or what lies in a Warehouse, what is lacking, what can be set, and the news. Everybody can read it, and only the owner's clicks do
  * something. Everything is asked anew when it is drawn. Server thread only.
  */
 internal class HutPage(private val shared: Shared) {
@@ -47,7 +48,9 @@ internal class HutPage(private val shared: Shared) {
         val building = colonies.buildingsOf(colony).find { it.id == old.id } ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "This building is no longer there", emptyList())))
         val workers = colonies.workersOf(building)
         val paused = shared.plugin.server.whyPaused(colony, building)
-        val people = workers.map { worker(colony, building, it, paused) } + List(maxOf(0, building.posts - workers.size)) { nobody(colony) }
+        // Nobody works in a Warehouse. What lies there has this place.
+        val people = if (building.type == WAREHOUSE) shared.running.firstNotNullOfOrNull { it as? KnowsRoom }?.contentsOf(building).orEmpty()
+        else workers.map { worker(colony, building, it, paused) } + List(maxOf(0, building.posts - workers.size)) { nobody(colony) }
         val matters = shared.mattersOf(building, workers).map(::matter) + shared.wanted.lackingIn(colony, building, age = 20).map { lacking(colony, building, it) }
         val rows = listOf(
             listOf(summary(building, matters.size, paused)) + people.take(ROW - 1),

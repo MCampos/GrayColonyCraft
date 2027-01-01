@@ -32,6 +32,16 @@ internal fun List<Building>.nearestTo(place: BlockPosition): List<Building> = if
     x.toLong() * x + z.toLong() * z
 }
 
+/**
+ * While it goes up, the design of the level below: the builder keeps the containers of that one. The new ones count when the level is
+ * finished, because the order may be cancelled.
+ */
+private fun designInUse(warehouse: Building): Blueprint? =
+    Blueprints.of(warehouse.type, if (warehouse.isUpgraded) warehouse.level - 1 else warehouse.level, warehouse.style)
+
+/** Whether all of this [warehouse] is loaded. */
+internal fun World.hasWhole(warehouse: Building): Boolean = designInUse(warehouse)?.let { hasLoaded(warehouse.site, it) } == true
+
 /** For each slot of the container at [place] whether it is empty. Of a double chest only its own half, as in [Stock]. */
 internal fun emptySlots(world: World, place: BlockPosition): List<Boolean> {
     val state = world.blockAt(place).getState(false) as Container
@@ -104,14 +114,7 @@ internal class Warehouses(
 
     private fun worldOf(building: Building): World? = server.worlds.find { it.key.toString() == building.corner.world }
 
-    private fun isLoaded(world: World, warehouse: Building) = designInUse(warehouse)?.let { world.hasLoaded(warehouse.site, it) } == true
-
-    /**
-     * While it goes up, the design of the level below: the builder keeps the containers of that one. The new ones count when the level is
-     * finished, because the order may be cancelled.
-     */
-    private fun designInUse(warehouse: Building): Blueprint? =
-        Blueprints.of(warehouse.type, if (warehouse.isUpgraded) warehouse.level - 1 else warehouse.level, warehouse.style)
+    private fun isLoaded(world: World, warehouse: Building) = world.hasWhole(warehouse)
 
     override fun stateOf(building: Building): String? {
         if (building.type != WAREHOUSE) return null

@@ -256,6 +256,19 @@ internal class Stock(
     fun partlyFull(): Set<Material> =
         inventory().stacks().filter { it.amount < it.maxStackSize && ItemStack.of(it.type).isSimilar(it) }.mapTo(HashSet()) { it.type }
 
+    /** Each slot as it is, null where nothing lies. Only to read: change something with [set]. */
+    fun slots(): List<ItemStack?> = inventory()?.contents.orEmpty().map { stack -> stack?.takeUnless { it.isEmpty } }
+
+    /** From now on [stack] lies in this [slot]. It has to be loaded and there. */
+    fun set(slot: Int, stack: ItemStack?) = checkNotNull(inventory()) { "no container at $chest" }.setItem(slot, stack?.clone())
+
+    /** No slot takes more than this of anything. */
+    val mostInSlot: Int get() = inventory()?.maxStackSize ?: 0
+
+    /** Somebody looks into it, or into the double chest that it is a half of. */
+    val isOpen: Boolean
+        get() = inventory()?.viewers.orEmpty().isNotEmpty() || (world.blockAt(chest).getState(false) as? Chest)?.inventory?.viewers.orEmpty().isNotEmpty()
+
     /** For each slot whether it is empty. */
     fun emptySlots(): List<Boolean> = inventory()?.contents.orEmpty().map { it == null || it.isEmpty }
 

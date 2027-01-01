@@ -15,3 +15,15 @@ building begins, so they need no step of the database.
 A place for the sign is found in the design (`Blueprint.signPlaces`): on an outer wall of whole blocks, where a player can stand below it, never right
 before a door or gate, and as near to the door as possible. In the world only an empty block will do. The sign carries a mark in its own data. A sign
 without the mark belongs to somebody and is never touched.
+
+## The Warehouse
+
+Nobody works there, and it has a sign all the same: how many slots are used and how many are free, from `KnowsRoom`. Its page shows the same for each
+`Group` of things, and from level 3 on a button that sorts the chests.
+
+- `Group.of(type)` goes by the lists of the game, so a new item finds its group by itself.
+- `World.stopsFor` shares out what a courier brings: onto stacks of the same, to the same, to its group, then where there is most room. It reads each slot
+  once for a whole load, and moves nothing that lies there.
+- `Sorting` lays everything out anew in one tick. It counts before and after, and puts everything back when that is not the same.
+
+Nobody may remember in which slot of a Warehouse something lies, nor rely on the chest in which he has seen it: look again on arrival.

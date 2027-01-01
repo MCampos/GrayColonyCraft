@@ -22,6 +22,8 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.Chest
+import org.bukkit.block.Container
 import org.bukkit.block.Sign
 import org.bukkit.block.sign.Side
 import org.bukkit.event.Event
@@ -130,10 +132,9 @@ internal class HutSignTest : ClaimTest() {
     // ---- The sign
 
     @Test
-    fun `a building that stands already gets its sign beside the door, and the Warehouse none`() {
+    fun `a building that stands already gets its sign beside the door`() {
         val mill = new("sawmill", 2, Look.WEST, 90)
-        val store = new("warehouse", 1, Look.SOUTH, 40)
-        stand(mill, store)
+        stand(mill)
         val place = mill.blueprint!!.signPlaces().first()
         val sign = signOf(mill)!!
         assertEquals(mill.at(place.cell), sign)
@@ -143,10 +144,6 @@ internal class HutSignTest : ClaimTest() {
         assertEquals(colonies.workersOf(of("sawmill")).single().name, lines[1])
         assertEquals("Right-click me", lines[3])
         assertTrue(lines[2].isNotBlank())
-        val end = store.site.at(Cell(store.blueprint!!.width, 6, store.blueprint!!.depth))
-        for (x in minOf(store.corner.x, end.x) - 1..maxOf(store.corner.x, end.x) + 1) for (y in 70..76) for (z in minOf(store.corner.z, end.z) - 1..maxOf(store.corner.z, end.z) + 1) {
-            assertFalse(world.getBlockAt(x, y, z).isHutSign())
-        }
         // Nothing has happened: it is as it always was.
         assertTrue(newsOf(mill).none { "level" in it || "started" in it || "finished" in it }, "${newsOf(mill)}")
     }
@@ -241,6 +238,140 @@ internal class HutSignTest : ClaimTest() {
         stand(new("sawmill"))
         player.disconnect()
         assertEquals("Paused", linesOf(signOf(of("sawmill"))!!)[2])
+    }
+
+    // ---- The Warehouse
+
+    private fun boxes(house: Building): List<Inventory> = house.blueprint!!.parts.filterValues { it.block == "chest" || it.block == "barrel" }.keys.map { cell ->
+        (house.at(cell).getState(false) as Container).let { if (it is Chest) it.blockInventory else it.inventory }
+    }
+
+    private fun house(level: Int, style: String = "standard", x: Int = 60) = new("warehouse", level, x = x).copy(style = style)
+
+    private fun inAll(house: Building) = boxes(house).flatMap { it.contents.filterNotNull() }.groupBy { it.type }.mapValues { (_, all) -> all.sumOf { it.amount } }
+
+    private fun messages(by: PlayerMock = player) = generateSequence { by.nextComponentMessage() }.map(::plain).toList()
+
+    @Test
+    fun `every Warehouse of any size, look and level has a place for a sign`() {
+        for (design in graycolonycraft.feature.Features.designs.getValue("warehouse")) assertTrue(design.signPlaces().isNotEmpty(), "${design.style} ${design.level}")
+    }
+
+    @Test
+    fun `the sign of a Warehouse says how full it is, and is written only when that changes`() {
+        val small = house(1)
+        val large = house(3, "large_standard", 100)
+        stand(small, large)
+        val slots = boxes(small).sumOf { it.size }
+        assertEquals(listOf("Warehouse #1 1", "0 of $slots used", "$slots free", "Right-click me"), linesOf(signOf(small)!!))
+        assertEquals("0 of ${boxes(large).sumOf { it.size }} used", linesOf(signOf(large)!!)[1])
+        val signs = running().filterIsInstance<HutSigns>().single()
+        look(2)
+        val written = signs.written
+        look(3)
+        assertEquals(written, signs.written)
+        for (box in boxes(small)) for (slot in 0 until box.size) box.setItem(slot, ItemStack.of(Material.STONE))
+        repeat(4) { boxes(small).first().setItem(it, null) }
+        look()
+        assertEquals(written + 1, signs.written)
+        assertEquals(listOf("${slots - 4} of $slots used", "Almost full: 4 free"), linesOf(signOf(small)!!).subList(1, 3))
+        repeat(4) { boxes(small).first().setItem(it, ItemStack.of(Material.STONE)) }
+        look()
+        assertEquals("Full", linesOf(signOf(small)!!)[2])
+        // Nobody works there, so nothing of it pauses.
+        player.disconnect()
+        assertEquals("Full", linesOf(signOf(small)!!)[2])
+    }
+
+    @Test
+    fun `the page of a Warehouse shows each group, and sorting only from level 3 on`() {
+        val one = house(2)
+        stand(one)
+        boxes(one)[0].addItem(ItemStack.of(Material.OAK_LOG, 64), ItemStack.of(Material.STICK, 3), ItemStack.of(Material.BREAD, 5))
+        open(signOf(one)!!)
+        fun words(name: String) = pictures().first { (_, item) -> nameOf(item) == name }.second.let(::wordsOf)
+        assertEquals("67 items in 2 slots", words("Wood"))
+        assertEquals("5 items in 1 slot", words("Food and farm"))
+        assertEquals("Nothing", words("Tools and armor"))
+        assertTrue(pictures().any { (_, item) -> nameOf(item) == "3 of ${boxes(one).sumOf { it.size }} slots used" })
+        assertEquals("Works from level 3 on.", words("Sort the chests"))
+        assertTrue(pictures().none { (_, item) -> "Nobody works" in nameOf(item) })
+        // Nothing falls out of its row.
+        assertTrue(pictures().count { it.first < 9 } == 8, "${pictures().map { it.first to nameOf(it.second) }}")
+        val before = boxes(one).map { it.contents.toList() }
+        click("Sort the chests")
+        tick(20)
+        click("Sort the chests")
+        assertEquals(before, boxes(one).map { it.contents.toList() })
+    }
+
+    @Test
+    fun `two clicks of the owner sort one Warehouse, and not while a chest is open or somebody builds there`() {
+        val one = house(3, "large_standard")
+        val two = house(3, x = 100)
+        stand(one, two)
+        for (house in listOf(one, two)) boxes(house).forEachIndexed { i, box -> box.setItem(i % 27, ItemStack.of(if (i % 2 == 0) Material.COBBLESTONE else Material.OAK_LOG, 10)) }
+        val (all, other) = inAll(one) to boxes(two).map { it.contents.toList() }
+        val before = boxes(one).map { it.contents.toList() }
+        fun now() = boxes(one).map { it.contents.toList() }
+        // A stranger only looks.
+        open(signOf(one)!!, stranger)
+        repeat(2) {
+            click("Sort the chests", stranger)
+            tick(20)
+        }
+        assertEquals(before, now())
+        // Somebody has the other half of a double chest open.
+        stranger.openInventory(boxes(one).last())
+        open(signOf(one)!!)
+        messages()
+        repeat(2) {
+            click("Sort the chests")
+            tick(20)
+        }
+        assertEquals(before, now())
+        assertTrue(messages().all { it == "Somebody has a chest of the Warehouse #1 open." })
+        stranger.closeInventory()
+        click("Sort the chests")
+        // A double click is no second one.
+        click("Sort the chests")
+        assertEquals(before, now())
+        tick(20)
+        stored { colonies.replace(one.copy(state = BuildingState.UNDER_REPAIR), it) }
+        click("Sort the chests")
+        assertEquals(before, now())
+        stored { colonies.replace(one, it) }
+        messages()
+        click("Sort the chests")
+        tick(20)
+        click("Sort the chests")
+        assertTrue(messages().single().startsWith("The Warehouse #1 is sorted. "))
+        assertEquals(all, inAll(one))
+        assertEquals(other, boxes(two).map { it.contents.toList() })
+        assertTrue(boxes(one).none { box -> box.contains(Material.COBBLESTONE) && box.contains(Material.OAK_LOG) })
+    }
+
+    @Test
+    fun `a Warehouse of which a part is not loaded is not sorted, and its sign stays as it was`() {
+        val one = house(3, "large_standard")
+        stand(one)
+        boxes(one).last().addItem(ItemStack.of(Material.STONE, 5))
+        look()
+        val lines = linesOf(signOf(one)!!)
+        open(signOf(one)!!)
+        click("Sort the chests")
+        tick(20)
+        val signChunk = signOf(one)!!.chunk
+        val corner = one.site.at(Cell(0, 0, 0))
+        val away = one.blueprint!!.parts.keys.map { one.site.at(it) }.map { (it.x shr 4) to (it.z shr 4) }.distinct()
+            .first { it != signChunk.x to signChunk.z && it != (corner.x shr 4) to (corner.z shr 4) }
+        world.unloadChunk(away.first, away.second)
+        messages()
+        click("Sort the chests")
+        assertEquals(listOf("Not all of the Warehouse is loaded. Go nearer to it."), messages())
+        look()
+        assertEquals(lines, linesOf(world.getBlockAt(signOf(one)!!.location)))
+        assertFalse(world.isChunkLoaded(away.first, away.second))
     }
 
     // ---- The news
