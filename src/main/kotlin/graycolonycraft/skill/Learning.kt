@@ -22,7 +22,7 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
     /** Hears of what somebody has learnt at work: how it was before, and how it is now. */
     internal var learnt: (who: Colonist, before: Skills, after: Skills) -> Unit = { _, _, _ -> }
 
-    /** Says at each use of a tool whether it is saved, see [toolsLastFor]. */
+    /** Says at each use of a tool whether Unbreaking or the skill saves it, see [toolsLastFor]. */
     internal var chance: Random = Random
 
     /** Who is not there any more has begun nothing. */

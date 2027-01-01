@@ -675,14 +675,14 @@ internal class GuardTest {
     }
 
     @ParameterizedTest
-    @CsvSource("IRON_SWORD, AGILITY", "BOW, STRENGTH")
+    @CsvSource("STONE_SWORD, AGILITY", "BOW, STRENGTH")
     fun `the skill of the other weapon does not save the one in its hand`(weapon: Material, good: Skill) {
         val (used, felt) = fights(weapon, good)
         assertEquals(used, felt)
     }
 
     @ParameterizedTest
-    @CsvSource("IRON_SWORD, STRENGTH", "BOW, AGILITY")
+    @CsvSource("STONE_SWORD, STRENGTH", "BOW, AGILITY")
     fun `a guard who is good with its weapon wears it less`(weapon: Material, good: Skill) {
         val (used, felt) = fights(weapon, good)
         assertTrue(felt in 1..<used, "$felt of $used")
