@@ -161,6 +161,9 @@ class WalkingBuilder(
         /** Since when it is stuck, in [ticks], and whether it was put there. */
         var stuckAt: Int? = null
         var put = false
+
+        /** For how long it has been put the last bit without getting there. */
+        var settling = 0
         val landing = Landing()
 
         /** For how long it has been looking at the block. */
@@ -287,6 +290,7 @@ class WalkingBuilder(
             now.trip.goal = other.middle(world)
             now.stuckAt = null
             now.put = false
+            now.settling = 0
             now.looking = 0
         }
         val place = now.place.middle(world)
@@ -314,6 +318,7 @@ class WalkingBuilder(
             now.landing.isAwaited(body, here, place, LOOK_TICKS) -> Unit
             // Not while it walks: that may be the way to a place it has lost, and lead on through the site.
             arrived && !body.walking -> {
+                now.settling = 0
                 val block = now.block.middle(world).add(0.0, 0.5, 0.0)
                 if (now.looking == 0) body.lookAt(block)
                 now.looking += LOOK_TICKS
@@ -323,7 +328,11 @@ class WalkingBuilder(
                 return true
             }
             // Walking ends somewhere in the block. The last bit is a small step to its middle, and out of the site.
-            near && !hurts -> body.putSafely(place)
+            near && !hurts -> {
+                now.settling += LOOK_TICKS
+                if (now.settling > GRACE) goOnWithoutBody("it could not be moved the last bit to ${now.place.run { "$x, $y, $z" }}", null)
+                else body.putSafely(place)
+            }
             // It may still walk to where it wanted to go before.
             now.stuckAt == null && now.trip.goesOn(body, here, LOOK_TICKS) -> Unit
             else -> {

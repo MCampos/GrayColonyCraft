@@ -74,7 +74,7 @@ class WalkingBuilderTest {
         override fun walkTo(place: Location, slowly: Boolean) {
             assertFalse(slowly)
             walks += place.clone()
-            if (walksAtAll && onGround) target = place.clone().add(0.0, endsAbove, 0.0)
+            if (walksAtAll && onGround) target = place.clone().add(endsBeside, endsAbove, 0.0)
         }
 
         override fun putAt(place: Location) {
@@ -147,6 +147,7 @@ class WalkingBuilderTest {
 
     /** Each walk leads up and ends so far above its place, as over the first row of the building, and then the body comes down by [sinks] each tick. */
     private var endsAbove = 0.0
+    private var endsBeside = 0.0
     private var sinks = 0.078
     private val person = Person { makeBody(it) }
     private var makeBody: (Location) -> Body? = { place -> FakeBody(place).also { bodies += it } }
@@ -365,6 +366,16 @@ class WalkingBuilderTest {
         assertEquals("Your hut is finished.", said())
         assertEquals(1, bodies.size)
         assertEquals(1, warnings("goes up without it: it neither walked nor could be moved to"))
+    }
+
+    @Test
+    fun `when it cannot be moved the last bit the hut goes on without it`() {
+        endsBeside = 0.5
+        canBePut = false
+        tick(STEP * 75)
+        assertEquals("Your hut is finished.", said())
+        assertEquals(1, body.removed)
+        assertEquals(1, warnings("goes up without it: it could not be moved the last bit to"))
     }
 
     @Test
