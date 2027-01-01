@@ -3,6 +3,7 @@ package graycolonycraft.building
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.ToolLimit
+import org.bukkit.entity.LivingEntity
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import java.util.logging.Level
@@ -48,6 +49,12 @@ interface Builder {
 
     /** How many times as long a tool lasts in its hands. */
     val toolsLast: Double get() = 1.0
+
+    /**
+     * [being] stands where the next block comes, and has not gone for a while. When that is another builder, who may be waiting for this one in the same way,
+     * he is put beside the building. False: it is somebody else, or there is no place.
+     */
+    fun putsAside(being: LivingEntity): Boolean = false
 
     /** It has done [act], and learns by that. Only for what is really done, see [Act]. */
     fun learns(act: Act) = Unit

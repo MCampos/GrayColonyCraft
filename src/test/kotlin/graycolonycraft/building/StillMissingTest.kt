@@ -107,9 +107,9 @@ internal class StillMissingTest {
     /** One step more stands at the order [i], and nobody has told. */
     private fun change(i: Int) = orders[i].run { blueprint!!.steps.first { it !== blueprint!!.core && !world.stands(site, it) }.let { put(this, it) } }
 
-    /** A new Builder's Hut goes before all others. */
+    /** One that was ordered before all others, and that nobody knew of. */
     private fun anotherComesFirst() {
-        val first = here(building(hut.blueprint!!, 11, BuildingState.UNDER_CONSTRUCTION))
+        val first = here(building(hut.blueprint!!, 11, BuildingState.UNDER_CONSTRUCTION)).copy(createdAt = Instant.EPOCH.minusSeconds(1), orderedAt = Instant.EPOCH.minusSeconds(1))
         service.add(first) {}
         val jobs = Builds::class.java.getDeclaredField("jobs").apply { isAccessible = true }.get(shared.builds)
         @Suppress("UNCHECKED_CAST")

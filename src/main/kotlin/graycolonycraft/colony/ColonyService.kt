@@ -42,6 +42,9 @@ sealed interface RenameResult {
     data object SwitchedOff : RenameResult
 }
 
+/** Why the only builder of a colony gets no other work. */
+internal const val LAST_BUILDER_STAYS = "The builder stays: there is only one, and nothing gets built without them."
+
 /** What came of a write. [FAILED] can pass; after [SWITCHED_OFF] nothing is stored until the next start. */
 enum class StoreResult { STORED, FAILED, SWITCHED_OFF }
 
@@ -260,6 +263,12 @@ class ColonyService(
         for (building in buildings.filter { it.type in Features.workplaces }) {
             workersOf(building).drop(building.posts).forEach { set(it, lifeOf(it).copy(job = null, workplace = null)) }
         }
+        // Each Builder's Hut has its own builder. Only the last one builds without a hut.
+        val builders = people.filter { lifeOf(it).job == Job.BUILDER.id }
+        val withoutHut = builders.filter { lifeOf(it).workplace == null }
+        val freeHuts = buildings.count { Features.workplaces[it.type]?.job == Job.BUILDER && it.isInUse && workersOf(it).isEmpty() }
+        val staying = maxOf(freeHuts, if (withoutHut.size == builders.size) 1 else 0)
+        withoutHut.drop(staying).forEach { set(it, lifeOf(it).copy(job = null)) }
         fun give(job: Job, place: Building?) {
             val who = people.find { lifeOf(it).job == job.id && lifeOf(it).workplace == null }
                 ?: skills.bestOf(people.filter { lifeOf(it).run { this.job == null && childSince == null } }, skillsFor(job.id, place?.type)) ?: return
@@ -269,11 +278,13 @@ class ColonyService(
         for (count in 1..(buildings.maxOfOrNull { it.posts } ?: 0)) for (building in buildings) {
             val job = Features.workplaces[building.type]?.job ?: continue
             if (!building.isInUse || count > building.posts || workersOf(building).size >= count) continue
-            // There is one builder, however many huts it has.
-            if (job == Job.BUILDER && people.none { lifeOf(it).run { this.job == job.id && workplace == null } }) continue
             give(job, building)
         }
     }
+
+    /** Whether [who] is the only one in its colony who builds. That one stays at it. */
+    fun isLastBuilder(who: Colonist): Boolean =
+        lifeOf(who).job == Job.BUILDER.id && colonists.none { it.colony == who.colony && it.id != who.id && lifeOf(it).job == Job.BUILDER.id }
 
     /** Who works in [building], also while it is upgraded. Of several the first. */
     fun workerOf(building: Building): Colonist? = colonists.find { worksIn(it, building) }
@@ -293,11 +304,13 @@ class ColonyService(
         val job = now?.let { Features.workplaces[it.type]?.job }
         if (colony == null || colonists.none { it.id == who.id }) return "${who.name} is no longer in the colony."
         if (now == null || job == null) return "Nobody can work there now: the building is not in use."
-        if (job == Job.BUILDER || lifeOf(who).job == Job.BUILDER.id) return "The builder stays: there is only one, and nothing gets built without them."
+        if (job != Job.BUILDER && isLastBuilder(who)) return LAST_BUILDER_STAYS
         if (lifeOf(who).childSince != null) return "${who.name} is still a child and cannot work yet."
         val there = workersOf(now)
         if (there.any { it.id == who.id }) return "${who.name} already works there."
         val other = insteadOf?.let { shown -> there.find { it.id == shown.id } ?: return "${shown.name} no longer works there. Please choose again." }
+        // Also when somebody else would build for him: who builds alone is not chosen.
+        if (other != null && lifeOf(who).job != Job.BUILDER.id && isLastBuilder(other)) return LAST_BUILDER_STAYS
         if (other == null && there.size >= now.posts) return "Somebody else has taken that job in the meantime. Please choose again."
         listOfNotNull(who, other).forEach(leaving)
         val before = lifeOf(who)

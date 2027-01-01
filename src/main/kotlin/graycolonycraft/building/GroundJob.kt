@@ -82,6 +82,9 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
             else "fills the ground, ${allToFill - it.fill.size} of $allToFill blocks"
         }
 
+    /** Whether there is still something to clear away, which costs nothing. */
+    fun clears(world: World): Boolean = read(world)?.clear?.isNotEmpty() == true
+
     /** How much dirt it takes out of a chest or out of the hands. */
     fun dirtNeeded(world: World): Int = read(world)?.dirtNeeded ?: 0
 
@@ -357,6 +360,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     }
 
     private fun putDirt(job: BuildJob, world: World, block: Block, player: Player, payer: Payer) {
+        world.livingIn(Site(block.at(), Look.SOUTH), dirtStep)?.let { (being, _) -> if (job.makesWay(being)) return job.nextTryIn(1) }
         whyNotFill(world, block, player)?.let { return job.goOnOrWait(it) }
         val before = block.blockData
         val failure = world.place(Site(block.at(), Look.SOUTH), dirtStep, player, payer) {

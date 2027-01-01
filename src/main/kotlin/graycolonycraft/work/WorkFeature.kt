@@ -8,6 +8,7 @@ import graycolonycraft.building.jobsOf
 import graycolonycraft.building.posts
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.LAST_BUILDER_STAYS
 import graycolonycraft.command.SWITCHED_OFF
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Feature
@@ -66,6 +67,9 @@ internal class WorkPage(private val shared: Shared) : Running {
 
     private fun isForBuilder(building: Building) = Features.workplaces[building.type]?.job == Job.BUILDER
 
+    /** Who works at [post] is the only one who builds, and stays. */
+    private fun isFixed(post: Post) = isForBuilder(post.building) && post.worker?.let(colonies::isLastBuilder) == true
+
     // ---- The workplaces
 
     override fun menu(colony: Colony): List<MenuEntry> {
@@ -85,7 +89,7 @@ internal class WorkPage(private val shared: Shared) : Running {
         val who = if (post.worker == null) line("Nobody works here", NamedTextColor.RED) else line("${post.worker.name} works here", NamedTextColor.GREEN)
         val at = line("At ${building.corner.x}, ${building.corner.y}, ${building.corner.z}")
         val name = "${title(building)}, level ${building.level}"
-        if (isForBuilder(building)) return MenuEntry(picture(icon, name, listOf(at, who) + BUILDER_STAYS.inLines()))
+        if (isFixed(post)) return MenuEntry(picture(icon, name, listOf(at, who) + LAST_BUILDER_STAYS.inLines()))
         val mark = post.worker?.let { worker -> neededAt(post)?.let { line(skills.markOf(worker, it)) } }
         val last = line(if (post.worker == null) "Click to choose somebody" else "Click to choose somebody else", NamedTextColor.YELLOW)
         return MenuEntry(picture(icon, name, listOfNotNull(at, who, mark, last))) { player ->
@@ -99,10 +103,13 @@ internal class WorkPage(private val shared: Shared) : Running {
     private fun people(colony: Colony, post: Post): List<MenuEntry> {
         val needed = neededAt(post)
         return colonies.jobsOf(colony).filter { it.first.id != post.worker?.id }.sortedWith(
-            compareBy<Pair<Colonist, Job>> { (_, job) -> job == Job.CHILD || job == Job.BUILDER }
+            compareBy<Pair<Colonist, Job>> { (who, job) -> job == Job.CHILD || staysFrom(post, who) }
                 .thenByDescending { (who, _) -> needed?.let { skills.suitOf(who, it) } ?: 0 }.thenBy { (_, job) -> job != Job.NONE },
         ).map { (who, job) -> entry(colony, post, needed, who, job) }.ifEmpty { listOf(MenuEntry(picture(Material.PAPER, "Nobody else lives here", emptyList()))) }
     }
+
+    /** Whether [who] cannot go to [post], because nobody else builds. Into another Builder's Hut he can. */
+    private fun staysFrom(post: Post, who: Colonist) = !isForBuilder(post.building) && colonies.isLastBuilder(who)
 
     /** Below what a click does: that [who] knows little of such work. */
     private fun warning(who: Colonist, needed: JobSkills?): List<Component> =
@@ -116,7 +123,7 @@ internal class WorkPage(private val shared: Shared) : Running {
         val does = if (work == null && shared.people.personOf(who)?.calledAway == null) null else shared.rightNow(who, job, work, place)
         val mark = needed?.let { line(skills.markOf(who, it), NamedTextColor.GREEN) }
         val lines = listOfNotNull(mark) + now.inLines() + does?.inLines().orEmpty()
-        val whyNot = if (job == Job.CHILD) "A child cannot work yet." else BUILDER_STAYS.takeIf { job == Job.BUILDER }
+        val whyNot = if (job == Job.CHILD) "A child cannot work yet." else LAST_BUILDER_STAYS.takeIf { staysFrom(post, who) }
         if (whyNot != null) return MenuEntry(picture(job.icon, who.name, lines + whyNot.inLines().map { it.color(NamedTextColor.RED) }))
         val then = when {
             post.worker != null -> if (place == null) "${post.worker.name} will have no job." else "${post.worker.name} will move to the ${title(place)}."
@@ -171,9 +178,4 @@ internal class WorkPage(private val shared: Shared) : Running {
             player.sendMessage(text("${who.name} now works in the ${title(post.building)}.${other.orEmpty()}", NamedTextColor.GREEN))
         }
         open(player, colony)
-    }
-
-    private companion object {
-        const val BUILDER_STAYS = "The builder stays: there is only one, and nothing gets built without them."
-    }
-}
+    }}

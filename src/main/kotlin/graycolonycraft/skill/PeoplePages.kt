@@ -183,8 +183,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
         val what = if (isBuilder) "tool" else kind.words
         val limit = skills.toolLimitOf(who, kind)
         val world = shared.worldOf(colony)
-        val hut = colonies.lifeOf(who).workplace?.let { buildingOf(colony, it) }
-        val inUse = if (isBuilder) world?.let { hut?.site?.let { site -> shared.builds.handsAt(it, site) } }?.tool else work?.tool
+        val inUse = if (isBuilder) shared.builds.handsOf(who)?.tool else work?.tool
         // The builder has three kinds, and only at work one of them in his hand.
         val store = if (isBuilder) world?.let { shared.storeOf(it, colony) } else null
         val tooGood = if (store == null) listOfNotNull(work?.tooGood) else listOf(Tool.PICKAXE, Tool.AXE, Tool.SHOVEL).mapNotNull { limit.tooGoodIn(store, it, null) }

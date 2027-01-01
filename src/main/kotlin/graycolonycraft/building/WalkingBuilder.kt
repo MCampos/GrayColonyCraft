@@ -130,7 +130,7 @@ internal class Landing {
  * It always answers "yes" in the end, after [LIMIT] and [GRACE] at most while the place is loaded, because a building
  * must not fail on a bad path. [person] is the colonist that does it; between two requests and after the job it is free.
  * [isInUse]: the building stands and only gets better, so the animals in its pen belong there. [limit] is which tools it may use now,
- * [lasting] how many times as long they last in its hands, and [learnt] hears what it has done.
+ * [lasting] how many times as long they last in its hands, and [learnt] hears what it has done. [builders] is whose body is that of another builder.
  */
 class WalkingBuilder(
     private val plugin: Plugin,
@@ -142,6 +142,7 @@ class WalkingBuilder(
     private val isInUse: Boolean = false,
     private val limit: () -> ToolLimit = { ToolLimit.NONE },
     private val lasting: () -> Double = { 1.0 },
+    private val builders: (LivingEntity) -> Body? = { null },
     private val learnt: (Act) -> Unit = {},
 ) : Builder {
     /** [site] with its [blueprint] is the building that [block] belongs to: the one that goes up, or the one with the chest. */
@@ -222,6 +223,12 @@ class WalkingBuilder(
     }
 
     override fun learns(act: Act) = learnt(act)
+
+    override fun putsAside(being: LivingEntity): Boolean {
+        val world = plugin.server.getWorld(worldId)?.takeIf { it == being.world } ?: return false
+        val other = builders(being)?.takeIf { it !== body } ?: return false
+        return world.placeOutside(being, site, blueprint, emptyList())?.let { other.putSafely(it.middle(world)) } == true
+    }
 
     override fun release() {
         close()

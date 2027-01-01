@@ -139,6 +139,9 @@ internal interface Carrier {
     fun bringsTool(building: Building, kind: Tool, worth: Double, level: Int = TOP_LEVEL): Boolean = false
 }
 
+/** The container at [chest], as who works there may use it. Null: it is none of these any more. */
+internal fun Store.at(chest: BlockPosition): Store? = (from + into).find { it.chest == chest }
+
 /** The container that [item] is taken out of. Null: there is none. */
 internal fun Store.placeWith(item: String): Store? = from.find { it.count(item) > 0 }
 
@@ -411,7 +414,14 @@ internal sealed interface Supply {
     data object Free : Supply
 
     /** [isBrought]: a courier brings an item to the Builder's Hut, from that container of another building or, without one, in his hands. */
-    class From(val store: Store, val isBrought: (Store?, String) -> Boolean = { _, _ -> false }) : Supply
+    class From(
+        val store: Store,
+        /** Whether some of an item is there, but all of it for a building that comes first. */
+        val isKept: (String) -> Boolean = { false },
+        /** What the builder brings back while nothing goes on, although he needs it. Null: nothing at all, also of what he does not need. */
+        val givesUp: () -> Set<Material>? = { null },
+        val isBrought: (Store?, String) -> Boolean = { _, _ -> false },
+    ) : Supply
 
     /** Nothing goes up now, and [reason] is why. */
     class None(val reason: String) : Supply

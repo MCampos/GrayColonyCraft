@@ -24,16 +24,17 @@ internal object BuilderFeature : Feature {
     override fun start(shared: Shared): Running = object : Running {
         override fun carriedBy(who: Colonist): Carried? {
             val colony = shared.colonies.all().find { it.id == who.colony } ?: return null
-            if (shared.colonies.jobsOf(colony).find { it.first.id == who.id }?.second != Job.BUILDER) return null
-            val world = shared.plugin.server.worlds.find { it.key.toString() == colony.centre.world } ?: return null
-            // All buildings of the colony have the same builder.
-            return shared.colonies.buildingsOf(colony).firstOrNull()?.let { shared.builds.handsAt(world, it.site) }?.let(::Carried)
+            // Without a building nothing was ever fetched.
+            return if (shared.colonies.buildingsOf(colony).isEmpty()) null else shared.builds.handsOf(who)?.let(::Carried)
         }
+
+        override fun handsOver(who: Colonist) = shared.builds.handsOver(who)
 
         override fun workOf(who: Colonist): WorkNow? {
             if (shared.colonies.lifeOf(who).job != Job.BUILDER.id) return null
             val colony = shared.colonies.all().find { it.id == who.colony } ?: return null
-            val now = shared.builds.progress(colony).firstOrNull() ?: return WorkNow(shared.builds.bringsBack(colony) ?: "the builder has nothing to build")
+            val post = shared.builds.postOf(who) ?: return null
+            val now = shared.builds.progress(colony).find { it.post?.id == post.id } ?: return WorkNow(shared.builds.bringsBack(post) ?: "the builder has nothing to build")
             // Its own reasons begin with it already, as in "the builder sleeps".
             val waits = now.waits?.let { if (it.startsWith("the builder ")) it else "the builder waits: $it" }
             return WorkNow(waits ?: now.doing?.let { "the builder $it" } ?: "the builder builds the ${shared.builds.title(now.building)}", needs = shared.builds.callFor(now))

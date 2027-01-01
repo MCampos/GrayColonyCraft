@@ -9,6 +9,7 @@ import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.Container
+import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import org.bukkit.scheduler.BukkitTask
@@ -30,6 +31,9 @@ private const val MISSING_TICKS = 20 * 60
 
 /** So long the builder stands at the chest. */
 internal const val CHEST_TICKS = 10
+
+/** So often somebody stands in the way before he is put out of it, when he is a builder too. */
+private const val CROWDED = 3
 
 /** So often a repair does the same step, then it leaves it out. */
 private const val MOST_TIMES = 3
@@ -95,6 +99,10 @@ class BuildJob internal constructor(
     /** It does not go on without the owner. */
     val needsOwner: Boolean get() = lacks != null || waiting?.let(::withoutNumbers) in told
 
+    /** Since which tick nothing goes on here without the owner. Null: it goes on, or will by itself. */
+    internal var standsSince: Int? = null
+        private set
+
     /** Null until it is needed, and while the world is not loaded. */
     var builder: Builder? = null
         private set
@@ -114,6 +122,9 @@ class BuildJob internal constructor(
     private var openRequest: Int? = null
     private var requests = 0
     private var looks = 0
+
+    /** How often in a row somebody has stood where the next block comes. */
+    private var crowded = 0
 
     /** The builder has been at the chest for this building. Before that it may still carry what is left of another one. */
     private var stocked = false
@@ -171,6 +182,21 @@ class BuildJob internal constructor(
         looks = 0
     }
 
+    /** Another builder comes to this building, or the same one after he was elsewhere. What he carries may be for another one. */
+    internal fun begin() {
+        if (over) return
+        changeBuilder()
+        stocked = false
+        standsSince = null
+        waiting = null
+        lacks = null
+        // Before [start] nothing runs yet.
+        if (task != null) nextTryIn(STEP_TICKS)
+    }
+
+    /** Whether there is work at the ground that costs nothing. */
+    internal fun clearsGround(world: World): Boolean = ground?.clears(world) == true
+
     internal fun nextTryIn(ticks: Int) {
         task?.cancel()
         task = server.scheduler.runTaskLater(plugin, Runnable { guarded(::attempt) }, ticks.toLong())
@@ -196,6 +222,7 @@ class BuildJob internal constructor(
         // It comes back by itself, so nobody is told.
         builder.calledAway?.let {
             waiting = "the builder $it"
+            standsSince = null
             // There may be somebody the next time.
             if (builder === NobodyBuilds) releaseBuilder()
             return
@@ -238,7 +265,14 @@ class BuildJob internal constructor(
     }
 
     /** Something has been done, so that the owner reads the same reason to wait again when it comes back. */
-    internal fun wentWell() = told.clear()
+    internal fun wentWell() {
+        told.clear()
+        standsSince = null
+        crowded = 0
+    }
+
+    /** Whether [being], who has been in the way several times, is out of it now, see [Builder.putsAside]. */
+    internal fun makesWay(being: LivingEntity): Boolean = ++crowded >= CROWDED && builder?.putsAside(being) == true
 
     internal fun tellOwner(message: Component) {
         server.getPlayer(owner)?.sendMessage(message)
@@ -255,7 +289,7 @@ class BuildJob internal constructor(
         val from = supplyFor(world, step) as? Supply.From ?: return
         if (!there) return waitFor("the builder cannot get to ${from.store.name}")
         // Somebody may have emptied it or taken it away meanwhile. Then the next try goes to another one, or waits.
-        val place = from.store.run { this.from + into }.find { it.chest == chest } ?: return nextTryIn(CHEST_TICKS)
+        val place = from.store.at(chest) ?: return nextTryIn(CHEST_TICKS)
         hands.exchange(place, itemsLeft(world))
         stocked = true
         if (hands.count(plain(step.item).type) == 0 && place.count(step.item) > 0) {
@@ -280,6 +314,7 @@ class BuildJob internal constructor(
             .find { if (isRepair) !it.isGap() else !it.isFree() || old == null && it in PlacedGround }
         if (inTheWay != null) return waitFor("${inTheWay.describe()} is in the way")
         world.livingIn(site, step)?.let { (being, at) ->
+            if (makesWay(being)) return nextTryIn(CHEST_TICKS)
             val who = if (being == player) "you are" else "${being.describe()} is"
             return waitFor("$who in the way at $at")
         }
@@ -311,7 +346,7 @@ class BuildJob internal constructor(
             // Its item has dropped, or something burns or breaks it again and again.
             if (next === step || times.merge(step, 1, Int::plus)!! >= MOST_TIMES) gone += step
         } else if (next === step) return waitFor("the block at ${world.blockAt(site.at(step.cell)).place()} did not stay", SLOW_TICKS)
-        told.clear()
+        wentWell()
         if (loaded && next !== step && taught.add(step)) builder?.learns(Act.BLOCK_PLACED)
         if (loaded && (next == null || isRepair && look(world) == null)) finish() else nextTryIn(untilNextStep())
     }
@@ -330,7 +365,7 @@ class BuildJob internal constructor(
         if (over) return
         if (failure != null) return waitFor(failure, SLOW_TICKS)
         if (back != null) return waitFor("the block at ${world.blockAt(site.at(back)).place()} did not go away", SLOW_TICKS)
-        told.clear()
+        wentWell()
         if (there.isNotEmpty() && taught.add(step)) builder?.learns(Act.BLOCK_TAKEN_DOWN)
         nextTryIn(untilNextStep(builder?.diggingSpeed))
     }
@@ -372,14 +407,34 @@ class BuildJob internal constructor(
     internal fun isBrought(from: Supply.From, place: Store?, item: String): Boolean {
         if (!from.isBrought(place, item)) return false
         waiting = "the courier brings ${item.replace('_', ' ')}"
+        standsSince = null
         return true
     }
 
     private fun waitForMaterial(world: World, step: Step, from: Supply.From) {
         if (isBrought(from, null, step.item)) return nextTryIn(STEP_TICKS)
+        if (putsBack(world, from)) return
         val name = step.item.replace('_', ' ')
         val rest = needsOf(itemsLeft(world), from.store, builder?.hands).single { it.item == step.item }.missing
-        waitForItem(step.item, rest, "${from.store.name} has no $name, and the rest of the building needs $rest")
+        val none = if (from.isKept(step.item)) "the $name in ${from.store.name} is for another building first" else "${from.store.name} has no $name"
+        waitForItem(step.item, rest, "$none, and the rest of the building needs $rest")
+    }
+
+    /** Other builders may wait for what this one carries and does not need here. True: he takes it to a chest. */
+    private fun putsBack(world: World, from: Supply.From): Boolean {
+        val hands = builder?.hands ?: return false
+        val givenUp = from.givesUp() ?: return false
+        fun wanted(now: World) = itemsLeft(now).filter { plain(it).type !in givenUp }
+        val over = hands.beyond(wanted(world))
+        val chest = from.store.into.find { over.any(it::hasRoom) }?.let { from.store.at(it.chest) } ?: return false
+        waiting = "the builder brings back what others need"
+        nextTryIn(STEP_TICKS)
+        send({ goToChest(chest.chest, chest.building, it) }) { now, _, there ->
+            if (!there) return@send waitFor("the builder cannot get to ${from.store.name}")
+            if (chest.whyNot == null) hands.exchange(chest, wanted(now))
+            nextTryIn(CHEST_TICKS)
+        }
+        return true
     }
 
     /** Until somebody brings [item], of which [count] are missing. */
@@ -388,6 +443,7 @@ class BuildJob internal constructor(
         lacks = item to count
         nextTryIn(STEP_TICKS)
         val now = server.currentTick
+        if (standsSince == null) standsSince = now
         if (item in told || missingTold[item]?.let { now - it < MISSING_TICKS } == true) return
         told += item
         missingTold[item] = now
@@ -422,6 +478,8 @@ class BuildJob internal constructor(
             !world.hasLoaded(site, blueprint) -> waitFor("nobody is near and the place is not loaded")
             else -> return world to player
         }
+        // Then nothing goes on anywhere.
+        if (player == null || world == null) standsSince = null
         return null
     }
 
@@ -431,6 +489,7 @@ class BuildJob internal constructor(
         if (!store.isEmptied) return waitFor(reason)
         waiting = reason
         lacks = null
+        standsSince = null
         nextTryIn(STEP_TICKS)
     }
 
@@ -438,6 +497,7 @@ class BuildJob internal constructor(
         waiting = reason
         lacks = null
         nextTryIn(ticks)
+        if (standsSince == null) standsSince = server.currentTick
         if (told.add(withoutNumbers(reason))) waits(reason)
     }
 

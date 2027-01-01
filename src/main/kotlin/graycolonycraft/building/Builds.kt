@@ -11,6 +11,7 @@ import graycolonycraft.repair.stepsLeft
 import graycolonycraft.repair.wordsOfOthers
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
@@ -32,6 +33,9 @@ fun staysShut(core: String) = "Its $core stays, and cannot be broken until the s
 /** Room for the queue, because the server writes only a few chunks in each tick. */
 private const val QUEUE_TICKS = 20 * 60
 
+/** So often it is looked who builds what, and whether he gets on. */
+private const val LOOK_TICKS = 20L
+
 /** So many blocks in the way are named in one message. */
 private const val SHOWN = 5
 
@@ -48,12 +52,14 @@ internal class Progress(
     val lacks: Pair<String, Int>?,
     val needsOwner: Boolean,
     val doing: String?,
+    /** Who is at it. Null: it waits for a builder. */
+    val post: BuildPost? = null,
 )
 
 /**
- * The buildings going up on the running server. Which there are is in [colonies]; this holds the work on them. The builder of a colony
- * works at one at a time, see [inTurn]. A Builder's Hut is paid out of its own chest, every other building out of the chest of the
- * oldest finished Builder's Hut. Server thread only.
+ * The buildings going up on the running server. Which there are is in [colonies]; this holds the work on them. Each builder of a colony
+ * works at one at a time, see [inTurn] and [Orders]. The first Builder's Hut is paid out of its own chest, every other building out of what the builder who is
+ * at it can take: first from the chests of his own hut. Server thread only.
  */
 class Builds internal constructor(
     private val plugin: Plugin,
@@ -71,7 +77,7 @@ class Builds internal constructor(
 
     /** By the id of the building. */
     private val jobs = mutableMapOf<UUID, BuildJob>()
-    private val missing = MissingCounts(plugin.server, colonies, jobs, ::inTurn).also { plugin.server.pluginManager.registerEvents(it, plugin) }
+    private val missing: MissingCounts = MissingCounts(plugin.server, colonies, jobs, ::inTurn) { building, turn -> orders.waits(building, colonyOf(building), turn) }.also { plugin.server.pluginManager.registerEvents(it, plugin) }
     private val watch = GroundWatch(::watchAgain, ::cameIn).also { plugin.server.pluginManager.registerEvents(it, plugin) }
 
     init {
@@ -87,19 +93,71 @@ class Builds internal constructor(
     /** The orders of a next level or a repair that are on their way to the storage, by the ids of the buildings. */
     private val rising = mutableMapOf<UUID, Building>()
 
-    private val loads = Loads(plugin, colonies, stores, newBuilder, { colony -> inTurn(colony).any { it.id in jobs } }) { colony, message ->
+    /** Who works at which of them. */
+    internal val orders: Orders = Orders(plugin.server, colonies, jobs, ::inTurn, ::lacking, ::neededAt) { post -> worldOf(post.colony)?.let { loads.of(it, post) } }
+
+    private val loads: Loads = Loads(plugin, colonies, stores, ::builderOf, { orders }) { colony, message ->
         plugin.logger.info("The owner of the colony ${colony.id} was told: $message")
         tell(colony, message, NamedTextColor.YELLOW)
     }
 
-    /** What the builder carries who builds at [site] in [world]. Null: no colony is there. */
-    fun handsAt(world: World, site: Site): Hands? = site.corner.run { colonies.at(site.world, x, z) }?.let { loads.of(world, it) }
+    /** For whom a builder is asked for just now, see [builderOf]. */
+    private var asked: BuildPost? = null
 
-    /** As [graycolonycraft.feature.Running.lost], for the builder. Its buildings go on with the next one. */
+    /** The builder of [post], for a building at [site]. Whoever makes him asks [handsAt] and [builderAt] about that site, and gets what belongs to this post. */
+    private fun builderOf(world: World, site: Site, blueprint: Blueprint, post: BuildPost): Builder {
+        val before = asked
+        asked = post
+        try {
+            return newBuilder(world, site, blueprint)
+        } finally {
+            asked = before
+        }
+    }
+
+    /** Who builds at [site], or would: the one who is at it, or who works in the Builder's Hut there, or else the first one. */
+    private fun postAt(site: Site): BuildPost? {
+        asked?.let { return it }
+        val colony = site.corner.run { colonies.at(site.world, x, z) } ?: return null
+        val building = colonies.buildingsOf(colony).find { it.corner == site.corner }
+        return building?.let { orders.holderOf(it, colony) } ?: orders.postsOf(colony).find { it.hut != null && it.hut.id == building?.id } ?: orders.manned(colony).first()
+    }
+
+    /** What the builder carries who builds at [site] in [world]. Null: no colony is there. */
+    fun handsAt(world: World, site: Site): Hands? = postAt(site)?.let { loads.of(world, it) }
+
+    /** Who builds at [site]. Null: nobody. */
+    fun builderAt(site: Site): Colonist? = postAt(site)?.worker
+
+    /** Where [who] builds. Null: that is not its work. */
+    internal fun postOf(who: Colonist): BuildPost? =
+        colonies.all().find { it.id == who.colony }?.takeIf { colonies.lifeOf(who).job == Job.BUILDER.id }?.let(orders::postsOf)?.find { it.worker?.id == who.id }
+
+    /** What [who] carries as a builder. Null: it is none, or its world is not loaded. */
+    internal fun handsOf(who: Colonist): Hands? = postOf(who)?.let { post -> worldOf(post.colony)?.let { loads.of(it, post) } }
+
+    /** What all builders of [colony] carry, also what nobody has in his hands any more, see [Loads]. */
+    internal fun allHands(world: World, colony: Colony): List<Hands> = loads.of(world, colony)
+
+    private fun worldOf(colony: Colony) = plugin.server.worlds.find { it.key.toString() == colony.centre.world }
+
+    /** As [graycolonycraft.feature.Running.lost], for a builder. Its building goes on with the next one. */
     fun lost(who: Colonist): Hands? {
-        val colony = colonies.all().find { it.id == who.colony }?.takeIf { colonies.lifeOf(who).job == Job.BUILDER.id } ?: return null
-        colonies.buildingsOf(colony).forEach { jobs[it.id]?.changeBuilder() }
-        return loads.lost(colony)
+        val post = postOf(who) ?: return null
+        letGo(post)
+        return loads.lost(post)
+    }
+
+    /** As [graycolonycraft.feature.Running.handsOver]. */
+    internal fun handsOver(who: Colonist) {
+        val post = postOf(who) ?: return
+        letGo(post)
+        loads.handsOver(post)
+    }
+
+    /** Nothing moves the builder of [post] any more, whatever he was asked for. Those that wait for a builder may have asked for him too. */
+    private fun letGo(post: BuildPost) {
+        orders.of(post.colony).filter { it.post == null || it.post.id == post.id }.forEach { jobs[it.building.id]?.changeBuilder() }
     }
 
     /** What somebody does in a finished building, or what he waits for; null when nobody works there. For [state]. */
@@ -112,7 +170,7 @@ class Builds internal constructor(
     internal fun inTurn(colony: Colony): List<Building> =
         colonies.buildingsOf(colony).filter(::isUnfinished).sortedWith(compareBy<Building>(::rankOf, Building::orderedAt))
 
-    private fun rankOf(building: Building) = if (isBuildersHut(building) && !building.isInUse) 0 else if (building.type in Features.designs) 1 else 2
+    private fun rankOf(building: Building) = if (isFirstHut(building)) 0 else if (building.type in Features.designs) 1 else 2
 
     private var lastOrder: Instant = colonies.all().flatMap(colonies::buildingsOf).maxOfOrNull { it.orderedAt } ?: Instant.EPOCH
 
@@ -137,14 +195,17 @@ class Builds internal constructor(
     /** The unfinished building that the builder is at, or that comes first. */
     fun current(colony: Colony): Building? = inTurn(colony).firstOrNull()
 
-    /** The unfinished buildings of [colony] and how far they are, in the order in which the builder takes them. */
-    internal fun progress(colony: Colony): List<Progress> = inTurn(colony).map { building ->
+    /** The unfinished buildings of [colony] and how far they are: first those that a builder is at, then the others in the order in which one takes them. */
+    internal fun progress(colony: Colony): List<Progress> = orders.of(colony).map { (building, post) ->
         val job = jobs[building.id]
-        Progress(building, job?.done, job?.blueprint?.steps?.size, job?.waiting ?: idle[building.id], job?.lacks, job?.needsOwner ?: (building.id in idle), job?.doing)
+        Progress(building, job?.done, job?.blueprint?.steps?.size, job?.waiting ?: idle[building.id], job?.lacks, job?.needsOwner ?: (building.id in idle), job?.doing, post)
     }
 
-    /** What the builder of [colony] does while nothing is built: it brings back what is left. Null: it does nothing. */
-    internal fun bringsBack(colony: Colony): String? = loads.stateOf(colony)
+    /** What the builder of [post] does while he builds nothing: he brings back what is left. Null: he does nothing. */
+    internal fun bringsBack(post: BuildPost): String? = loads.stateOf(post)
+
+    /** A Builder's Hut that is not in use yet while there is no other one. It pays for itself, and goes before all else. */
+    private fun isFirstHut(building: Building) = isBuildersHut(building) && !building.isInUse && payingHut(colonyOf(building)) == null
 
     private fun isBuildersHut(building: Building) = building.type == Blueprints.BUILDERS_HUT.name
 
@@ -156,6 +217,7 @@ class Builds internal constructor(
         colonies.all().forEach { colony -> inTurn(colony).forEach { resume(it, colony) } }
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::storeWritten), 1, 1)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(missing::tick), 1, 1)
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable { colonies.all().forEach(orders::look) }, 1, LOOK_TICKS)
         loads.start()
     }
 
@@ -388,7 +450,7 @@ class Builds internal constructor(
         if (!cancelled.add(building.id)) return null
         val job = jobs.remove(building.id)
         job?.stop()
-        if (isBuildersHut(building)) loads.leave(colony, building)
+        if (isBuildersHut(building) && payingHut(colony) == null) loads.leave(colony, building)
         colonies.remove(building) { result ->
             cancelled -= building.id
             // Read only now: when the order came from inside the event of a step, that step has counted since.
@@ -466,8 +528,10 @@ class Builds internal constructor(
     internal fun needs(world: World, building: Building): List<Need>? {
         val blueprint = building.blueprint ?: return null
         if (!world.hasLoaded(building.site, blueprint)) return null
-        val store = (payerOf(world, building) as? Supply.From)?.store
-        val hands = handsAt(world, building.site)
+        val colony = colonyOf(building)
+        val post = orders.holderOf(building, colony) ?: orders.manned(colony).first()
+        val store = (payerOf(world, building, post) as? Supply.From)?.store
+        val hands = loads.of(world, post)
         return withDirt(needsOf(missing.anew(world, building).items, store, hands), dirtFor(world, building), store, hands)
     }
 
@@ -486,12 +550,14 @@ class Builds internal constructor(
     /** How much dirt the ground of [building] still needs, besides what is dug up there. */
     internal fun dirtFor(world: World, building: Building): Int = jobs[building.id].let { if (it != null) it.dirtNeeded(world) else Groundwork.readFrom(world, building.id)?.dirtNeeded ?: 0 }
 
-    /** The unfinished building that is paid out of the chest at [block], the first one in turn, or null. */
+    /** The unfinished building that is paid out of the chest at [block]: what the builder of that hut is at, else the first one in turn. Null: none. */
     fun paidFrom(block: Block): Building? {
         val hut = withCore(block)?.takeIf(::isBuildersHut) ?: return null
         val colony = colonyOf(hut)
-        val pays = payingHut(colony)?.id == hut.id
-        return inTurn(colony).find { it.id == hut.id || pays && !isBuildersHut(it) && coreOf(it) != null }
+        val post = orders.postsOf(colony).find { it.hut?.id == hut.id }
+        val isAlone = orders.postsOf(colony).size == 1
+        if (!isAlone && post != null) orders.heldBy(post)?.takeIf { coreOf(it) != null }?.let { return it }
+        return inTurn(colony).find { it.id == hut.id || post != null && coreOf(it) != null }
     }
 
     fun colonyOf(building: Building): Colony = colonies.all().single { it.id == building.colony }
@@ -499,31 +565,77 @@ class Builds internal constructor(
     /** The oldest one in use, also while it is mended or its next level is ordered: what was ordered before that is still to be paid. */
     private fun payingHut(colony: Colony) = colonies.buildingsOf(colony).find { isBuildersHut(it) && it.isInUse }
 
-    /** What pays for the next step of [building]. Nothing does while another one comes first. */
+    /** What pays for the next step of [building]. Nothing does while no builder is at it: this is what keeps two away from one building. */
     private fun supplyOf(world: World, building: Building): Supply {
-        val first = inTurn(colonyOf(building)).takeWhile { it.id != building.id }.find { it.id in jobs }
+        val colony = colonyOf(building)
+        val turn = inTurn(colony)
+        val post = orders.holderOf(building, colony, turn) ?: return Supply.None(whyNobodyIsAt(building, colony, turn))
         // No step is put down or taken away without asking here before.
-        if (first == null) missing.worksAt(building)
-        return if (first == null) payerOf(world, building) else Supply.None("the builder is building the ${title(first)} first")
+        missing.worksAt(building)
+        return payerOf(world, building, post)
     }
 
-    /** What pays for [building], which is in [world]. It loads nothing but the chest of the building itself. */
-    private fun payerOf(world: World, building: Building): Supply {
+    private fun whyNobodyIsAt(building: Building, colony: Colony, turn: List<Building>): String {
+        val others = orders.of(colony, turn).filter { it.post != null && it.building.id != building.id }.map { "the ${title(it.building)}" }
+        val now = if (others.size > 1) "the builders are building ${others.dropLast(1).joinToString()} and ${others.last()}" else "the builder is building ${others.firstOrNull() ?: "something else"}"
+        return if (orders.wasLeft(building)) "it could not go on, and meanwhile $now" else "$now first"
+    }
+
+    /** What the builder of [post] lacks for the next steps of [building], see [Orders]. */
+    private fun lacking(post: BuildPost, building: Building): Set<Material>? {
+        val world = worldOf(building) ?: return null
+        val blueprint = building.blueprint ?: return null
+        if (plugin.server.getPlayer(post.colony.owner) == null || !world.hasLoaded(building.site, blueprint)) return null
+        val store = when (val from = payerOf(world, building, post)) {
+            is Supply.None -> return null
+            is Supply.Free -> return emptySet()
+            is Supply.From -> from.store
+        }
+        if (jobs[building.id]?.clearsGround(world) == true) return emptySet()
+        val dirt = minOf(dirtFor(world, building), Orders.AHEAD)
+        val next = (List(dirt) { "dirt" } + missingItems(world, building)).take(Orders.AHEAD)
+        val hands = loads.of(world, post)
+        return next.groupingBy { it }.eachCount().filter { (item, count) -> hands.count(plain(item).type).let { it < count && it + store.count(item) < count } }
+            .mapTo(HashSet()) { (item, _) -> plain(item).type }
+    }
+
+    /** All that [building] still needs, its dirt too. Null: its place is not loaded. */
+    private fun neededAt(building: Building): Map<Material, Int>? {
+        val world = worldOf(building) ?: return null
+        if (coreOf(building) == null || building.blueprint?.let { world.hasLoaded(building.site, it) } != true) return null
+        val steps = stillMissing(world, building).byType
+        val dirt = dirtFor(world, building)
+        return if (dirt == 0) steps else steps + (Material.DIRT to dirt + (steps[Material.DIRT] ?: 0))
+    }
+
+    /** What pays for [building], which is in [world], when the builder of [post] is at it. It loads nothing but the chest of the building itself. */
+    private fun payerOf(world: World, building: Building, post: BuildPost): Supply {
         if (coreOf(building) == null) return Supply.Free
-        if (isBuildersHut(building)) return from(building, stores.of(world, building, name = "its chest")!!)
+        if (isFirstHut(building) || building.id == post.hut?.id) return from(building, stores.of(world, building, name = "its chest")!!, building, post)
         val colony = colonyOf(building)
-        val hut = payingHut(colony) ?: return Supply.None(
+        val hut = post.hut ?: payingHut(colony) ?: return Supply.None(
             colonies.buildingsOf(colony).find(::isBuildersHut)?.let {
                 "the Builder's Hut is not finished" + (idle[it.id]?.let { why -> ": $why" } ?: "")
             } ?: "this needs a finished Builder's Hut, and there is none. Craft one from a chest with eight planks around it, and use it in your claim",
         )
         val store = stores.of(world, hut)!!
-        return store.whyNot?.let(Supply::None) ?: from(hut, store)
+        return store.whyNot?.let(Supply::None) ?: from(hut, store, building, post)
     }
 
-    /** Out of the [store] of [hut]. What is not in the hut itself a courier may bring there. */
-    private fun from(hut: Building, store: Store) =
-        Supply.From(store) { place, item -> place?.building?.id != hut.id && stores.carrier.brings(hut, item, 1) }
+    /**
+     * Out of the [store] of [hut], for [building]. What is not in the hut itself a courier may bring there, but not what lies in another Builder's Hut: that the
+     * builder fetches himself. What orders before this one need stays there, see [Orders.keptFrom].
+     */
+    private fun from(hut: Building, store: Store, building: Building, post: BuildPost): Supply.From {
+        if (orders.isByTheList(post.colony)) {
+            return Supply.From(store) { place, item -> place?.building?.id != hut.id && stores.carrier.brings(hut, item, 1) }
+        }
+        val shared = SharedStore(store) { orders.keptFrom(post, building) }
+        return Supply.From(shared, isKept = { store.count(it) > 0 }, givesUp = { orders.givenUpBy(post, building) }) { place, item ->
+            if (place == null) store.count(item) == 0 && stores.carrier.brings(hut, item, 1)
+            else !isBuildersHut(place.building) && stores.carrier.brings(hut, item, 1)
+        }
+    }
 
     fun title(building: Building): String = colonies.titleOf(building)
 
@@ -540,7 +652,7 @@ class Builds internal constructor(
         val job = jobs[building.id]
         return when (building.state) {
             BuildingState.FINISHED -> "finished" +
-                ((workIn(building) ?: if (isBuildersHut(building)) loads.stateOf(colonyOf(building)) else null)?.let { ", $it" } ?: "")
+                ((workIn(building) ?: if (isBuildersHut(building)) orders.postsOf(colonyOf(building)).find { it.hut?.id == building.id }?.let(loads::stateOf) else null)?.let { ", $it" } ?: "")
             BuildingState.UNDER_CONSTRUCTION, BuildingState.UNDER_REPAIR ->
                 (if (building.state == BuildingState.UNDER_REPAIR) "under repair" else "under construction") +
                 (job?.done?.let { ", $it of ${job.blueprint.steps.size} steps" } ?: "") +
@@ -567,7 +679,8 @@ class Builds internal constructor(
     }
 
     private fun newJob(building: Building, colony: Colony, blueprint: Blueprint) = BuildJob(
-        plugin, colony.owner, blueprint, building.site, { supplyOf(it, building) }, newBuilder,
+        plugin, colony.owner, blueprint, building.site, { supplyOf(it, building) },
+        { world, site, design -> builderOf(world, site, design, orders.holderOf(building, colony) ?: orders.manned(colony).first()) },
         waits = { reason ->
             plugin.logger.info("${name(building, colony)} waits. The owner was told: $reason")
             tell(colony, "The ${title(building)} waits: $reason. Work goes on by itself as soon as possible.", NamedTextColor.YELLOW)
@@ -635,6 +748,10 @@ class Builds internal constructor(
         // Of the old ones without a core there may be more, but only one goes up. Small farms do not count.
         val same = colonies.buildingsOf(colony).filter { it.type == blueprint.name && it.style != Styles.SMALL && (blueprint.core != null || !it.isInUse) }
         val most = Features.most(blueprint.name)
+        // It pays for the others, and its builder builds them.
+        if (most > 1 && blueprint.name == Blueprints.BUILDERS_HUT.name && same.isNotEmpty() && same.none { it.isInUse }) {
+            return "Your first ${blueprint.title} has to be finished before you can build another one."
+        }
         if (same.size >= most) {
             if (most > 1) return "Your colony already has $most of the ${blueprint.title}. There can be no more."
             val place = middleOf(same.first())
