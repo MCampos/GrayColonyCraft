@@ -119,7 +119,11 @@ class KeepingBlock(
 
 class SeeingWorld(private val mock: ServerMock, private val ground: Int = 4) : WorldMock(Material.GRASS_BLOCK, ground) {
     /** The mock cannot save, and says so in a way that only skips the test. */
-    override fun save() = Unit
+    override fun save() = onSave(false)
+
+    /** With true the server comes back when all is on the disk. */
+    override fun save(flush: Boolean) = onSave(flush)
+    var onSave: (Boolean) -> Unit = {}
 
     /** For how long it has gone on besides. */
     var passed = 0L

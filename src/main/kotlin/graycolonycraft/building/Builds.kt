@@ -277,7 +277,7 @@ class Builds internal constructor(
                     return@remove
                 }
                 leaving -= building
-                worldOf(building)?.let { Groundwork.forget(it, building.id); it.persistentDataContainer.remove(goingUp(building)) }
+                worldOf(building)?.let { Groundwork.forget(it, building.id); it.persistentDataContainer.remove(goingUp(building)); it.persistentDataContainer.remove(higherAt(building)) }
                 holdBack(building, false)
                 if (result == StoreResult.STORED) plugin.logger.info("The place of the ${building.type} ${building.id} at ${building.corner} is free again")
             }
@@ -288,6 +288,27 @@ class Builds internal constructor(
 
     /** In the data of the world while a place is taken down that was going up to a next level: then blocks of the levels below may be there too. */
     private fun goingUp(building: Building) = NamespacedKey("graycolonycraft", "called_off_${building.id}")
+
+    /**
+     * In the data of the world when an upgrade was cancelled at this place: the level to which it was going up, and the cells in which blocks of that one stand.
+     * What the owner puts into other cells later is his.
+     */
+    private fun higherAt(building: Building) = building.corner.run { NamespacedKey("graycolonycraft", "cancelled_${x}_${y}_$z") }
+
+    /** The upgrade of [building] to its level ends here. */
+    private fun rememberHigher(building: Building) {
+        val world = worldOf(building) ?: return
+        val lower = Blueprints.of(building.type, building.level - 1, building.style) ?: return
+        val cells = building.blueprint?.parts.orEmpty().filter { (cell, part) -> world.blockAt(building.site.at(cell)).run { isOf(part) && !isOf(lower.parts[cell]) } }.keys
+        world.persistentDataContainer.set(higherAt(building), PersistentDataType.INTEGER_ARRAY, (listOf(building.level) + cells.flatMap { listOf(it.x, it.y, it.z) }).toIntArray())
+    }
+
+    /** What [rememberHigher] has written, when [building] still has the level below. */
+    private fun higherIn(building: Building): OtherLevel? {
+        val numbers = worldOf(building)?.persistentDataContainer?.get(higherAt(building), PersistentDataType.INTEGER_ARRAY)?.toList() ?: return null
+        val design = numbers.firstOrNull()?.takeIf { it == building.level + 1 }?.let { Blueprints.of(building.type, it, building.style) } ?: return null
+        return OtherLevel(design, numbers.drop(1).chunked(3).filter { it.size == 3 }.mapTo(HashSet()) { (x, y, z) -> Cell(x, y, z) })
+    }
 
     /** In the data of the world for as long as an old place has to stay, because the new one was damaged when it took over. */
     private fun heldBack(building: Building) = NamespacedKey("graycolonycraft", "held_back_${building.id}")
@@ -311,7 +332,7 @@ class Builds internal constructor(
     private fun takingDown(building: Building, blueprint: Blueprint): TakingDown {
         val wasGoingUp = worldOf(building)?.persistentDataContainer?.has(goingUp(building)) == true
         val lower = if (wasGoingUp) listOfNotNull(Blueprints.of(building.type, building.level - 1, building.style)) else emptyList()
-        return TakingDown(building.site, blueprint, lower) { block, work ->
+        return TakingDown(building.site, blueprint, lower.map { OtherLevel(it) } + listOfNotNull(higherIn(building))) { block, work ->
             unmark(block)
             coreGoing = block
             try {
@@ -348,7 +369,13 @@ class Builds internal constructor(
         val wasAtWork = jobs.remove(now.id)?.also { it.stop() } != null
         val waiting = unwritten.filterKeys { it.id == now.id }
         unwritten -= waiting.keys
-        if (now.isUpgraded) worldOf(now)?.persistentDataContainer?.set(goingUp(now), PersistentDataType.BYTE, 1)
+        if (now.isUpgraded) {
+            worldOf(now)?.let {
+                it.persistentDataContainer.set(goingUp(now), PersistentDataType.BYTE, 1)
+                // On the disk before the database knows of it, or after a crash the blocks of the level below would stay. By itself it does nothing.
+                it.save(true)
+            }
+        }
         colonies.replace(off) { result ->
             rising -= now.id
             if (result == StoreResult.STORED) {
@@ -670,6 +697,7 @@ class Builds internal constructor(
         jobs.remove(building.id)?.stop()
         idle.remove(building.id)
         val now = if (building.isUpgraded) building.copy(level = building.level - 1) else building
+        if (building.isUpgraded) rememberHigher(building)
         colonies.finish(now)
         val (work, doing) = if (building.isUpgraded) "upgrade" to "Building" else "repair" to "Repairing"
         plugin.logger.info("${name(building, colony)} stays at level ${now.level}: its owner cancelled the $work")
@@ -877,6 +905,8 @@ class Builds internal constructor(
             colonies.finish(building)
             unwritten[building] = ticksUntilWritten()
             val isRepair = building.state == BuildingState.UNDER_REPAIR
+            // All of it is of one level now.
+            if (!isRepair) worldOf(building)?.persistentDataContainer?.run { remove(goingUp(building)); remove(higherAt(building)) }
             plugin.logger.info("${name(building, colony)} is ${if (isRepair) "repaired" else "finished"}")
             val level = if (building.level > 1) " at level ${building.level}" else ""
             val rest = if (isRepair) leftAsItIs(building, blueprint, job?.givenUp.orEmpty()) else ""

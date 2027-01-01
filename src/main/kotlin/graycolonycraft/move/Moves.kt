@@ -25,7 +25,11 @@ import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Chunk
 import org.bukkit.World
 import java.util.UUID
+import java.util.function.Consumer
 import java.util.logging.Level
+
+/** After the first times, what lies at the old place goes over only once in so many ticks: 30 seconds. */
+internal const val LATER_TICKS = 600
 
 /** Moves a building to another place: it goes up there anew, then everything that belongs to the old one goes over, and the old one is taken down. */
 internal object MoveFeature : Feature {
@@ -54,8 +58,15 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
     /** The rows of old places where everybody knows by now that the building is elsewhere. */
     private val settled = HashMap<UUID, Set<Chunk>>()
 
-    /** How often the world was saved for a move, by the id of the row: each time stops the server for a moment. */
-    private val saves = HashMap<UUID, Int>()
+    /** How often the world was saved for a move, and the tick of the last time: each time stops the server for a moment. */
+    private class Saves(val times: Int, val last: Int)
+
+    /** By the id of the row. */
+    private val saves = HashMap<UUID, Saves>()
+
+    /** The rows of old places from before the start, until somebody has looked whether what lies there is at the new place already. */
+    private val unsure = HashSet<UUID>()
+    private val warned = HashSet<UUID>()
 
     /** What is just on its way to the storage. */
     private val asked = HashSet<UUID>()
@@ -64,6 +75,31 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
     init {
         builds.whyNotMoved = { waiting[it.id]?.reason }
         server.scheduler.runTaskTimer(plugin, Runnable(::look), LOOK_TICKS, LOOK_TICKS)
+        for (colony in colonies.all()) colonies.buildingsOf(colony).filter { it.state == BuildingState.TAKEN_DOWN }.mapTo(unsure) { it.id }
+        // In the first tick in which both places are there, before somebody takes anything out of a chest.
+        if (unsure.isNotEmpty()) server.scheduler.runTaskTimer(plugin, Consumer { if (unsure.isEmpty()) it.cancel() else lookForCopies() }, 1, 1)
+    }
+
+    private fun lookForCopies() {
+        val rows = colonies.all().flatMap(colonies::buildingsOf)
+        unsure.retainAll(rows.mapTo(HashSet()) { it.id })
+        for (left in rows.filter { it.id in unsure }) {
+            val now = rows.find { it.id == left.replaces }
+            val world = worldOf(left)
+            if (now == null) unsure -= left.id else if (world != null && isLoaded(world, now) && isLoaded(world, left)) takeBackCopies(world, now, left)
+        }
+    }
+
+    /** See [takeBackCopies]. Once after each start, before anything is carried. */
+    private fun takeBackCopies(world: World, now: Building, left: Building) {
+        if (!unsure.remove(left.id)) return
+        try {
+            val count = takeBackCopies(world.heldBy(left, left.blueprint!!, alsoOvens = true), world.heldBy(now, now.blueprint!!), left.id) ?: return
+            plugin.logger.info("The server broke off while the building ${now.id} moved. $count items at its old place were at the new one already, so they are gone from the old one")
+            world.save(true)
+        } catch (e: Exception) {
+            plugin.logger.log(Level.SEVERE, "After a move of the building ${now.id} that broke off, its two places could not be compared, or that could not be saved", e)
+        }
     }
 
     private fun worldOf(building: Building): World? = server.worlds.find { it.key.toString() == building.corner.world }
@@ -84,7 +120,7 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
         }
         // What was carried is no question any more.
         for ((id, chunks) in settled.filterKeys { it !in ids }) Carried.forget(chunks.filter { it.isLoaded }.map { it.world.getChunkAt(it.x, it.z) }, id)
-        for (known in listOf(waiting.keys, told.keys, settled.keys, saves.keys, failed)) known.retainAll(ids)
+        for (known in listOf(waiting.keys, told.keys, settled.keys, saves.keys, failed, warned)) known.retainAll(ids)
     }
 
     private fun look(colony: Colony, moving: Building, row: Building) {
@@ -189,7 +225,13 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
     /** What is [left] of the old place, or a new one that was called off. Whatever lies there goes to where the building is [now]. */
     private fun leftAt(colony: Colony, now: Building, left: Building) {
         val world = worldOf(left)?.takeIf { isLoaded(it, now) && isLoaded(it, left) } ?: return
-        if (left.id !in settled) arrive(colony, now, left) else carry(world, now, left)
+        takeBackCopies(world, now, left)
+        if (left.id !in settled) {
+            arrive(colony, now, left)
+        } else {
+            sayWhatIsWrong(colony, world, now, left)
+            carry(world, now, left)
+        }
         if (builds.isHeldBack(left)) {
             if (!isWhole(now)) return
             builds.holdBack(left, false)
@@ -214,28 +256,46 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
         return carry(world, now, left)
     }
 
-    /** See [Carried]. */
+    /** See [Carried]. It is asked again until the owner is there to read it. */
     private fun sayWhatIsWrong(colony: Colony, world: World, now: Building, left: Building) {
         val chunks = chunksOf(world, now, left)
         val wrong = Carried.sum(chunks, left.id)
         if (wrong == 0) return
-        Carried.forget(chunks, left.id)
         val what = if (wrong > 0) "$wrong items may be there twice" else "${-wrong} items may be lost"
-        plugin.logger.warning("The server broke off while it saved the move of the building ${now.id} in the colony ${colony.id}: $what")
-        tell(colony, "The server broke off while the ${builds.title(now)} moved: $what.", NamedTextColor.RED)
+        if (warned.add(left.id)) plugin.logger.warning("The server broke off while it saved the move of the building ${now.id} in the colony ${colony.id}: $what")
+        tell(colony, "The server broke off while the ${builds.title(now)} moved: $what.", NamedTextColor.RED) ?: return
+        // In one chunk, so that it is on the disk as a whole or not at all.
+        Carried.add(chunks.first(), left.id, -wrong)
     }
 
     private fun carry(world: World, now: Building, left: Building): Int {
-        val from = world.heldBy(left, left.blueprint!!, alsoOvens = true)
-        val count = carryOver(from, world.heldBy(now, now.blueprint!!), left.id)
-        if (count == 0) return 0
-        val times = saves.merge(left.id, 1, Int::plus)!!
-        if (times <= MOST_SAVES) {
-            val start = System.nanoTime()
-            world.save()
-            plugin.logger.info("$count items went from the old place of the building ${now.id} to its new one. Saving the world took ${(System.nanoTime() - start) / 1_000_000} ms")
+        val before = saves[left.id]
+        if (before != null && before.times >= MOST_SAVES && server.currentTick - before.last < LATER_TICKS) return 0
+        val took = LongArray(2)
+        val count = try {
+            carryOver(world.heldBy(left, left.blueprint!!, alsoOvens = true), world.heldBy(now, now.blueprint!!), left.id) { waits ->
+                val start = System.nanoTime()
+                if (waits) world.save(true) else saveSoon(world)
+                took[if (waits) 0 else 1] = (System.nanoTime() - start) / 1_000_000
+            }
+        } catch (e: Exception) {
+            saves[left.id] = Saves(MOST_SAVES, server.currentTick)
+            if (failed.add(left.id)) plugin.logger.log(Level.SEVERE, "What lies at the old place of the building ${now.id} could not be carried over. It is tried again; further errors are not logged", e)
+            return 0
         }
+        if (count == 0) return 0
+        saves[left.id] = Saves((before?.times ?: 0) + 1, server.currentTick)
+        plugin.logger.info("$count items went from the old place of the building ${now.id} to its new one. Saving the world took ${took[0]} ms with the copies, and ${took[1]} ms after that")
         return count
+    }
+
+    /** The things are safe at the new place by now. When this fails, the next saving of the server does it. */
+    private fun saveSoon(world: World) {
+        try {
+            world.save()
+        } catch (e: Exception) {
+            plugin.logger.log(Level.WARNING, "The world ${world.name} could not be saved after a move", e)
+        }
     }
 
     private fun chunksOf(world: World, vararg buildings: Building): Set<Chunk> = buildings.flatMap { building ->
@@ -260,6 +320,8 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
 
     private companion object {
         const val LOOK_TICKS = 20L
+
+        /** So many times at once. Who lays things into the old chests again and again shall not stop the server each second. */
         const val MOST_SAVES = 2
     }
 }

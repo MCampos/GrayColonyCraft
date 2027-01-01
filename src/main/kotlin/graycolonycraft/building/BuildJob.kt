@@ -337,7 +337,7 @@ class BuildJob internal constructor(
         val failure = world.place(site, step, player, (from as? Supply.From)?.let { builder?.hands ?: it.store })
         if (failure == null) {
             done = done?.plus(1)
-            replaced.forEach { giveBack(world, from, it) }
+            replaced.forEach { giveBack(world, from, it, old?.steps.orEmpty()) }
             // A crash had lost it, or a command has taken it away.
             if (step === blueprint.core) BuildingItem.markBlock(world.blockAt(site.at(step.cell)), blueprint)
         }
@@ -367,11 +367,11 @@ class BuildJob internal constructor(
         if (down == null) step.parts.keys.map { world.blockAt(site.at(it)) }.find { it.getState(false) is Container }
             ?.let { return waitFor("${it.describe()} is in the way") }
         if (down != null && !hasRoomFor(step, from as? Supply.From)) return
-        val there = step.parts.filter { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) }.keys
+        val there = down?.cellsOf(world, step) ?: step.parts.filter { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) }.keys
         val failure = if (down != null) down.take(world, step, player) else takeDown(there.map { world.blockAt(site.at(it)) }, player)
         val back = there.find { world.blockAt(site.at(it)).isOf(step.parts[it]) }
         // The core was worth a building item, and the other place has got its core for that.
-        if (failure == null && (down == null || step !== blueprint.core)) there.forEach { if (it != back) giveBack(world, from, it) }
+        if (failure == null && (down == null || step !== blueprint.core)) there.forEach { if (it != back) giveBack(world, from, it, if (down != null) listOf(step) else old?.steps.orEmpty()) }
         if (over) return
         if (failure != null) return waitFor(failure, SLOW_TICKS)
         if (back != null) return waitFor("the block at ${world.blockAt(site.at(back)).place()} did not go away", SLOW_TICKS)
@@ -381,11 +381,11 @@ class BuildJob internal constructor(
     }
 
     /**
-     * What stood at [cell] of the [old] design is gone. Its item goes into the hands of the builder, who brings it to the chest later or uses it
+     * What stood at [cell] is gone. It was put there by one of [steps]. Its item goes into the hands of the builder, who brings it to the chest later or uses it
      * again. When they are full or there are none it goes to who pays, and drops at the core when it does not fit. Of water nothing is left.
      */
-    private fun giveBack(world: World, to: Supply, cell: Cell) {
-        val item = (down?.steps ?: old?.steps)?.find { it.cell == cell }?.item?.takeIf { it != "water_bucket" }?.let(::plain) ?: return
+    private fun giveBack(world: World, to: Supply, cell: Cell, steps: List<Step>) {
+        val item = steps.find { it.cell == cell }?.item?.takeIf { it != "water_bucket" }?.let(::plain) ?: return
         // A listener of the event may have stopped the job. Then there is no builder any more.
         builder?.hands?.takeIf { it.hasRoom(item.type) }?.let { return it.addKnown(item.type, 1) }
         val left = if (to is Supply.From) to.store.put(item.type, 1) else 1

@@ -1,5 +1,7 @@
 package graycolonycraft.building
 
+import graycolonycraft.move.LATER_TICKS
+import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.Tag
@@ -19,6 +21,9 @@ import org.bukkit.entity.Hanging
 import org.bukkit.entity.Player
 import org.bukkit.util.BoundingBox
 
+/** A level whose blocks may stand in a building of another one. [cells]: only there. Null: wherever it has one. */
+internal data class OtherLevel(val design: Blueprint, val cells: Set<Cell>? = null)
+
 /**
  * What a builder does who takes a whole building away, for [BuildJob]: the last step of the [blueprint] goes first. Only blocks that the design has in their place
  * are touched, and never the ground below. What carries or holds something of somebody else stays, and so does what keeps water, lava or fire out. What is
@@ -29,33 +34,41 @@ import org.bukkit.util.BoundingBox
 internal class TakingDown(
     private val site: Site,
     private val blueprint: Blueprint,
-    /** The levels below, when it was going up from one of them: some of their blocks may still be there. */
-    lower: List<Blueprint> = emptyList(),
+    /** Other levels of it that may be there too, when it was going up from one to the next. */
+    others: List<OtherLevel> = emptyList(),
     /** Does the work it gets for the core, which nobody can take away otherwise. */
     private val whileCoreGoes: (Block, () -> String?) -> String? = { _, work -> work() },
 ) {
+    /** What may stand in a cell, and to which step it belongs. The design itself comes first: a block that two levels have there is one of it. */
+    private val inCells = HashMap<Cell, MutableList<Pair<Step, Part>>>()
+
     val steps: List<Step> = run {
-        val known = HashSet(blueprint.parts.keys)
-        val rest = lower.flatMap { design ->
-            design.steps.reversed().mapNotNull { step -> step.parts.filterKeys { it !in known }.takeIf { it.isNotEmpty() }?.let { Step(it, step.item, step.against) } }
-                .also { known += design.parts.keys }
+        fun know(steps: List<Step>, isIn: (Cell) -> Boolean) = steps.onEach { step ->
+            step.parts.filterKeys(isIn).forEach { (cell, part) -> inCells.getOrPut(cell) { mutableListOf() } += step to part }
+        }
+        know(blueprint.steps) { true }
+        val rest = others.flatMap { (design, cells) ->
+            fun isIn(cell: Cell) = cells == null || cell in cells
+            know(design.steps.reversed().filter { step -> step.parts.any { (cell, part) -> isIn(cell) && blueprint.parts[cell]?.block != part.block } }, ::isIn)
         }
         rest + blueprint.steps.reversed()
     }
 
-    /** A block of the same kind that somebody puts there later is his. */
-    private val gone = HashSet<Step>()
+    /** From here the builder has taken a block. Whatever somebody puts there later is his. */
+    private val gone = HashSet<Cell>()
 
     /** Where a step stays, and why, by the last look. */
     private var kept: Map<Step, String> = emptyMap()
     private var calm = 0
+
+    /** Since which tick it waits for a chest to be emptied. */
     private val full = HashMap<Step, Int>()
 
     /** What nobody can do anything about by building on, as in "you are standing on the roof". Null: nothing. */
     var waiting: String? = null
         private set
 
-    /** How many steps are gone. */
+    /** How many steps of the design are gone. As long as there is more to do than it has steps: none. */
     var done = 0
         private set
 
@@ -74,8 +87,8 @@ internal class TakingDown(
 
     /** The step that goes next. Null: there is none now, see [waiting] and [isOver]. The place must be loaded. */
     fun next(world: World): Step? {
-        val left = steps.filter { step -> step !in gone && there(world, step).isNotEmpty() }
-        done = steps.size - left.size
+        val left = steps.filter { step -> cellsOf(world, step).isNotEmpty() }
+        done = maxOf(0, blueprint.steps.size - left.size)
         val ours = left.flatMapTo(HashSet()) { there(world, it) }
         val stays = LinkedHashMap<Step, String>()
         waiting = null
@@ -97,14 +110,20 @@ internal class TakingDown(
     }
 
     /** The blocks of [step] that are there. */
-    fun there(world: World, step: Step): List<Block> = step.parts.mapNotNull { (cell, part) -> world.blockAt(site.at(cell)).takeIf { it.isOf(part) } }
+    fun there(world: World, step: Step): List<Block> = cellsOf(world, step).map { world.blockAt(site.at(it)) }
+
+    /** The cells in which a block of [step] stands, and not one that belongs to another level. */
+    fun cellsOf(world: World, step: Step): List<Cell> = step.parts.keys.filter { cell ->
+        cell !in gone && world.blockAt(site.at(cell)).let { block -> inCells[cell]?.find { (_, part) -> block.isOf(part) }?.first === step }
+    }
 
     /** Takes [step] away. Null when it is gone, else why not. */
     fun take(world: World, step: Step, owner: Player): String? {
-        val blocks = there(world, step)
+        val cells = cellsOf(world, step)
+        val blocks = cells.map { world.blockAt(site.at(it)) }
         val work = { takeDown(blocks, owner) }
         val failure = if (step === blueprint.core) whileCoreGoes(blocks.first(), work) else work()
-        if (failure == null && there(world, step).isEmpty()) gone += step
+        if (failure == null) gone += cells.filterNot { world.blockAt(site.at(it)).isOf(step.parts[it]) }
         return failure
     }
 
@@ -128,8 +147,9 @@ internal class TakingDown(
             personOn(world, block)?.let { return Obstacle.Waits(it) }
         }
         blocks.find { it.holdsThings() }?.let { chest ->
-            // Somebody brings them away each second. Only what is still there after that has no room.
-            return Obstacle.Waits(if (full.merge(step, 1, Int::plus)!! > SOON) "what lies in ${chest.describe()} finds no room where the building is now. Make room there" else "what lies in ${chest.describe()} is brought away first")
+            // Somebody brings them away, at the latest after [LATER_TICKS]. Only what is still there after that has no room.
+            val now = Bukkit.getCurrentTick()
+            return Obstacle.Waits(if (now - full.getOrPut(step) { now } > SOON) "what lies in ${chest.describe()} finds no room where the building is now. Make room there" else "what lies in ${chest.describe()} is brought away first")
         }
         full.remove(step)
         return null
@@ -153,7 +173,7 @@ internal class TakingDown(
 
         /** So many looks in a row have to say the same. */
         private const val CALM = 5
-        private const val SOON = 2
+        private const val SOON = LATER_TICKS + 100
 
         /** So many blocks anybody falls without harm. */
         private const val HARMLESS = 3
