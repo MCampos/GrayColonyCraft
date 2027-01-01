@@ -203,16 +203,16 @@ class SqliteColonyStorageTest {
             assertNull(it.create(first))
             assertEquals(Refusal.OwnerHasColony(first), it.create(colony("Beta", owner = first.owner, x = 5000)))
             assertEquals(Refusal.NameTaken(first), it.create(colony("ALPHA", x = 5000)))
-            assertEquals(Refusal.ClaimOverlaps(first), it.create(colony("Beta", x = 160)))
+            assertEquals(Refusal.TooClose(first, 192, 16, "east"), it.create(colony("Beta", x = 23 * 16)))
         }
         assertEquals(listOf(first), stored())
     }
 
     @Test
-    fun `touching claims and the same place in another world are stored`() {
+    fun `colonies far enough apart and the same place in another world are stored`() {
         SqliteColonyStorage(file).use {
             assertNull(it.create(colony("Alpha")))
-            assertNull(it.create(colony("Beta", x = 176)))
+            assertNull(it.create(colony("Beta", x = 24 * 16)))
             assertNull(it.create(colony("Gamma", world = "minecraft:the_nether")))
         }
         assertEquals(3, stored().size)

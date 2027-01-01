@@ -27,19 +27,23 @@ private class Edge(val first: BlockPosition, val alongX: Boolean, val outside: I
  * loaded for it. [centre] is that of the colony. Server thread only.
  */
 internal fun World.border(claim: Claim, centre: BlockPosition, from: Location): List<Pair<Double, Bar>> {
-    val west = (claim.chunkX - Claim.RADIUS) shl 4
-    val north = (claim.chunkZ - Claim.RADIUS) shl 4
-    val east = west + LENGTH - 1
-    val south = north + LENGTH - 1
+    val length = claim.blocks
+    val west = claim.square.xs.first
+    val north = claim.square.zs.first
+    val east = claim.square.xs.last
+    val south = claim.square.zs.last
     val top = highest(centre)
     val edges = listOf(
         Edge(centre.copy(x = west, z = north), true, 0), Edge(centre.copy(x = west, z = south), true, 1),
         Edge(centre.copy(x = west, z = north), false, 0), Edge(centre.copy(x = east, z = north), false, 1),
     )
     val line = edges.flatMap { edge ->
-        (0 until LENGTH step 16).flatMap { start ->
+        // Only the chunks near him are looked at, however long the edge is.
+        val here = (if (edge.alongX) from.x - west else from.z - north).toInt()
+        val first = max(0, (here - REACH.toInt() - 16) shr 4 shl 4)
+        (first..min(length - 1, here + REACH.toInt() + 16) step 16).flatMap { start ->
             val away = from.farFrom(edge.x(start), edge.z(start), edge.x(start + 15), edge.z(start + 15))
-            if (away > REACH) emptyList() else part(edge, start, top).map { away to it }
+            if (away > REACH) emptyList() else part(edge, start, length, top).map { away to it }
         }
     }
     val posts = listOf(west to 0, east to 1).flatMap { (x, atX) ->
@@ -54,9 +58,9 @@ internal fun World.border(claim: Claim, centre: BlockPosition, from: Location): 
 }
 
 /** The line in one chunk. */
-private fun World.part(edge: Edge, start: Int, top: Int): List<Bar> {
+private fun World.part(edge: Edge, start: Int, length: Int, top: Int): List<Bar> {
     // One more than the chunk has, for the step to the next one.
-    val heights = (start..start + 16).map { i -> if (i == LENGTH) null else ground(edge.x(i), edge.z(i), top) }
+    val heights = (start..start + 16).map { i -> if (i == length) null else ground(edge.x(i), edge.z(i), top) }
     val bars = mutableListOf<Bar>()
     val across = edge.outside * (1.0 - THICK)
     fun bar(along: Double, y: Double, length: Double, high: Double) {
@@ -101,7 +105,6 @@ private fun Location.farFrom(x1: Int, z1: Int, x2: Int, z2: Int): Double =
     hypot(max(0.0, max(x1 - x, x - x2 - 1)), max(0.0, max(z1 - z, z - z2 - 1)))
 
 internal const val REACH = 48.0
-private const val LENGTH = Claim.SIDE * 16
 private const val THICK = 0.15
 private const val POST = 0.3
 private const val HEIGHT = 16f

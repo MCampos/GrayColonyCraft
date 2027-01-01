@@ -34,7 +34,7 @@ import org.bukkit.inventory.ItemStack
  * What it carries always comes to a place with room: where it was to go, else into the nearest Warehouse, else into its own hut.
  */
 internal class Courier(at: Workshop, private val shared: Shared, private val all: Couriers) : Labourer(at) {
-    val colony: Colony = at.colony
+    val colony: Colony get() = at.colony
     val hut: Building get() = at.building
 
     /** What it is on now. */

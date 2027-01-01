@@ -4,6 +4,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Claim
 import graycolonycraft.colony.Colonies
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -141,6 +142,13 @@ class SqliteColonyStorage internal constructor(
             check(rows == 1) { "there is no such colony" }
         }
         refusal
+    }
+
+    @Synchronized
+    override fun grow(colony: UUID, hall: Int): Int = write {
+        val all = loadAll()
+        val now = checkNotNull(all.find { it.id == colony }) { "there is no such colony" }
+        Colonies(all).levelFor(now, hall).also { if (it > now.level) change("UPDATE colony SET level = ? WHERE id = ?", it, colony) }
     }
 
     @Synchronized
@@ -334,7 +342,7 @@ class SqliteColonyStorage internal constructor(
         owner = UUID.fromString(getString("owner_uuid")),
         name = getString("name"),
         centre = BlockPosition(getString("world"), getInt("center_x"), getInt("center_y"), getInt("center_z")),
-        level = getInt("level"),
+        level = getLong("level").coerceIn(Claim.LEVELS.first.toLong(), Claim.LEVELS.last.toLong()).toInt(),
         createdAt = Instant.ofEpochMilli(getLong("created_at")),
         style = getString("style"),
     )

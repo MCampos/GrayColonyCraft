@@ -40,7 +40,7 @@ import kotlin.math.max
 internal class Lumberjack(at: Workshop, private val load: Load, private val taken: () -> List<BlockPosition> = { emptyList() }) : Labourer(at) {
     private val plugin = at.plugin
     private val colonies = at.colonies
-    private val colony = at.colony
+    private val colony get() = at.colony
     private val hut = at.building
     private val blueprint = Blueprints.LUMBERJACKS_HUT
 

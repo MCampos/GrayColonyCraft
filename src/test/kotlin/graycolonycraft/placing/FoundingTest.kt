@@ -118,7 +118,8 @@ class FoundingTest : HallTest() {
             "may not found" -> "You do not have permission to found a colony (graycolonycraft.command.create)."
             "may not build" -> "You do not have permission to build (graycolonycraft.command.build)."
             "mode" -> "You cannot build in this game mode."
-            "too close" -> "This place is too close to the colony \"Beta\"."
+            "too close" -> "This place is too close to the colony \"Beta\": there would be no blocks between its land and yours, and there must be 200. " +
+                "Go at least 277 blocks west."
             "room" -> "There is no room for the Town Hall: bedrock at 98, 74, -16 is in the way. It is not taken down, because it cannot be taken down."
             "item" -> "You have no Town Hall with you."
             "you" -> "You are in the way at 100, 70, -19."
@@ -269,7 +270,9 @@ class FoundingTest : HallTest() {
             confirm()
             confirm(at = hutSpot, by = other)
         }
-        assertEquals("This place is too close to the colony \"Colony of Player0\". $NOTHING_TAKEN", next(other))
+        val reason = "This place is too close to the colony \"Colony of Player0\": there would be no blocks between its land and yours, and there must " +
+            "be 200. Go at least 356 blocks east."
+        assertEquals("$reason $NOTHING_TAKEN", next(other))
         assertEquals(1, carries(hall, other))
         assertEquals(Material.AIR, hutSpot.type)
         assertTrue(next(player).startsWith("Your colony"))
