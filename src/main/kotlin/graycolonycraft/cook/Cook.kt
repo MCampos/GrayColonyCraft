@@ -6,7 +6,6 @@ import graycolonycraft.building.Store
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.inOneList
 import graycolonycraft.building.manyOf
-import graycolonycraft.building.placeFor
 import graycolonycraft.building.placeWith
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.farm.Crop
@@ -82,7 +81,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         val own = at.stores.containersOf(world, at.building)
         if (own.isEmpty()) throw Waits("the barrel of $house is gone. Put a new one there", told = true)
         workedAt = at.plugin.server.currentTick
-        errand?.let { return run(world, design, it) { Rules(world, design, own, it.turn) } }
+        errand?.let { return run(world, it) { Rules(world, design, own, it.turn) } }
         if (!hands.isEmpty) return putAway(world, own)
         errand = next(world, design, own, Rules(world, design, own))
     }
@@ -137,11 +136,11 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         }
     }
 
-    private fun run(world: World, design: Blueprint, errand: Errand, rules: () -> Rules) {
+    private fun run(world: World, errand: Errand, rules: () -> Rules) {
         doing = "the cook ${errand.doing}"
         val all = store(world)
         val (item, lacking) = errand.takes.mapValues { (type, count) -> count - hands.count(type) }.entries.find { it.value > 0 } ?: run {
-            if (!isAt(world, errand.place) { from -> world.placeFor(errand.place, at.building.site, design, from) }) return
+            if (!isAt(world, errand.place, at.building)) return
             this.errand = null
             // What it has in its hands goes home.
             val now = rules()

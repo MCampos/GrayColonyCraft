@@ -6,7 +6,6 @@ import graycolonycraft.building.EDGE
 import graycolonycraft.building.Job
 import graycolonycraft.building.Store
 import graycolonycraft.building.canStandAt
-import graycolonycraft.building.placeFor
 import graycolonycraft.building.placesToReach
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
@@ -155,7 +154,7 @@ private class Needs(private val shared: Shared) : Running {
 /** Goes to the store and eats there, a piece in each look. */
 private class Eating(private val shared: Shared) : Activity {
     /** Where somebody eats, at which [chest] of which [building], and the way there. Null: there is no place to stand, so it eats from where it is. */
-    private class Seat(val chest: BlockPosition, val building: UUID, val way: Way?)
+    private class Seat(val chest: BlockPosition, val building: UUID, val way: Way?, val isInside: Boolean = false)
 
     /** Who is at a meal, by its id. Null: nobody sees it. */
     private val seats = HashMap<UUID, Seat?>()
@@ -182,10 +181,17 @@ private class Eating(private val shared: Shared) : Activity {
                 // Where all places are taken it goes to the next one. When there is none, it walks about until somebody has eaten.
                 bites.firstNotNullOfOrNull { one -> seatAtCookhouse(who, one.store, world)?.also { bite = one } } ?: return false
             } else {
-                Seat(bite.store.chest, bite.store.building.id, wayTo(bite.store, here, world))
+                seatAt(bite.store, here, world, body)
             }
             seats[who.id] = seat
-            if (seat.way?.look(body, LOOK_TICKS) == Arrival.ON_THE_WAY) return true
+            val arrival = seat.way?.look(body, LOOK_TICKS)
+            if (arrival == Arrival.ON_THE_WAY) return true
+            if (arrival == Arrival.STUCK && seat.isInside) {
+                // At the next look it goes to a place outside.
+                shared.entrances.hasFailed(bite.store.building)
+                seats.remove(who.id)
+                return true
+            }
         }
         // Out of the store and eaten in one go.
         if (!bite.store.take(bite.type.key.key)) return false
@@ -202,26 +208,28 @@ private class Eating(private val shared: Shared) : Activity {
     }
 
     /**
-     * A place beside the Cookhouse that nobody else eats at, not in the way of who goes in or out. Null: all are taken. Where nobody can stand at all
+     * A place in the Cookhouse, or beside it when none is free there, that nobody else eats at, not in the way of who goes in or out. Null: all are taken. Where nobody can stand at all
      * it eats from where it is, as anywhere.
      */
     private fun seatAtCookhouse(who: Colonist, store: Store, world: World): Seat? {
         val design = store.building.design ?: return Seat(store.chest, store.building.id, null)
         val living = shared.colonies.all().flatMap(shared.colonies::colonistsOf).map { it.id }.toSet()
         seats.keys.retainAll(living)
+        val taken = seats.filterKeys { it != who.id }.values.mapNotNull { it?.way?.place }
+        shared.entrances.placesAt(world, store.chest, store.building).map { middle(world, it) }.find { it !in taken }
+            ?.let { return Seat(store.chest, store.building.id, Way(it, mayBePut = false), isInside = true) }
         val site = store.building.site
         val doors = design.parts.filterValues { it.block.endsWith("_door") }.keys
             .flatMap { door -> (-1..1).flatMap { x -> (-door.z - EDGE until 0).map { z -> site.at(door + Cell(x, 0, z)) } } }.map { it.x to it.z }.toSet()
         val places = site.placesToReach(store.chest, design).filter { (it.x to it.z) !in doors && world.canStandAt(it) }.map { middle(world, it) }
         if (places.isEmpty()) return Seat(store.chest, store.building.id, null)
-        val taken = seats.filterKeys { it != who.id }.values.mapNotNull { it?.way?.place }
         return places.find { it !in taken }?.let { Seat(store.chest, store.building.id, Way(it)) }
     }
 
-    private fun wayTo(store: Store, here: Location, world: World): Way? {
-        val design = store.building.design ?: return null
+    private fun seatAt(store: Store, here: Location, world: World, body: Body): Seat {
         val from = BlockPosition(store.chest.world, here.blockX, here.blockY, here.blockZ)
-        return world.placeFor(store.chest, store.building.site, design, from)?.let { Way(middle(world, it)) }
+        val stand = shared.entrances.standFor(world, store.chest, store.building, from, body)
+        return Seat(store.chest, store.building.id, stand?.let { Way(middle(world, it.place), mayBePut = !it.isInside) }, stand?.isInside == true)
     }
 
     private fun middle(world: World, place: BlockPosition) = Location(world, place.x + 0.5, place.y.toDouble(), place.z + 0.5)

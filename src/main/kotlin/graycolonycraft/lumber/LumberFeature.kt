@@ -28,7 +28,7 @@ internal object LumberFeature : Feature {
 
     override fun start(shared: Shared): Running {
         val workers = ByHand(shared)
-        val all = Lumberjacks(shared.plugin, shared.colonies, shared.stores, workers::add, shared.atWork) { shared.people.workerOf(it) }
+        val all = Lumberjacks(shared.plugin, shared.colonies, shared.stores, workers::add, shared.atWork, shared.entrances) { shared.people.workerOf(it) }
         val crew = workers.with(all.also { it.start() })
         return object : Running by crew {
             override fun keeps(building: Building, item: Material): Int =

@@ -28,6 +28,8 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.home.Entrances
+import graycolonycraft.home.Stand
 import graycolonycraft.life.isFoe
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.ToolLimit
@@ -85,7 +87,10 @@ internal class Waits(
 internal const val NOBODY =
     "nobody works here, because everybody has other work. More beds bring more people, or choose somebody at the Town Hall, under \"$WHO_WORKS_WHERE\""
 
-/** Where a [Labourer] works, and what it works with. [whoIs] is the one that learns by the work. [tell] tells the owner. */
+/**
+ * Where a [Labourer] works, and what it works with. [whoIs] is the one that learns by the work. [tell] tells the owner. Without [entrances] everything is
+ * done from outside.
+ */
 internal class Workshop(
     val plugin: Plugin,
     val colonies: ColonyService,
@@ -95,6 +100,7 @@ internal class Workshop(
     val hands: Hands,
     val personOf: () -> Person?,
     val whoIs: () -> Colonist? = { null },
+    val entrances: Entrances? = null,
     val tell: (String) -> Unit,
 ) {
     /** As it is now: its land may have grown. */
@@ -146,6 +152,9 @@ internal abstract class Labourer(protected val at: Workshop) {
     private var person: Person? = null
     private var way: Way? = null
     private var goal: BlockPosition? = null
+
+    /** The building in which its [way] ends. Null: that is outside. */
+    private var inside: Building? = null
     private var missing = 0
     private var bodies = 0
     private var pause = 0
@@ -286,6 +295,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         releases++
         way = null
         goal = null
+        inside = null
         hit = null
         shownOn = null
         person?.run {
@@ -552,9 +562,13 @@ internal abstract class Labourer(protected val at: Workshop) {
     }
 
     /** Whether it is beside the chest of [store]. To take or to put something ask for one of its containers, see [Store.from] and [Store.into]. */
-    protected fun isAt(world: World, store: Store): Boolean {
-        val design = store.building.design!!
-        return isAt(world, store.chest) { from -> world.placeFor(store.chest, store.building.site, design, from) }
+    protected fun isAt(world: World, store: Store): Boolean = isAt(world, store.chest, store.building)
+
+    /** Whether it stands where it can work at [block] of [building], a chest or a table: inside, when that can be. */
+    protected fun isAt(world: World, block: BlockPosition, building: Building): Boolean = goesTo(world, block, building) { from, body ->
+        val entrances = at.entrances
+        if (entrances != null) entrances.standFor(world, block, building, from, body)
+        else world.placeFor(block, building.site, building.design!!, from)?.let { Stand(it, isInside = false) }
     }
 
     /** Brings everything in its [hands] to [store], from one container with room to the next. True: they are empty. */
@@ -673,17 +687,22 @@ internal abstract class Labourer(protected val at: Workshop) {
      * Brings it to the place for [goal] that [choose] finds, with the place where it is. True when it is there. Also when there is no place: then
      * it works from where it is.
      */
-    protected fun isAt(world: World, goal: BlockPosition, choose: (BlockPosition?) -> BlockPosition?): Boolean {
+    protected fun isAt(world: World, goal: BlockPosition, choose: (BlockPosition?) -> BlockPosition?): Boolean =
+        goesTo(world, goal, null) { from, _ -> choose(from)?.let { Stand(it, isInside = false) } }
+
+    /** The same for a place that may be in [building]. Who does not get there on foot is not put there: it does its work from outside then. */
+    private fun goesTo(world: World, goal: BlockPosition, building: Building?, choose: (BlockPosition?, Body?) -> Stand?): Boolean {
         val worker = person ?: (at.personOf() ?: throw Waits(NOBODY)).also {
             if (!it.work()) throw Waits("the other work has to be finished first")
             person = it
         }
         val here = worker.body?.location?.takeIf { it.world == world }
         var now = way
-        if (now == null || this.goal != goal || !world.canStandAt(positionOf(now.place))) {
-            val place = choose(here?.let(::positionOf)) ?: return true
-            now = Way(middle(world, place)).also { way = it }
+        if (now == null || this.goal != goal || !isStillGood(world, now.place)) {
+            val stand = choose(here?.let(::positionOf), worker.body) ?: return true
+            now = Way(middle(world, stand.place), mayBePut = !stand.isInside).also { way = it }
             this.goal = goal
+            inside = building?.takeIf { stand.isInside }
             missing = 0
             bodies = 0
         }
@@ -708,8 +727,19 @@ internal abstract class Labourer(protected val at: Workshop) {
         return when (now.look(body, LOOK_TICKS)) {
             Arrival.THERE -> true
             Arrival.ON_THE_WAY -> false
-            Arrival.STUCK -> throw Waits(now.whyNot ?: "the ${at.title} can neither walk nor be moved. Please tell an administrator", told = true, ticks = Waits.SLOW)
+            Arrival.STUCK -> if (inside != null) fromOutside() else throw Waits(now.whyNot ?: "the ${at.title} can neither walk nor be moved. Please tell an administrator", told = true, ticks = Waits.SLOW)
         }
+    }
+
+    private fun isStillGood(world: World, place: Location) =
+        inside?.let { at.entrances!!.isStillGood(world, positionOf(place), it) } ?: world.canStandAt(positionOf(place))
+
+    /** At the next look it chooses a place outside. */
+    private fun fromOutside(): Boolean {
+        at.entrances!!.hasFailed(inside!!)
+        way = null
+        inside = null
+        return false
     }
 
     private fun positionOf(place: Location) = BlockPosition(place.world.key.toString(), place.blockX, place.blockY, place.blockZ)

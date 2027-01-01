@@ -105,9 +105,10 @@ internal enum class Arrival { THERE, ON_THE_WAY, STUCK }
 
 /**
  * The way of a body to [place], on foot as a [Trip] goes. Who is stuck is put there; [Arrival.STUCK] when that does not work either. Nobody is put
- * beside what hurts: then it is put near there, and tries the last bit on foot. Who is [hurried] does not try for long.
+ * beside what hurts: then it is put near there, and tries the last bit on foot. Who is [hurried] does not try for long. Where nobody [mayBePut] it is
+ * [Arrival.STUCK] as soon as the walk has failed: for who can do the same from another place.
  */
-internal class Way(val place: Location, val hurried: Boolean = false) {
+internal class Way(val place: Location, val hurried: Boolean = false, private val mayBePut: Boolean = true) {
     private var trip = Trip(place, hurried)
 
     /** Since it set off. */
@@ -138,6 +139,7 @@ internal class Way(val place: Location, val hurried: Boolean = false) {
         }
         val before = put
         if (before == null && trip.goesOn(body, here, since)) return Arrival.ON_THE_WAY
+        if (!mayBePut) return Arrival.STUCK
         if (before != null && before > GRACE && ticks > PATIENCE) return Arrival.STUCK
         if (body.putSafely(place)) {
             if (before == null) body.hasFailedToWalk(here, place)

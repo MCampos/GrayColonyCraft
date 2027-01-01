@@ -2,6 +2,8 @@ package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.herd.Pen
+import graycolonycraft.home.Entrances
+import graycolonycraft.home.Stand
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.ToolLimit
 import org.bukkit.Location
@@ -41,6 +43,9 @@ interface Body {
      * it anywhere else.
      */
     fun leaveTo(place: Location) = walkTo(place)
+
+    /** Where the way over the land to [place] ends: before the door, when it is behind one that somebody has to open. */
+    fun frontOf(place: Location): Location = place
 
     /** Whether it flees. Then it walks through water at once, and not only after a walk that has failed. */
     fun flees(yes: Boolean) = Unit
@@ -134,8 +139,9 @@ internal class Landing {
  * must not fail on a bad path. [person] is the colonist that does it; between two requests and after the job it is free.
  * [isInUse]: the building stands and only gets better, so the animals in its pen belong there. [limit] is which tools it may use now,
  * [lasting] how many times as long they last in its hands, and [learnt] hears what it has done. [builders] is whose body is that of another builder.
+ * At a chest it stands where the [entrances] say: inside, when that building is finished.
  */
-class WalkingBuilder(
+class WalkingBuilder internal constructor(
     private val plugin: Plugin,
     private val worldId: UUID,
     private val site: Site,
@@ -146,11 +152,15 @@ class WalkingBuilder(
     private val limit: () -> ToolLimit = { ToolLimit.NONE },
     private val lasting: () -> Double = { 1.0 },
     private val builders: (LivingEntity) -> Body? = { null },
+    private val entrances: () -> Entrances? = { null },
     private val learnt: (Act) -> Unit = {},
 ) : Builder {
     /** [site] with its [blueprint] is the building that [block] belongs to: the one that goes up, or the one with the chest. */
-    private class Request(val block: BlockPosition, val site: Site, val blueprint: Blueprint, val answer: (Boolean) -> Unit) {
+    private class Request(val block: BlockPosition, val site: Site, val blueprint: Blueprint, val house: Building? = null, val answer: (Boolean) -> Unit) {
         lateinit var place: BlockPosition
+
+        /** The [place] is in the [house]. Nobody is put there: when it does not get there on foot, it does its work from outside. */
+        var isInside = false
         var ticks = 0
 
         /** For how long there has been no body: now, and all in all. */
@@ -197,10 +207,10 @@ class WalkingBuilder(
     private var moves = 0
     private var fromAfar = 0
 
-    override fun goTo(place: BlockPosition, answer: (Boolean) -> Unit) = begin(Request(place, site, blueprint, answer))
+    override fun goTo(place: BlockPosition, answer: (Boolean) -> Unit) = begin(Request(place, site, blueprint, answer = answer))
 
     override fun goToChest(chest: BlockPosition, building: Building, answer: (Boolean) -> Unit) =
-        begin(Request(chest, building.site, building.design!!, answer))
+        begin(Request(chest, building.site, building.design!!, building, answer))
 
     private fun begin(new: Request) {
         val answer = new.answer
@@ -216,8 +226,9 @@ class WalkingBuilder(
                 workFromAfar(world, new)
             } else {
                 task = plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), 1, LOOK_TICKS.toLong())
-                new.place = stand
-                new.trip = Trip(stand.middle(world))
+                new.place = stand.place
+                new.isInside = stand.isInside
+                new.trip = Trip(stand.place.middle(world))
                 request = new
             }
         }
@@ -278,20 +289,15 @@ class WalkingBuilder(
             goOnWithoutBody("it neither walked nor could be moved to ${now.place.run { "$x, $y, $z" }}", null)
             return false
         }
-        if (!world.canStandAt(now.place)) {
-            // Somebody has built there meanwhile, or taken the ground away.
-            val other = placeFor(now, world)
-            if (other == null) {
-                fromAfar++
-                workFromAfar(world, now)
-                return true
-            }
-            now.place = other
-            now.trip.goal = other.middle(world)
+        if (now.isInside && now.stuckAt != null) {
+            entrances()?.hasFailed(now.house!!)
             now.stuckAt = null
-            now.put = false
-            now.settling = 0
-            now.looking = 0
+            now.without = 0
+            return isElsewhere(now, world)
+        }
+        if (if (now.isInside) entrances()?.isStillGood(world, now.place, now.house!!) != true else !world.canStandAt(now.place)) {
+            // Somebody has built there meanwhile, or taken the ground away.
+            if (isElsewhere(now, world)) return true
         }
         val place = now.place.middle(world)
         val body = body
@@ -312,7 +318,7 @@ class WalkingBuilder(
         val near = level && away < NEARLY_THERE
         // Nobody is put beside what hurts, not for the last bit either. Then it works from where it has come on foot, if that is out of the site.
         val hurts = near && world.harmBeside(now.place) != null
-        val arrived = level && away < THERE || hurts && site.isBeside(blueprint, here.x, here.z, HALF_WIDTH)
+        val arrived = level && away < (if (now.isInside) NEARLY_THERE else THERE) || hurts && site.isBeside(blueprint, here.x, here.z, HALF_WIDTH)
         when {
             // First, so that it is not put down for the last bit, and does not set off again in the air.
             now.landing.isAwaited(body, here, place, LOOK_TICKS) -> Unit
@@ -335,6 +341,7 @@ class WalkingBuilder(
             }
             // It may still walk to where it wanted to go before.
             now.stuckAt == null && now.trip.goesOn(body, here, LOOK_TICKS) -> Unit
+            now.isInside -> now.stuckAt = now.ticks
             else -> {
                 if (now.stuckAt == null) now.stuckAt = now.ticks
                 if (!body.putSafely(place)) {
@@ -388,8 +395,29 @@ class WalkingBuilder(
         animal.teleport(place.apply { yaw = animal.location.yaw })
     }
 
-    private fun placeFor(now: Request, world: World) =
-        world.placeFor(now.block, now.site, now.blueprint, body?.location?.position(now.block.world))
+    private fun placeFor(now: Request, world: World): Stand? {
+        val from = body?.location?.position(now.block.world)
+        if (now.house != null) entrances()?.let { return it.standFor(world, now.block, now.house, from, body) }
+        return world.placeFor(now.block, now.site, now.blueprint, from)?.let { Stand(it, isInside = false) }
+    }
+
+    /** It goes to another place for the same block. True: there is none, and it does it from where it is. */
+    private fun isElsewhere(now: Request, world: World): Boolean {
+        val other = placeFor(now, world)
+        if (other == null) {
+            fromAfar++
+            workFromAfar(world, now)
+            return true
+        }
+        now.place = other.place
+        now.isInside = other.isInside
+        now.trip.goal = other.place.middle(world)
+        now.stuckAt = null
+        now.put = false
+        now.settling = 0
+        now.looking = 0
+        return false
+    }
 
     /** False: beside the site there is no place for a new one where nothing hurts. */
     private fun replaceBody(now: Request, world: World): Boolean {

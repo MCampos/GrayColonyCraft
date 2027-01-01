@@ -17,6 +17,7 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.ToolCopies
 import graycolonycraft.feature.WorkNow
 import graycolonycraft.feature.Workshop
+import graycolonycraft.home.Entrances
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Tag
@@ -50,6 +51,7 @@ internal class Lumberjacks(
     private val begins: (Building, Labourer) -> Unit = { _, _ -> },
     /** The huts whose lumberjack has its things in its hands: a copy of them must not drop, see [LeftBehind]. */
     private val atWork: MutableSet<UUID> = HashSet(),
+    private val entrances: Entrances? = null,
     private val personOf: (Building) -> Person?,
 ) : Running, Listener {
     private class Work(val colony: Colony, val hut: Building, val load: Load, val hands: Hands, val lumberjack: Lumberjack)
@@ -131,7 +133,7 @@ internal class Lumberjacks(
         val hands = LeftBehind.takeUp(plugin, world, hut.id, keepsTool = true)?.also { toSave += world }
             ?: read { Hands.takeFrom(world, handsOf(colony))?.also { LeftBehind.keepTool(world, hut.id, hut.corner, it) } } ?: Hands()
         atWork += hut.id
-        val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }, { colonies.workerOf(hut) }) { reason ->
+        val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }, { colonies.workerOf(hut) }, entrances) { reason ->
             plugin.logger.info("The lumberjack of the colony ${colony.id} waits. The owner was told: $reason")
             val message = "The lumberjack waits: $reason. Work goes on by itself as soon as possible."
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))

@@ -1,7 +1,6 @@
 package graycolonycraft.smelt
 
 import graycolonycraft.building.counted
-import graycolonycraft.building.placeFor
 import graycolonycraft.cook.FIRE
 import graycolonycraft.craft.Crafter
 import graycolonycraft.craft.Desk
@@ -158,7 +157,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
         return false
     }
 
-    private fun isAt(world: World, oven: Seen) = isAt(world, oven.place) { from -> world.placeFor(oven.place, at.building.site, at.building.design!!, from) }
+    private fun isAt(world: World, oven: Seen) = isAt(world, oven.place, at.building)
 
     private fun empty(world: World, oven: Seen) {
         doing = "the ${at.title} takes things out of an oven"
