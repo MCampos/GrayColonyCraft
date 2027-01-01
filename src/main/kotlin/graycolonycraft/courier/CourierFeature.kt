@@ -1,5 +1,6 @@
 package graycolonycraft.courier
 
+import graycolonycraft.building.Building
 import graycolonycraft.building.Job
 import graycolonycraft.building.Workplace
 import graycolonycraft.building.designs.COURIERS_HUT_LEVELS
@@ -39,6 +40,11 @@ internal object CourierFeature : Feature {
         }
         return object : Running by crew {
             override fun about(colonist: Colonist): List<String> = crew.about(colonist) + listOfNotNull(couriers.lineOf(colonist))
+
+            override fun hasMoved(before: Building, now: Building) {
+                crew.hasMoved(before, now)
+                couriers.hasMoved(now)
+            }
         }
     }
 }

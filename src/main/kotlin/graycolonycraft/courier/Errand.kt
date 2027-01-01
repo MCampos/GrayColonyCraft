@@ -5,7 +5,18 @@ import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 
 /** One way of a courier: so many [items] and perhaps a [tool] out of the containers of [from] into those of [to]. */
-internal class Errand(val from: Building, val to: Building, val items: MutableMap<Material, Int>, var tool: ItemStack? = null) {
+internal class Errand(from: Building, to: Building, val items: MutableMap<Material, Int>, var tool: ItemStack? = null) {
+    var from: Building = from
+        private set
+    var to: Building = to
+        private set
+
+    /** One of the two may be [now] at another place. */
+    fun hasMoved(now: Building) {
+        if (from.id == now.id) from = now
+        if (to.id == now.id) to = now
+    }
+
     /** It has taken what there was, and brings it. */
     var isLoaded = false
 

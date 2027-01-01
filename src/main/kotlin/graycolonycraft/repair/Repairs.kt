@@ -73,6 +73,14 @@ internal class Repairs(private val shared: Shared) : Running {
         server.scheduler.runTaskTimer(shared.plugin, Runnable(::guardedStep), 1, 1)
     }
 
+    /** What was missing at the old place is not missing at the new one. */
+    override fun hasMoved(before: Building, now: Building) {
+        if (look?.building?.id == now.id) look = null
+        seen -= now.id
+        known -= now.id
+        server.worlds.find { it.key.toString() == now.corner.world }?.let { setTold(it, now.id, false) }
+    }
+
     private fun guardedStep() = try {
         step()
     } catch (e: Exception) {

@@ -131,6 +131,12 @@ internal interface Running {
     /** The owner sends [who] to another place in a moment; it still has its job. Whoever works with it lets go of it, and its things stay for the next one. */
     fun handsOver(who: Colonist) = Unit
 
+    /**
+     * A building has another place from this tick on: it was as [before] and is as [now], with the same id. Whoever goes by its old place forgets that, and nobody in
+     * its colony walks on to a chest there. What lies in the old chests goes over right after this. It can come again after a start, and then changes nothing.
+     */
+    fun hasMoved(before: Building, now: Building) = Unit
+
     /** The tools in the hands of its workers are in the data of the world after this, saved when one has come or gone. It does not throw, see [ToolCopies]. */
     fun keepTools() = Unit
 

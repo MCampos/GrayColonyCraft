@@ -166,6 +166,20 @@ class Builds internal constructor(
     /** What somebody does in a finished building, or what he waits for; null when nobody works there. For [state]. */
     var workIn: (Building) -> String? = { null }
 
+    /** Why the finished new place of a building that moves has not taken over yet; null when nobody knows. For [state]. */
+    internal var whyNotMoved: (Building) -> String? = { null }
+
+    /** Whether the blocks of the finished [building] are on the disk for sure, and nothing is ordered for it just now. */
+    internal fun isWritten(building: Building): Boolean = building.id !in rising && unwritten.keys.none { it.id == building.id }
+
+    /** A building of [colony] is at another place. Its builders let go of what they are at, and ask anew where things are. */
+    internal fun hasMoved(colony: Colony) {
+        for (post in orders.postsOf(colony)) {
+            letGo(post)
+            loads.handsOver(post)
+        }
+    }
+
     /**
      * The unfinished buildings in the order in which the builder takes them: as they were ordered, so what it is at stays first until it is finished or
      * given up. Only a Builder's Hut that is not in use yet goes before all others, because it pays for them. Last what this version does not know.
@@ -178,7 +192,7 @@ class Builds internal constructor(
     private var lastOrder: Instant = colonies.all().flatMap(colonies::buildingsOf).maxOfOrNull { it.orderedAt } ?: Instant.EPOCH
 
     /** When an order counts as given that is given now: after all others, also when two come at once or somebody has set the clock back. */
-    private fun timeOfOrder(): Instant =
+    internal fun timeOfOrder(): Instant =
         maxOf(Instant.now().truncatedTo(ChronoUnit.MILLIS), lastOrder.truncatedTo(ChronoUnit.MILLIS).plusMillis(1)).also { lastOrder = it }
 
     /**
@@ -222,7 +236,7 @@ class Builds internal constructor(
     private fun isBuildersHut(building: Building) = building.type == Blueprints.BUILDERS_HUT.name
 
     /** Whether the builder has something to do there: it goes up, or it is mended. That one is in use, see [Building.isInUse]. */
-    fun isUnfinished(building: Building) = building.state != BuildingState.FINISHED
+    fun isUnfinished(building: Building) = building.state == BuildingState.UNDER_CONSTRUCTION || building.state == BuildingState.UNDER_REPAIR
 
     /** Goes on with every stored building that is not finished. Once, at the start of the plugin. */
     fun resume() {
@@ -287,7 +301,7 @@ class Builds internal constructor(
         site: Site,
         refused: (String) -> Unit,
         started: (BuildJob) -> Unit,
-    ) = start(owner, colony, blueprint, site, null, refused, started)
+    ) = start(owner, colony, blueprint, site, null, refused, started = started)
 
     /** The same for who has seen in [shown] what of his the builder takes down. When that is more by now, nothing is built. */
     internal fun start(
@@ -297,9 +311,11 @@ class Builds internal constructor(
         site: Site,
         shown: Groundwork?,
         refused: (String) -> Unit,
+        /** This building is to move there: the builder puts the core down too, and it costs nothing. Its old one goes at the end. */
+        moves: Building? = null,
         started: (BuildJob) -> Unit,
     ) {
-        val (refusal, ground) = look(owner.world, site, blueprint, colony)
+        val (refusal, ground) = look(owner.world, site, blueprint, colony, moves)
         if (refusal != null) return refused(refusal)
         if (!ground.isWithin(shown)) return refused("Something stands here now that may be yours. Look again at what will be taken down.")
         val now = timeOfOrder()
@@ -313,13 +329,14 @@ class Builds internal constructor(
             state = BuildingState.UNDER_CONSTRUCTION,
             createdAt = now,
             style = blueprint.style,
+            replaces = moves?.id,
         )
         // Before the job looks for it.
         ground.clear.keys.forEach { PlacedGround.confirm(owner.world.blockAt(it)) }
         if (!ground.isEmpty) ground.writeTo(owner.world, building.id)
         val job = newJob(building, colony, blueprint)
         job.prepare(owner.world)
-        if (blueprint.core != null) {
+        if (blueprint.core != null && moves == null) {
             owner.world.putCoreDown(site, blueprint, owner)?.let {
                 job.stop()
                 Groundwork.forget(owner.world, building.id)
@@ -345,10 +362,10 @@ class Builds internal constructor(
                         refused(
                             if (result == StoreResult.FAILED) {
                                 "The ${blueprint.title} could not be saved, so nothing is built. Please try again later." +
-                                    howToGetBack(blueprint)
+                                    (if (moves == null) howToGetBack(blueprint) else "")
                             } else {
                                 // Nobody knows whether it is in the database.
-                                DATABASE_OFF + (blueprint.core?.let { " " + staysShut(it.item) } ?: "")
+                                DATABASE_OFF + (blueprint.core?.takeIf { moves == null }?.let { " " + staysShut(it.item) } ?: "")
                             },
                         )
                     }
@@ -365,6 +382,7 @@ class Builds internal constructor(
         if (!knowsAll()) return DATABASE_OFF
         if (now.state == BuildingState.UNDER_REPAIR) return "The $title is being repaired."
         if (isUnfinished(now) || now.id in rising) return "The $title is not finished."
+        if (colonies.otherPlaceOf(now)?.let { it.state != BuildingState.TAKEN_DOWN } == true) return "The $title is moving. It can be upgraded at its new place."
         val higher = Blueprints.of(now.type, now.level + 1, now.style) ?: return "The $title already has the highest level."
         val lower = now.blueprint ?: return "This version of the plugin does not know the level of the $title."
         if (world.key.toString() != now.corner.world) return "The $title is in another world."
@@ -686,7 +704,7 @@ class Builds internal constructor(
         val job = jobs[building.id]
         return when (building.state) {
             BuildingState.TAKEN_DOWN -> "being taken down" + ((job?.waiting ?: idle[building.id])?.let { ", waits: $it" } ?: "")
-            BuildingState.FINISHED -> "finished" +
+            BuildingState.FINISHED -> if (building.replaces != null) "finished" + whyNotMoved(building)?.let { ", waits: $it" }.orEmpty() else "finished" +
                 ((workIn(building) ?: if (isBuildersHut(building)) orders.postsOf(colonyOf(building)).find { it.hut?.id == building.id }?.let(loads::stateOf) else null)?.let { ", $it" } ?: "")
             BuildingState.UNDER_CONSTRUCTION, BuildingState.UNDER_REPAIR ->
                 (if (building.state == BuildingState.UNDER_REPAIR) "under repair" else "under construction") +
@@ -771,24 +789,36 @@ class Builds internal constructor(
     fun refusal(world: World, site: Site, blueprint: Blueprint, colony: Colony): String? = look(world, site, blueprint, colony).first
 
     /** The [refusal], and without one what has to be done to the ground first. The old designs without a core need a free and flat place. */
-    internal fun look(world: World, site: Site, blueprint: Blueprint, colony: Colony): Pair<String?, Groundwork> {
-        whyNoPlace(world, site, blueprint, colony)?.let { return it to Groundwork() }
+    internal fun look(world: World, site: Site, blueprint: Blueprint, colony: Colony, moves: Building? = null): Pair<String?, Groundwork> {
+        (moves?.let(::whyNotMove) ?: whyNoPlace(world, site, blueprint, colony, moves))?.let { return it to Groundwork() }
         if (blueprint.core == null) return whyNotFree(world, site, blueprint) to Groundwork()
         val surveyor = Surveyor(world, site, blueprint, colonies.buildingsOf(colony), colony.claim)
         return surveyor.refusal() to surveyor.work
     }
 
-    private fun whyNoPlace(world: World, site: Site, blueprint: Blueprint, colony: Colony): String? {
+    /** Why [building] cannot begin to move now, wherever to. Null: it can. */
+    internal fun whyNotMove(building: Building): String? {
+        val title = title(building)
+        val now = colonies.buildingsOf(colonyOf(building)).find { it.id == building.id } ?: return "The $title is no longer there."
+        if (!knowsAll()) return DATABASE_OFF
+        colonies.otherPlaceOf(now)?.let {
+            return if (it.state == BuildingState.TAKEN_DOWN) "What is left of the $title at another place has to be taken down first." else "The $title is moving already."
+        }
+        if (now.state == BuildingState.UNDER_REPAIR) return "The $title is being repaired."
+        return if (isUnfinished(now) || now.id in rising) "The $title is not finished." else null
+    }
+
+    private fun whyNoPlace(world: World, site: Site, blueprint: Blueprint, colony: Colony, moves: Building? = null): String? {
         if (!knowsAll()) return DATABASE_OFF
         if (world.key.toString() != site.world) return "This place is in another world."
         // Of the old ones without a core there may be more, but only one goes up. Small farms do not count.
-        val same = colonies.buildingsOf(colony).filter { it.type == blueprint.name && it.style != Styles.SMALL && (blueprint.core != null || !it.isInUse) }
+        val same = colonies.buildingsOf(colony).filter { it.type == blueprint.name && it.replaces == null && it.style != Styles.SMALL && (blueprint.core != null || !it.isInUse) }
         val most = Features.most(blueprint.name)
         // It pays for the others, and its builder builds them.
         if (most > 1 && blueprint.name == Blueprints.BUILDERS_HUT.name && same.isNotEmpty() && same.none { it.isInUse }) {
             return "Your first ${blueprint.title} has to be finished before you can build another one."
         }
-        if (same.size >= most) {
+        if (moves == null && same.size >= most) {
             if (most > 1) return "Your colony already has $most of the ${blueprint.title}. There can be no more."
             val place = middleOf(same.first())
             return "Your colony already has a ${blueprint.title}, at ${place.x}, ${place.y}, ${place.z}. There can be only one."

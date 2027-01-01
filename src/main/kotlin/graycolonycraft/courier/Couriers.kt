@@ -155,6 +155,13 @@ internal class Couriers(private val shared: Shared) : Carrier {
     /** Who comes to [to] stands still for so many [ticks]. They do not count for those who wait there. */
     fun waitLonger(to: Building, ticks: Int) = wants.values.filter { it.to.id == to.id }.forEach { it.since = minOf(now, it.since + ticks) }
 
+    /** [now] is at another place. Who lacks something there asks again. */
+    fun hasMoved(now: Building) {
+        surveys.remove(now.colony)
+        wants.values.removeIf { it.to.id == now.id }
+        all.values.filter { it.colony.id == now.colony }.forEach { it.hasMoved(now) }
+    }
+
     // ---- What becomes of an errand
 
     /** So much of [type] is now where the [errand] has brought it. The answer is how many stacks of it were worth the way: none when it only goes back. */

@@ -73,8 +73,8 @@ internal object HutSignFeature : Feature {
     override fun start(shared: Shared): Running = HutSigns(shared)
 }
 
-/** Whether a building of this type gets a sign. */
-internal fun hasSign(building: Building): Boolean = building.type in Features.workplaces
+/** Whether [building] gets a sign. Of one that moves only the place where somebody works has it. */
+internal fun hasSign(building: Building): Boolean = building.replaces == null && building.type in Features.workplaces
 
 /** What waits for the owner in [building]: the matters of the building itself first, then what its [workers] need. */
 internal fun Shared.mattersOf(building: Building, workers: List<Colonist>): List<Call> =
@@ -291,6 +291,29 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         track.hasNoPlace = false
         track.searchAt = 0
         return true
+    }
+
+    /** Its sign goes, and what has happened there is in the chunk of the new place from now on. */
+    override fun hasMoved(before: Building, now: Building) {
+        if (!hasSign(now)) return
+        val world = worldOf(now) ?: return
+        val signs = before.blueprint?.signPlaces().orEmpty().map { before.site.at(it.cell) }.filter { it.isLoaded(world) }
+        signs.forEach { remove(world.blockAt(it), now.id) }
+        tracks[now.id]?.let { track ->
+            track.building = now
+            if (track.sign in signs) track.sign = null
+            track.searchAt = 0
+        }
+        val (from, to) = Notebook.chunkOf(world, before.corner) to Notebook.chunkOf(world, now.corner)
+        if (from == null || to == null) return
+        val old = Notebook.of(from, now.id)
+        if (from.x == to.x && from.z == to.z) {
+            if (old.sign in signs) old.copy(sign = null).writeTo(to, now.id)
+            return
+        }
+        if (old == Notebook()) return
+        old.copy(sign = Notebook.of(to, now.id).sign).with("Moved to a new place", System.currentTimeMillis()).writeTo(to, now.id)
+        Notebook.remove(from, now.id)
     }
 
     private fun remove(block: Block, building: UUID) {

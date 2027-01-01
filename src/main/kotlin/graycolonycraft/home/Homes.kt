@@ -54,7 +54,7 @@ internal class Homes(
 
     private fun houseIn(building: Building): House? {
         val design = homeDesignOf(building) ?: return null
-        return houses[building.id]?.takeIf { it.design === design } ?: House(building, design).also { houses[building.id] = it }
+        return houses[building.id]?.takeIf { it.design === design && it.building.isAtPlaceOf(building) } ?: House(building, design).also { houses[building.id] = it }
     }
 
     /** The oldest first. Who has a home keeps it as long as there is a bed for him, also while it is not in use for a time. */
