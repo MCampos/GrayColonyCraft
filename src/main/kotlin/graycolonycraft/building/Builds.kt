@@ -248,7 +248,10 @@ class Builds internal constructor(
 
     /** Goes on with every stored building that is not finished. Once, at the start of the plugin. */
     fun resume() {
-        colonies.all().forEach { colony -> inTurn(colony).forEach { resume(it, colony) } }
+        colonies.all().forEach { colony ->
+            inTurn(colony).forEach { resume(it, colony) }
+            orders.look(colony)
+        }
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::storeWritten), 1, 1)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(missing::tick), 1, 1)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable { colonies.all().forEach(orders::look) }, 1, LOOK_TICKS)
@@ -326,6 +329,7 @@ class Builds internal constructor(
         val colony = colonyOf(building)
         val blueprint = building.blueprint ?: return
         jobs[building.id] = newJob(building, colony, blueprint).also { it.start() }
+        orders.look(colony)
         plugin.logger.info("${name(building, colony)} is taken down")
     }
 
@@ -389,6 +393,7 @@ class Builds internal constructor(
             worldOf(now)?.persistentDataContainer?.remove(goingUp(now))
             unwritten += waiting
             if (wasAtWork) now.blueprint?.let { jobs[now.id] = newJob(now, colony, it).also(BuildJob::start) }
+            orders.look(colony)
             tell(colony, if (result == StoreResult.FAILED) "This could not be saved, so the $title goes on. Please try again later." else DATABASE_OFF, NamedTextColor.RED)
         }
         orders.look(colony)
@@ -505,6 +510,7 @@ class Builds internal constructor(
         colonies.add(building) { result ->
             when (result) {
                 StoreResult.STORED -> {
+                    orders.look(colony)
                     if (job.start()) started(job)
                 }
                 else -> {
@@ -609,6 +615,7 @@ class Builds internal constructor(
                 val job = newJob(ordered, colony, ordered.blueprint!!)
                 if (world.hasLoaded(ordered.site, job.blueprint)) job.prepare(world)
                 jobs[ordered.id] = job
+                orders.look(colony)
                 if (job.start()) started(job)
             } else {
                 unwritten += waiting
@@ -635,7 +642,8 @@ class Builds internal constructor(
         val all = (orders.of(colony) + ready).ifEmpty { return "Nothing is being built in your colony." }
         val building = if (number == null) {
             if (all.size > 1 && !orders.isByTheList(colony)) return list(colony, all)
-            all.first().building
+            // One that is just being cancelled, or could not be, is at nobody's any more. It is still the first: nobody ends the next one by asking twice.
+            inTurn(colony).firstOrNull() ?: all.first().building
         } else {
             val shown = listed[colony.id] ?: return list(colony, all)
             all.find { it.building.id == shown.getOrNull(number - 1) }?.building ?: return "There is no number $number any more, so nothing was cancelled. ${list(colony, all)}"
@@ -792,7 +800,8 @@ class Builds internal constructor(
     private fun whyNobodyIsAt(building: Building, colony: Colony, turn: List<Building>): String {
         val others = orders.of(colony, turn).filter { it.post != null && it.building.id != building.id }.map { "the ${title(it.building)}" }
         val now = if (others.size > 1) "the builders are building ${others.inOneList()}" else "the builder is building ${others.firstOrNull() ?: "something else"}"
-        if (!orders.wasLeft(building)) return "$now first"
+        // In the order of the list he would not be there yet anyway.
+        if (!orders.wasLeft(building) || orders.wasPassedOver(building) && turn.takeWhile { it.id != building.id }.any { orders.holderOf(it, colony) != null }) return "$now first"
         // No more than the first one by its name: each new text is a message to the owner.
         val lacks = orders.leftFor(building).let { all -> all.firstOrNull()?.let { " for lack of ${manyOf(it.key.key)}" + if (all.size > 1) " and more" else "" } }.orEmpty()
         return "it could not go on$lacks, and meanwhile $now"

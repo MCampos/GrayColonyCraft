@@ -129,6 +129,10 @@ class BuildJob internal constructor(
     /** How often in a row somebody has stood where the next block comes. */
     private var crowded = 0
 
+    /** It has not tried anything yet. Who was asked to build is the only one there is, or the first of several. */
+    internal var isFresh = true
+        private set
+
     /** The builder has been at the chest for this building. Before that it may still carry what is left of another one. */
     private var stocked = false
 
@@ -206,6 +210,7 @@ class BuildJob internal constructor(
     }
 
     private fun attempt() {
+        isFresh = false
         nextTryIn(STEP_TICKS)
         // First, so that the reason is the right one, also while the builder is on its way.
         val (world, _) = ready() ?: return

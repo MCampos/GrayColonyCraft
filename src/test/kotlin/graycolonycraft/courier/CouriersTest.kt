@@ -1155,6 +1155,9 @@ internal class CouriersTest {
     fun `the builder's hut gets what the building needs before all else, and gives away only what no building needs`() {
         val site = site(Blueprints.LUMBERJACKS_HUT, -40, 30)
         begin(mill, warehouse, hut, builders, site)
+        // Nobody uses anything up.
+        builder = NobodyBuilds
+        shared.builds.resume()
         val needs = site.blueprint!!.let { design -> design.steps.filter { it !== design.core }.groupingBy { plain(it.item).type }.eachCount() }
         val (first, count) = needs.entries.first()
         give(warehouse, first, count + 50)
@@ -1243,7 +1246,7 @@ internal class CouriersTest {
         // The blocks of the builder come out of the chest without him beside it, so nothing is compared here.
         fun run(what: String, most: Int = 20000, done: () -> Boolean) {
             repeat(most) { if (done()) return else { server.scheduler.performOneTick(); bodies.forEach { it.tick() } } }
-            assertTrue(done()) { "$what: ${builds.state(first)}; ${builds.state(second)}; ${stateOf(hut)}" }
+            assertTrue(done()) { "$what: ${builds.state(first)}; ${builds.state(second)}; ${stateOf(hut)}; ${messages()}" }
         }
         (cost - torch).forEach { (type, count) -> give(builders, type, count) }
         builds.resume()

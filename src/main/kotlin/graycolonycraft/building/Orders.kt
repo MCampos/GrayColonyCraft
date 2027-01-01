@@ -34,8 +34,8 @@ internal class Orders(
     private val needed: (Building) -> Map<Material, Int>?,
     private val handsOf: (BuildPost) -> Hands?,
 ) {
-    /** What an order that was left, or passed over, was waiting for, and until when nobody tries it again. */
-    private class Left(val short: MutableSet<Material>, val until: Int)
+    /** What an order that was left, or passed over, was waiting for, and until when nobody tries it again. [wasBegun]: somebody was there. */
+    private class Left(val short: MutableSet<Material>, val until: Int, val wasBegun: Boolean)
 
     /** By the id of the post: the id of the building. */
     private val held = HashMap<UUID, UUID>()
@@ -56,11 +56,11 @@ internal class Orders(
     /** Those with somebody. When nobody builds at all, the first one: then its order says so. */
     fun manned(colony: Colony): List<BuildPost> = postsOf(colony).let { all -> all.filter { it.worker != null }.ifEmpty { all.take(1) } }
 
-    /** Whether there is one builder in [colony], who is at the first order of the list, and none was left or passed over. */
+    /** Whether there is one builder in [colony], who is at the first order of the list, and he has left none. */
     fun isByTheList(colony: Colony): Boolean {
         val post = manned(colony).singleOrNull() ?: return false
         val open = inTurn(colony).filter { it.id in jobs }
-        return held[post.id] == open.firstOrNull()?.id && open.none(::wasLeft)
+        return held[post.id] == open.firstOrNull()?.id && open.none { wasLeft(it) && !wasPassedOver(it) }
     }
 
     /** All orders of [colony]: first those that somebody is at, then the others, each in the order of the list. */
@@ -86,10 +86,13 @@ internal class Orders(
     /** Whether somebody has gone away from [building], or passed it over, because it waits for something. */
     fun wasLeft(building: Building) = building.id in left
 
+    /** Whether [building] could not be begun when its turn came, and nobody has been there since. */
+    fun wasPassedOver(building: Building) = left[building.id]?.wasBegun == false
+
     /** The material for which [building] was left or passed over, the first that was lacking first. */
     fun leftFor(building: Building): List<Material> = left[building.id]?.short.orEmpty().toList()
 
-    /** Gives each free builder something to do. Once a second for each colony, and as soon as one has come free. */
+    /** Gives each free builder something to do. Once a second for each colony, and as soon as an order comes or ends. */
     fun look(colony: Colony) {
         val posts = manned(colony)
         val open = inTurn(colony).filter { it.id in jobs }
@@ -98,14 +101,14 @@ internal class Orders(
             val now = open.find { it.id == held[post.id] }
             val free = open.filter { it.id !in held.values }
             if (now == null) {
-                give(post, free.find { canGoOn(post, it) } ?: free.firstOrNull() ?: continue)
+                give(post, free.find { canGoOn(post, it) } ?: free.firstOrNull() ?: continue, isAlone = posts.size == 1)
             } else if (post.hut == null && payerOfAll(free) != null && (isStuck(now) || lacking(post, now) == null)) {
                 jobs.getValue(now.id).changeBuilder()
                 give(post, payerOfAll(free)!!)
             } else if (isStuck(now)) {
                 val other = free.find { canGoOn(post, it) } ?: continue
                 val lacks = jobs.getValue(now.id).lacks?.let { plain(it.first).type }
-                left[now.id] = Left(listOfNotNull(lacks).toCollection(LinkedHashSet()), if (lacks == null) server.currentTick + NOT_AGAIN else 0)
+                left[now.id] = Left(listOfNotNull(lacks).toCollection(LinkedHashSet()), if (lacks == null) server.currentTick + NOT_AGAIN else 0, wasBegun = true)
                 // Or he would be asked for there too.
                 jobs.getValue(now.id).changeBuilder()
                 give(post, other)
@@ -133,11 +136,12 @@ internal class Orders(
         }
     }
 
-    private fun give(post: BuildPost, building: Building) {
+    private fun give(post: BuildPost, building: Building, isAlone: Boolean = false) {
         held[post.id] = building.id
         left.remove(building.id)
-        // The job may still have another builder, or know this one from before he was elsewhere.
-        jobs.getValue(building.id).begin()
+        val job = jobs.getValue(building.id)
+        // It may still have another builder, or know this one from before he was elsewhere.
+        if (!isAlone || !job.isFresh) job.begin()
     }
 
     private fun canGoOn(post: BuildPost, building: Building): Boolean {
@@ -145,7 +149,7 @@ internal class Orders(
         if (before != null && server.currentTick < before.until) return false
         val short = lacking(post, building) ?: return false
         // What comes of it from now on is kept for it, or orders that come later could use it up for ever.
-        if (short.isNotEmpty()) left.getOrPut(building.id) { Left(LinkedHashSet(), 0) }.short += short
+        if (short.isNotEmpty()) left.getOrPut(building.id) { Left(LinkedHashSet(), 0, wasBegun = false) }.short += short
         return short.isEmpty()
     }
 

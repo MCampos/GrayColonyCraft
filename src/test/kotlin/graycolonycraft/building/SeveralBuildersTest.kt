@@ -171,7 +171,7 @@ internal class SeveralBuildersTest {
         stores.instead = { building, own ->
             Several(own.name, own, { own.from + service.buildingsOf(colony).filter { it.type == small.name && it.isInUse && it.id != building.id }.flatMap { stores.containersOf(world, it) } })
         }
-        builds = Builds(plugin, service, { 6000 }, stores) { world, site, _ -> Carrier(builds.builderAt(site)?.id, builds.handsAt(world, site)) }
+        builds = Builds(plugin, service, { 6000 }, stores) { world, site, _ -> builds.builderAt(site).let { if (it == null) NobodyBuilds else Carrier(it.id, builds.handsAt(world, site)) } }
         builds.resume()
     }
 
@@ -295,13 +295,14 @@ internal class SeveralBuildersTest {
         until("three are as far as they come") { orders.take(3).all { standingAt(it).isNotEmpty() } && "has no torch" in builds.state(orders[2]) }
         assertTrue(standingAt(orders[3]).isEmpty())
         give(hut, cost)
-        // There are torches for one. They are for the one that is first in the list, and nobody begins the last one with its things before.
+        // There are torches for one. They are for the one that is first in the list.
         until("the first stands") { isReady(orders[0]) }
         assertTrue(orders.drop(1).none { (standingAt(it)[torch] ?: 0) > 0 })
         give(hut, mapOf(torch to 3 * cost.getValue(torch)))
         val done = mutableListOf<UUID>()
         until("all stand", 40000) { orders.filter { isReady(it) && it.id !in done }.forEach { done += it.id }; done.size == 4 }
-        assertEquals(orders.map { it.id }, done)
+        // While the two in between waited, he went on with the last one.
+        assertEquals(listOf(0, 3, 1, 2).map { orders[it].id }, done)
     }
 
     @Test
@@ -321,7 +322,7 @@ internal class SeveralBuildersTest {
         assertEquals(emptyList<String>(), read())
         assertTrue("for lack of torches" in builds.state(orders[0]), builds.state(orders[0]))
         assertTrue("has no torch" in builds.state(orders[1]), builds.state(orders[1]))
-        assertTrue("for lack of " in builds.state(orders[2]), builds.state(orders[2]))
+        assertTrue("the builder is building the Lumberjack's Hut #2 first" in builds.state(orders[2]), builds.state(orders[2]))
     }
 
     @Test
@@ -337,7 +338,7 @@ internal class SeveralBuildersTest {
         assertEquals(before, walks)
         assertEquals(only.id, heldBy(hut))
         give(hut, mapOf(torch to cost.getValue(torch)))
-        until("it stands", 2000) { isReady(only) }
+        until("it stands") { isReady(only) }
     }
 
     @Test
@@ -420,12 +421,44 @@ internal class SeveralBuildersTest {
     }
 
     @Test
+    fun `a half-built next level of the only Builder's Hut is left as it is, and the hut pays for what comes meanwhile`() {
+        val hut = hut(0)
+        small.steps.filter { it !== small.core }.forEach { step ->
+            step.parts.forEach { (cell, part) -> world.blockAt(hut.site.at(cell)).type = Material.matchMaterial(part.block)!! }
+        }
+        val higher = hut.copy(level = 2, state = BuildingState.UNDER_CONSTRUCTION, orderedAt = Instant.EPOCH.plusSeconds(created++))
+        val next = order(0)
+        begin(listOf(higher), listOf(next))
+        val needed = builds.missingItems(world, higher).groupingBy { plain(it).type }.eachCount()
+        // Something late that the other one does not need.
+        val scarce = builds.missingItems(world, higher).map { plain(it).type }.distinct().last { it !in cost && it != Material.LANTERN }
+        (needed - scarce).forEach { (type, count) -> give(higher, mapOf(type to count)) }
+        fun steps(most: Int, done: () -> Boolean) = (1..most).any { done().also { if (!it) server.scheduler.performTicks(10) } }
+        steps(4000) { "has no " in builds.state(higher) }
+        assertTrue("has no " in builds.state(higher), builds.state(higher))
+        cost.forEach { (type, count) -> give(higher, mapOf(type to count)) }
+        val stood = higher.blueprint!!.steps.filter { world.stands(higher.site, it) }
+        steps(4000) { isReady(next) }
+        assertTrue(isReady(next), builds.state(next))
+        assertEquals(stood, higher.blueprint!!.steps.filter { world.stands(higher.site, it) })
+        steps(10) { heldBy(hut) == hut.id }
+        assertEquals(hut.id, heldBy(hut))
+        give(higher, mapOf(scarce to needed.getValue(scarce)))
+        steps(400) { higher.blueprint!!.steps.count { world.stands(higher.site, it) } > stood.size }
+        assertTrue(higher.blueprint!!.steps.count { world.stands(higher.site, it) } > stood.size, builds.state(higher))
+    }
+
+    @Test
     fun `with nobody to build no order is left, and all of them say so`() {
         val hut = hut(0)
         val orders = List(2) { order(it) }
         give(hut, cost * 2)
-        storage.buildings += hut
-        begin(listOf(), orders)
+        // The only one there is has other work.
+        val mill = building(large, 20, -30, BuildingState.FINISHED)
+        val who = Colonist(UUID(0, 9), colony.id, "P9", Instant.EPOCH)
+        storage.colonists += who
+        storage.lives[who.id] = Life(job = Job.LUMBERJACK.id, workplace = mill.id)
+        begin(listOf(), listOf(hut, mill) + orders)
         tick(Orders.STANDSTILL * 3)
         assertEquals(orders[0].id, heldBy(hut))
         assertEquals(0, came.size + walks)

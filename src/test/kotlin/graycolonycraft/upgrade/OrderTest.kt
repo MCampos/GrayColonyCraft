@@ -17,8 +17,8 @@ class OrderTest : UpgradeTest() {
     private val townHall get() = building("town_hall")
     private val hut1 get() = building(Blueprints.BUILDERS_HUT.name)
 
-    /** What the builder has before it, as the board says it. */
-    private fun turn() = builds.progress(colony).map { "${it.building.type} ${it.building.level}" }
+    /** The list of the orders. Of those the builder takes the first that can go on. */
+    private fun turn() = builds.inTurn(colony).map { "${it.type} ${it.level}" }
 
     private fun orderTownHall() {
         confirm()
@@ -38,10 +38,19 @@ class OrderTest : UpgradeTest() {
         drain()
     }
 
+    /** The first of the list. When the builder is at another one the owner has to say its number. */
     private fun cancel() {
         drain()
+        val first = builds.inTurn(colony).first()
+        val number = builds.progress(colony).indexOfFirst { it.building.id == first.id } + 1
         assertTrue(player.performCommand("colony build cancel"))
-        assertTrue("you cancelled it" in answer())
+        var answer = answer()
+        if (answer.startsWith("Type /colony build cancel")) {
+            assertTrue(number > 1)
+            assertTrue(player.performCommand("colony build cancel $number"))
+            answer = answer()
+        }
+        assertTrue("you cancelled it" in answer, answer)
     }
 
     /** As a repair is ordered. */

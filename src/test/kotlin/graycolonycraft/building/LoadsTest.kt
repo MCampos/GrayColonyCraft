@@ -103,7 +103,7 @@ internal class LoadsTest {
     /** One more, at -20, 5, 0, when a test wants it: the builder uses it after the first one. */
     private val second: Store by lazy {
         world.getBlockAt(-20, 5, 0).type = Material.CHEST
-        Stock(world, if (isElsewhere) main.copy(id = UUID.randomUUID()) else main, position(-20, 0), "the second chest")
+        Stock(world, if (isElsewhere) main.copy(id = UUID.randomUUID(), type = "warehouse") else main, position(-20, 0), "the second chest")
     }
     private var hasSecond = false
 
