@@ -594,7 +594,7 @@ class ColonyService(
         val new = PostOrder(UUID.randomUUID(), item, number)
         orders.getOrPut(building.id, ::mutableListOf) += Open(new.id, item, number)
         write("The order of $number of $item for the ${building.type} ${building.id}", { storage.add(building.id, new) }) { result ->
-            if (result != StoreResult.STORED) close(building, new)
+            if (result != StoreResult.STORED || !isThere(building)) close(building, new)
             answer(result)
         }
     }
@@ -615,7 +615,7 @@ class ColonyService(
      */
     fun brought(building: Building, order: PostOrder, number: Int) {
         require(number > 0) { "$number of ${order.item}" }
-        val open = openOf(building, order) ?: return
+        val open = openOf(building, order)?.takeIf { it.left > 0 } ?: return
         open.left = maxOf(0, open.left - number)
         // The whole number and not the difference, so that the next time makes good what could not be stored this time.
         val left = open.left
