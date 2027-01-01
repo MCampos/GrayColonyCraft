@@ -1190,10 +1190,11 @@ internal class CouriersTest {
         // Nobody is to make what lies there already.
         until("all is there", 400) {
             assertTrue(shared.wanted.toMake(colony).none { it.kind?.isArmour == true })
+            // On his round the guard may come by where the courier stands, but he does not go for any of it himself.
+            assertFalse("fetches armor" in stateOf(keep), stateOf(keep))
             set.all { counts(keep, it) == 1 }
         }
-        // The guard does not go there himself. At his own chest he may stand beside the courier.
-        assertEquals(setOf("courier"), visits.filter { it.second in places(warehouse) }.map { it.first }.toSet())
+        assertEquals(List(4) { places(warehouse) to places(keep) }.flatMap { (from, to) -> listOf(from, to) }, visits.map { (_, place) -> listOf(places(warehouse), places(keep)).single { place in it } })
         assertStill()
         assertEquals(1, counts(warehouse, Material.DIAMOND_HELMET))
     }
@@ -1210,6 +1211,22 @@ internal class CouriersTest {
         until("the old one is put away") { counts(warehouse, Material.IRON_HELMET) == 1 }
         assertStill()
         assertEquals(1 to 1, counts(keep, Material.DIAMOND_HELMET) to counts(warehouse, Material.IRON_HELMET))
+    }
+
+    @Test
+    fun `when another guard takes over, a piece that is too good for him stays in the tower, and he gets his own`() {
+        beginWithGuards(1, 20)
+        store(Material.DIAMOND_HELMET)
+        until("it is there") { counts(keep, Material.DIAMOND_HELMET) == 1 }
+        ticks(60)
+        val first = service.workerOf(keep)!!
+        val next = service.colonistsOf(colony).first { service.lifeOf(it).workplace == null && service.lifeOf(it).job != Job.BUILDER.id }
+        service.skills.set(next, Skills(mapOf(Skill.STRENGTH to pointsAt(8)), Skill.FOCUS, Skill.MANA))
+        assertEquals(null, service.send(next, keep, first) { leaving -> running.forEach { it.handsOver(leaving) } })
+        store(Material.IRON_HELMET)
+        until("he has his own") { counts(keep, Material.IRON_HELMET) == 1 }
+        assertStill()
+        assertEquals(1 to 1, counts(keep, Material.IRON_HELMET) to counts(keep, Material.DIAMOND_HELMET))
     }
 
     @Test

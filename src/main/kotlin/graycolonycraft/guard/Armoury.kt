@@ -134,13 +134,17 @@ internal class Armoury(private val shared: Shared) {
     /** A better piece of this [kind] lies at [place]. */
     class Goal(val kind: Tool, val place: Store)
 
-    /** Where [who] finds a better piece in its [store], other than in the tower itself, when no courier brings it. Null: nowhere, or there is no room for it. */
+    /**
+     * Where [who] finds a better piece in its [store], other than in the tower itself, when no courier brings it. Null: nowhere, there is no room for it,
+     * or the couriers were not asked yet.
+     */
     fun goalOf(world: World, tower: Building, who: Colonist, store: Store): Goal? {
+        val comes = brought[tower.id] ?: return null
         val look = look(world, tower)
         val me = look.dressed.find { it.who.id == who.id } ?: return null
         val isRoom = look.containers.any { it.hasRoom() }
         val others = store.from.filter { it.building.id != tower.id }
-        return ARMOUR.filter { kind -> (isRoom || kind in me.pieces) && (kind to me.tier) !in brought[tower.id].orEmpty() }.firstNotNullOfOrNull { kind ->
+        return ARMOUR.filter { kind -> (isRoom || kind in me.pieces) && (kind to me.tier) !in comes }.firstNotNullOfOrNull { kind ->
             others.mapNotNull { place -> place.bestTool(kind, me.limit.level)?.let { place to it.worth } }.filter { it.second > me.worthOf(kind) }
                 .maxByOrNull { it.second }?.let { Goal(kind, it.first) }
         }
