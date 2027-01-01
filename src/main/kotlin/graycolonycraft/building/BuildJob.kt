@@ -4,6 +4,8 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.repair.isGap
 import graycolonycraft.repair.stepsLeft
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.TOP_LEVEL
+import graycolonycraft.skill.fits
 import net.kyori.adventure.text.Component
 import org.bukkit.Server
 import org.bukkit.World
@@ -201,8 +203,8 @@ class BuildJob internal constructor(
         if (task != null) nextTryIn(STEP_TICKS)
     }
 
-    /** See [GroundJob.lacking]. */
-    internal fun lackingTools() = ground?.lacking.orEmpty()
+    /** See [GroundJob.lacking]. What he has taken since he looked is not lacking any more, also while he is on his way back with it. */
+    internal fun lackingTools() = ground?.lacking.orEmpty().filterKeys { kind -> builder?.hands?.tool?.let { kind.fits(it, TOP_LEVEL) } != true }
 
     /** Whether there is work at the ground that costs nothing. */
     internal fun clearsGround(world: World): Boolean = ground?.clears(world) == true

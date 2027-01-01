@@ -1448,6 +1448,16 @@ internal class GroundTest {
     }
 
     @Test
+    fun `as soon as the builder has the tool in his hand nobody is to make another one`() {
+        hill()
+        order()
+        until("it asks") { builds.lackingTools(colony).map { it.kind } == listOf(Tool.SHOVEL) }
+        chest.addItem(ItemStack.of(Material.IRON_SHOVEL))
+        until("he takes it") { hands.tool != null }
+        assertEquals(emptyList<LackingTool>(), builds.lackingTools(colony))
+    }
+
+    @Test
     fun `it digs by the one speed and not by the one for placing`() {
         hill()
         order()
