@@ -88,6 +88,19 @@ class OverlandTest {
     }
 
     @Test
+    fun `a chunk that is unloaded while it looks stays so`() {
+        // All the way around it is a long search.
+        fill(30..30, 70..74, -48..30, Material.STONE)
+        val search = Overland.search(place(0, 0), place(60, 0), emptySet())
+        assertTrue(search.goesOn())
+        for (x in -2..6) for (z in -3..3) if (x != 0 || z != 0) world.unloadChunk(x, z)
+        val before = world.loadedChunks.size
+        assertTrue(before < 63)
+        do server.scheduler.performOneTick() while (search.goesOn())
+        assertEquals(before, world.loadedChunks.size)
+    }
+
+    @Test
     fun `what was not found is not looked for again for a while`() {
         // Shut in.
         fill(-9..9, 70..74, -9..-9, Material.STONE)

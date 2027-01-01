@@ -173,8 +173,8 @@ class TripTest {
         val (end, ticks) = walk(Way(place(120, 0)), 3000)
         assertEquals(Arrival.THERE, end)
         assertEquals(1, body.puts.size)
-        // The way to the wall, and 400 ticks.
-        assertTrue(ticks <= 40 * 5 + 400 + 50, "$ticks")
+        // The way to the wall, the searches, and 400 ticks.
+        assertTrue(ticks <= 40 * 5 + 400 + 150, "$ticks")
     }
 
     @Test

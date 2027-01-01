@@ -43,7 +43,10 @@ internal object Overland {
         val key = listOf<Any>(start.world.uid, start.area(), goal.area())
         val now = Bukkit.getCurrentTick()
         nothing.values.removeIf { now - it !in 0 until PAUSE }
-        return OverlandSearch(start.clone(), goal.clone(), shut.toSet(), isDone = key in nothing) { nothing[key] = Bukkit.getCurrentTick() }
+        // Around the shut columns it is another question.
+        return OverlandSearch(start.clone(), goal.clone(), shut.toSet(), isDone = shut.isEmpty() && key in nothing) {
+            if (shut.isEmpty()) nothing[key] = Bukkit.getCurrentTick()
+        }
     }
 
     /** Whether one more place may be looked at in this tick. */
@@ -80,7 +83,7 @@ internal class OverlandSearch(
         private set
 
     private val world: World = start.world
-    private val tops = HashMap<Column, Int?>()
+    private val tops = HashMap<Column, Int>()
     private val spots = HashMap<Spot, Spot?>()
     private val cost = HashMap<Spot, Double>()
     private val before = HashMap<Spot, Spot>()
@@ -132,12 +135,12 @@ internal class OverlandSearch(
         if (spot in done || price >= (cost[spot] ?: Double.MAX_VALUE)) return
         cost[spot] = price
         if (from != null) before[spot] = from else before.remove(spot)
-        open += spot to price + left(spot)
+        open += spot to price + left(spot) * HASTE
     }
 
     private fun wayTo(last: Spot) = generateSequence(last) { before[it] }.toList().asReversed().map { Location(world, it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
 
-    private fun priceOf(spot: Spot) = if (spot in water) WATER else if (world.getBlockAt(spot.x, spot.y - 1, spot.z).type == Material.FARMLAND) FIELD else 1.0
+    private fun priceOf(spot: Spot) = if (spot in water) WATER else if (!isLoaded(spot.x, spot.z)) 1.0 else if (world.getBlockAt(spot.x, spot.y - 1, spot.z).type == Material.FARMLAND) FIELD else 1.0
 
     /** Where who comes from the height [y] stands in [column]. Null: nowhere, or it is not loaded. */
     private fun spotAt(column: Column, y: Int): Spot? {
@@ -146,12 +149,13 @@ internal class OverlandSearch(
         return spots[from]
     }
 
+    /** It may be unloaded between two ticks. */
+    private fun isLoaded(x: Int, z: Int) = world.isChunkLoaded(x shr 4, z shr 4)
+
     private fun lookAt(column: Column, y: Int): Spot? {
+        if (!isLoaded(column.x, column.z)) return null
         if (column in shut) return null
-        val top = tops.getOrPut(column) {
-            if (!world.isChunkLoaded(column.x shr 4, column.z shr 4)) null
-            else world.getHighestBlockYAt(column.x, column.z, HeightMap.MOTION_BLOCKING_NO_LEAVES)
-        } ?: return null
+        val top = tops.getOrPut(column) { world.getHighestBlockYAt(column.x, column.z, HeightMap.MOTION_BLOCKING_NO_LEAVES) }
         // Something is above, or it is the surface of water.
         for (at in min(y + 1, top + 1) downTo max(y - DOWN, world.minHeight + 1)) {
             val feet = world.getBlockAt(column.x, at, column.z)
@@ -199,3 +203,6 @@ private const val WORTH = 12
 private const val WATER = 8.0
 private const val FIELD = 8.0
 private const val SLOPE = 0.5
+
+/** The higher, the fewer places it looks at, and the farther its way may be from the shortest one. */
+private const val HASTE = 1.4

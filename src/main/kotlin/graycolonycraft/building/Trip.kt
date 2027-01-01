@@ -85,7 +85,7 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
             detours = 0
             nearest = away
         }
-        follow(here)
+        if (here.world == goal.world) follow(here) else route = null
         if (ticks > limit || !hurried && ticks - headway > NO_HEADWAY) return false
         if (seen.add(here.cell())) {
             isNew = true
