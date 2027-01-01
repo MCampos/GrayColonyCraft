@@ -597,7 +597,7 @@ internal class BoardTest : HallTest() {
         fun written() = shared.running.filterIsInstance<Boards>().single().written
         // The upgrades are looked at a few at a time.
         repeat(5) { look() }
-        assertEquals("The Town Hall", front("Can be upgraded").first())
+        assertEquals("The Town Hall has", front("Can be upgraded").first())
         val before = written()
         repeat(5) { look() }
         assertEquals(before, written())

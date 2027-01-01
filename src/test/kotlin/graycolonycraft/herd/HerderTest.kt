@@ -681,7 +681,7 @@ internal class HerderTest {
         assertTrue(service.slaughtersIn(hut))
         assertFalse(service.maySlaughterIn(hut))
         eventually("it is taken back") { !service.slaughtersIn(hut) }
-        assertTrue("could not be stored" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
+        assertTrue("could not be saved" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
         assertTrue("Slaughter: OFF" in words(), words())
         assertFalse(service.maySlaughterIn(hut))
         assertEquals(1, errors.count { "planned" in it }, "$errors")

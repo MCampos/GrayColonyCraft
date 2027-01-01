@@ -205,7 +205,7 @@ class FoundingTest : HallTest() {
         assertNotPlaced()
         player.reconnect()
         drain()
-        assertTrue("\nTown Hall: none yet. Craft one, a lectern with eight planks around it, and use it in your claim.\n" in reply("colony info"))
+        assertTrue("\nTown Hall: none yet. Craft one from a lectern with eight planks around it, and use it in your claim.\n" in reply("colony info"))
         confirm()
         assertTrue(next(player).startsWith("The Town Hall is being built"))
     }

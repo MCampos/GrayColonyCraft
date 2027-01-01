@@ -155,7 +155,7 @@ class BuildingBlockTest : PlacingTest() {
         }
         press(BUTTON_CONFIRM)
         val reason = when (why) {
-            "no colony" -> "You have no colony yet. A colony begins with a Town Hall. Craft one, a lectern with eight planks around it, " +
+            "no colony" -> "You have no colony yet. A colony begins with a Town Hall. Craft one from a lectern with eight planks around it, " +
                 "and use it on the ground."
             "claim" -> "The Builder's Hut must stand inside your claim, with at least one block between it and the edge."
             "room" -> "There is no room for the Builder's Hut: bedrock at 100, 71, -17 is in the way. It is not taken down, because it cannot be taken down."

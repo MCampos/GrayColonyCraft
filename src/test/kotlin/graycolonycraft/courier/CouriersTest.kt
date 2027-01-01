@@ -411,7 +411,7 @@ internal class CouriersTest {
         Sheds.jobs["mill"] = { bring(it) }
         ticks(400)
         assertEquals(30 to 0, handsOf(mill).count(Material.OAK_LOG) to visits.size, "$visits")
-        assertEquals("the miller waits: the barrel of the Mill, which the courier empties, is full" to "the courier makes room", workIn(mill).run { state.substringBefore(". It has") to brief })
+        assertEquals("the miller waits: the barrel of the Mill, which the courier empties, is full" to "the courier makes room", workIn(mill).run { state.substringBefore(". Carrying") to brief })
         assertEquals(null to emptyList<String>(), workIn(mill).needs to messages())
         isStuck = false
         until("it is put away") { handsOf(mill).isEmpty }

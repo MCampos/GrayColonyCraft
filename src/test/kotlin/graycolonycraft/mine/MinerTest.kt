@@ -707,7 +707,7 @@ internal class MinerTest {
     fun `of what the owner cannot change he reads nothing in the chat`() {
         refuses = { event, block -> event is BlockBreakEvent && block.y == 60 }
         begin()
-        until("it stops there") { state.contains("does not allow") }
+        until("it stops there") { state.contains("does not let the miner") }
         seconds(300)
         assertEquals(emptyList<String>(), messages())
     }
@@ -852,7 +852,7 @@ internal class MinerTest {
         refuses = { event, block -> if (breaking) event is BlockBreakEvent && block.y == 60 else event is BlockPlaceEvent && block.y == 60 }
         begin()
         val before = volume(ys = 45..60)
-        until("it stops there") { state.contains("does not allow") }
+        until("it stops there") { state.contains("does not let the miner") }
         seconds(60)
         assertEquals(before, volume(ys = 45..60))
         restart()
@@ -878,7 +878,7 @@ internal class MinerTest {
         until("it is down") { body!!.y == 47.0 }
         player.disconnect()
         server.scheduler.performTicks(300)
-        assertEquals("the miner waits: you are not on the server", state.substringBefore(". It has"))
+        assertEquals("the miner waits: you are not on the server", state.substringBefore(". Carrying"))
         assertTrue(body!!.y > 69)
     }
 
