@@ -773,6 +773,45 @@ class MovesTest : HallTest() {
     }
 
     @Test
+    fun `it goes on after a stop while the new place goes up, and while it waits for room`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        setDown(old)
+        fill(old)
+        val before = things(old)
+        add(old)
+        val design = design(HOUSE, 1)
+        hutChest().clear()
+        builds.start(player, colony, design, Site.around(position(there), Look.SOUTH, design), null, { error(it) }, row(old.id)!!) {}
+        until("ordered") { colonies.otherPlaceOf(old) != null }
+        val new = colonies.otherPlaceOf(old)!!
+        fun supplySome() = builds.needs(world, row(new.id)!!)!!.filter { it.missing > 0 }.forEach { need -> hutChest().addItem(ItemStack.of(need.picture().type, minOf(64, need.missing))) }
+        supplySome()
+        tick(STEP * 20)
+        val half = standing(new)
+        assertTrue(half in 1 until design.parts.size, "$half")
+        restart()
+        assertTrue(standing(new) >= half)
+        // Somebody lays something into the new chests, so there is no room for all.
+        repeat(400) {
+            if (row(new.id)!!.state == BuildingState.FINISHED) return@repeat
+            supplySome()
+            tick(STEP)
+        }
+        assertEquals(BuildingState.FINISHED, row(new.id)!!.state)
+        chests(new).forEachIndexed { i, chest -> for (slot in 0 until chest.size) chest.setItem(slot, named(Material.EMERALD, "Mine $i $slot", 1)) }
+        until("written") { builds.isWritten(row(new.id)!!) }
+        tick(100)
+        restart()
+        tick(100)
+        assertFalse(hasMoved(old))
+        assertEquals(before, things(old))
+        chests(new).forEach { it.clear() }
+        until("moved") { hasMoved(old) }
+        assertEquals(before, things(row(old.id)!!))
+    }
+
+    @Test
     fun `nothing of this is there for who never moves a building`() {
         begin()
         assertEquals(Blueprints.BUILDERS_HUT.name, colonies.buildingsOf(colony).single().type)
