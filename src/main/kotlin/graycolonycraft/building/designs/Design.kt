@@ -41,13 +41,17 @@ private fun stairs(block: String, up: Side, half: String = "bottom") = single(bl
 private fun slab(block: String, half: String) = single(block, mapOf("type" to half))
 
 private val chest = single("chest", mapOf("type" to "single"), Side.TOWARDS)
+
+/** Of two that are one. The left half is on the left for who looks the way the chest does, so its other half is to the right of it. */
+private fun half(type: String, facing: Side) = single("chest", mapOf("type" to type), facing)
+
 private val barrel = single("barrel", mapOf("facing" to "up"))
 private val furnace = single("furnace", facing = Side.TOWARDS)
 
-private fun door(block: String) = Piece(
+private fun door(block: String, hinge: String = "left") = Piece(
     mapOf(
-        Cell(0, 0, 0) to Part(block, mapOf("half" to "lower", "hinge" to "left"), Side.AWAY),
-        Cell(0, 1, 0) to Part(block, mapOf("half" to "upper", "hinge" to "left"), Side.AWAY),
+        Cell(0, 0, 0) to Part(block, mapOf("half" to "lower", "hinge" to hinge), Side.AWAY),
+        Cell(0, 1, 0) to Part(block, mapOf("half" to "upper", "hinge" to hinge), Side.AWAY),
     ),
     heldBy = BELOW,
 )
@@ -101,6 +105,8 @@ private fun lettersOf(its: Materials) = mapOf(
     '{' to stairs("${its.trim}_stairs", up = Side.AWAY, half = "top"),
     // Ways. One ladder hangs on the block behind it, the other on the block before it.
     'D' to door(its.door),
+    // To the right of the other one.
+    '!' to door(its.door, hinge = "right"),
     'G' to single("${its.trim}_fence_gate", mapOf("open" to "false"), Side.AWAY),
     'f' to single("${its.trim}_fence"),
     'h' to Piece(Part("ladder", facing = Side.TOWARDS), heldBy = Cell(0, 0, 1)),
@@ -114,6 +120,11 @@ private fun lettersOf(its: Materials) = mapOf(
     // Furniture. C, B, F and L start a building; the same block elsewhere in it has another letter.
     'C' to chest,
     'X' to chest,
+    // Double ones along a wall, the nearer half and the one behind it: they look to the right, or to the left.
+    '4' to half("right", Side.RIGHT),
+    '5' to half("left", Side.RIGHT),
+    '6' to half("left", Side.LEFT),
+    '7' to half("right", Side.LEFT),
     'B' to barrel,
     'a' to barrel,
     'F' to furnace,
@@ -206,7 +217,7 @@ private val legends = materials.keys.associateWith(::Legend)
 internal fun levels(
     name: String, title: String, core: Char, vararg levels: List<String>, first: Int = 1, style: String = Blueprint.STYLE,
 ): List<Blueprint> {
-    val legend = legends.getValue(style)
+    val legend = legends.getValue(Styles.lookOf(style))
     return levels.mapIndexed { i, layers -> Blueprint(name, legend.join(layers.map { it.split(' ') }), legend.all, title, core, first + i, style) }
 }
 
