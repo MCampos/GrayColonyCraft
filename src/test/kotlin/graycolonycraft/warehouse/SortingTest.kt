@@ -43,6 +43,7 @@ internal class SortingTest {
 
     private fun stock(x: Int, data: String): Stock {
         val place = BlockPosition(world.key.toString(), x, 70, 4)
+        world.blockAt(place).type = Material.CHEST
         world.blockAt(place).blockData = server.createBlockData("minecraft:$data")
         val house = Building(UUID.randomUUID(), UUID.randomUUID(), WAREHOUSE, 3, place, Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH)
         return Stock(world, house, place, "the Warehouse")
@@ -139,7 +140,7 @@ internal class SortingTest {
         assertEquals(0, sorting.won)
         assertEquals(before, countsIn(all))
         assertEquals(large, all[1].slots()[5])
-        assertEquals(setOf(Material.OAK_LOG), all[0].types())
+        assertEquals(List(25) { Material.OAK_LOG } + List(2) { Material.STONE }, all[0].slots().map { it?.type })
     }
 
     @Test

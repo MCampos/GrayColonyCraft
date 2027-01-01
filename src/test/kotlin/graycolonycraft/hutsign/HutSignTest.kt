@@ -246,7 +246,7 @@ internal class HutSignTest : ClaimTest() {
         (house.at(cell).getState(false) as Container).let { if (it is Chest) it.blockInventory else it.inventory }
     }
 
-    private fun house(level: Int, style: String = "standard", x: Int = 60) = new("warehouse", level, x = x).copy(style = style)
+    private fun house(level: Int, style: String = "standard", x: Int = 60) = new("warehouse", level, x = x).copy(style = style, createdAt = Instant.EPOCH.plusSeconds(x.toLong()))
 
     private fun inAll(house: Building) = boxes(house).flatMap { it.contents.filterNotNull() }.groupBy { it.type }.mapValues { (_, all) -> all.sumOf { it.amount } }
 
@@ -274,7 +274,7 @@ internal class HutSignTest : ClaimTest() {
         repeat(4) { boxes(small).first().setItem(it, null) }
         look()
         assertEquals(written + 1, signs.written)
-        assertEquals(listOf("${slots - 4} of $slots used", "Almost full: 4 free"), linesOf(signOf(small)!!).subList(1, 3))
+        assertEquals(listOf("${slots - 4} of $slots used", "Only 4 free"), linesOf(signOf(small)!!).subList(1, 3))
         repeat(4) { boxes(small).first().setItem(it, ItemStack.of(Material.STONE)) }
         look()
         assertEquals("Full", linesOf(signOf(small)!!)[2])

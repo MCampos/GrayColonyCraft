@@ -373,7 +373,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         val matter = matters.find { it.stops } ?: matters.firstOrNull()
         val (mood, what) = when {
             room.free == 0 -> Mood.NEEDS_OWNER to Entry("Full")
-            room.isNearlyFull -> Mood.COULD_DO to Entry("Almost full: ${room.free} free", "Only ${room.free} free", "Almost full")
+            room.isNearlyFull -> Mood.COULD_DO to Entry("Only ${room.free} free", "Almost full")
             matter != null -> (if (matter.stops) Mood.NEEDS_OWNER else Mood.COULD_DO) to Entry(sentence(matter.brief.substringAfter(": ")), "Needs you")
             else -> Mood.WELL to Entry("${room.free} free")
         }

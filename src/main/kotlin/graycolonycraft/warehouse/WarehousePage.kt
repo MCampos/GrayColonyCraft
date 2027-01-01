@@ -125,18 +125,21 @@ internal class WarehousePage(private val shared: Shared) : KnowsRoom {
             false
         }
         if (!isDone) return player.refuse("The $title could not be sorted. Everything is where it was.")
-        // The server writes each chunk at another time. If it broke off in between, something would be there twice or not at all.
-        if (sorting.touched.distinctBy { it.x shr 4 to (it.z shr 4) }.size > 1) save(world)
+        // The server writes each chunk at another time. If it broke off in between, something would be there twice or not at all. So all is written now, and
+        // waited for: only a server that breaks off during this one save can still do that.
+        val isSaved = sorting.touched.distinctBy { it.x shr 4 to (it.z shr 4) }.size < 2 || save(world)
         val won = if (sorting.won > 0) " ${some(sorting.won, "more slot")} free now." else ""
         player.sendMessage(text("The $title is sorted.$won", NamedTextColor.GREEN))
+        if (!isSaved) player.refuse("The world could not be saved just now. The server log says why.")
     }
 
-    private fun save(world: World) {
-        try {
-            world.save()
-        } catch (e: Exception) {
-            shared.plugin.logger.log(Level.WARNING, "The world ${world.name} could not be saved after a Warehouse was sorted", e)
-        }
+    /** Whether it could be saved. */
+    private fun save(world: World): Boolean = try {
+        world.save(true)
+        true
+    } catch (e: Exception) {
+        shared.plugin.logger.log(Level.SEVERE, "The world ${world.name} could not be saved after a Warehouse was sorted", e)
+        false
     }
 
     private companion object {
