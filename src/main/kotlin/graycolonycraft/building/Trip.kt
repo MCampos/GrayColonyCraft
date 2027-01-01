@@ -44,6 +44,7 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
             target = null
             tries = 0
             nearest = Double.MAX_VALUE
+            headwayAt = Double.MAX_VALUE
         }
 
     private var ticks = 0
@@ -67,6 +68,9 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
     /** When it was last nearer to the goal than ever before, or further on its way overland, in [ticks]. */
     private var headway = 0
 
+    /** How far away it was then. A block or two nearer is none: along the walls of a shut house there are many of those. */
+    private var headwayAt = Double.MAX_VALUE
+
     /** The way overland, how far it has come on it, and how many walks to its next point have failed. */
     private var route: List<Location>? = null
     private var passed = 0
@@ -81,9 +85,12 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
         val away = if (here.world == goal.world) here.distance(goal) else 0.0
         if (limit == 0) limit = if (hurried) HURRY else SHORTEST + (away * TICKS_FOR_A_BLOCK).toInt()
         if (away < nearest - 1) {
-            headway = ticks
             detours = 0
             nearest = away
+        }
+        if (away < headwayAt - CELL) {
+            headway = ticks
+            headwayAt = away
         }
         if (here.world == goal.world) follow(here) else route = null
         if (ticks > limit || !hurried && ticks - headway > NO_HEADWAY) return false
