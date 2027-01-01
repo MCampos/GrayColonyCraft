@@ -1486,6 +1486,40 @@ internal class CouriersTest {
         assertEquals(1 to 1, counts(keep, Material.IRON_HELMET) to counts(keep, Material.DIAMOND_HELMET))
     }
 
+    /** The couriers are asked for armour every five seconds: from here it is so many [ticks] since then. */
+    private fun sinceAsked(ticks: Int) = repeat(100) { if (server.scheduler.currentTick % 100 != ticks.toLong()) ticks(1) }
+
+    /** The guard stands beside the warehouse, and nevertheless the courier brings him the helmet. */
+    private fun assertIsBrought(guard: Colonist) {
+        people.personOf(guard)!!.body!!.putAt(Location(world, 0.5, 70.0, 28.5))
+        visits.clear()
+        store(Material.IRON_HELMET)
+        until("the courier has brought it") {
+            assertFalse("fetches armor" in stateOf(keep), stateOf(keep))
+            counts(keep, Material.IRON_HELMET) == 1
+        }
+        assertEquals(listOf(places(warehouse), places(keep)), visits.map { (_, place) -> listOf(places(warehouse), places(keep)).single { place in it } })
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 2, 20, 50, 80, 99])
+    fun `a guard who has just taken over and stands beside the warehouse leaves his armour to the courier`(ticks: Int) {
+        beginWithGuards(1, 20)
+        val next = service.colonistsOf(colony).first { service.lifeOf(it).workplace == null && service.lifeOf(it).job != Job.BUILDER.id }
+        service.skills.set(next, Skills(mapOf(Skill.STRENGTH to pointsAt(8)), Skill.FOCUS, Skill.MANA))
+        sinceAsked(ticks)
+        assertEquals(null, service.send(next, keep, service.workerOf(keep)!!) { leaving -> running.forEach { it.handsOver(leaving) } })
+        assertIsBrought(next)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 2, 20, 50, 80, 99])
+    fun `a guard beside the warehouse leaves a piece that has just come there to the courier`(ticks: Int) {
+        beginWithGuards(1, 8)
+        sinceAsked(ticks)
+        assertIsBrought(service.workerOf(keep)!!)
+    }
+
     @Test
     fun `of two guards each keeps its own and only what is left over goes, never to and fro`() {
         beginWithGuards(3, 20, 8)

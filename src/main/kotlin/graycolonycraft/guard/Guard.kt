@@ -273,12 +273,22 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
     /** Until then it looks for no better armour. */
     private var dressedUntil = 0
 
-    /** True: it is on its way to a better piece of armour that no courier brings. */
+    /** The better piece of armour that it has seen at its last look, and who saw it. */
+    private var seenPiece: Pair<UUID, Armoury.Goal>? = null
+
+    /**
+     * True: it is on its way to a better piece of armour that no courier brings. It goes when it sees the same piece at two looks: what the couriers know of
+     * the chests may be a second old, so at the first look they may not have noticed yet that there is something to bring.
+     */
     private fun dresses(world: World): Boolean {
         if (tick < dressedUntil) return false
         dressedUntil = tick + CHOOSE_TICKS
         val me = who ?: return false
+        val before = seenPiece
+        seenPiece = null
         val goalOfArmour = storeOrNull(world)?.let { armoury.goalOf(world, building, me, it) } ?: return false
+        seenPiece = me.id to goalOfArmour
+        if (before?.first != me.id || !before.second.isSame(goalOfArmour)) return false
         dressedUntil = 0
         now = Doing.DRESS
         try {
