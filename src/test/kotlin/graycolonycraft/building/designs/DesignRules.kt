@@ -303,7 +303,7 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
         /** Beside planks, logs and wool. */
         val WHOLE = setOf(
             "cobblestone", "stone_bricks", "bricks", "dirt", "hay_block", "barrel", "furnace", "smoker", "crafting_table", "bookshelf",
-            "cartography_table", "fletching_table", "loom", "blast_furnace", "smithing_table",
+            "cartography_table", "fletching_table", "loom", "blast_furnace", "smithing_table", "andesite",
         )
         val SHINES = mapOf("wall_torch" to 14, "lantern" to 15, "campfire" to 15)
     }

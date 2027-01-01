@@ -73,6 +73,7 @@ private const val PANE = "glass_pane"
 private fun lettersOf(its: Materials) = mapOf(
     'c' to single("cobblestone"),
     '#' to single("stone_bricks"),
+    '9' to single("andesite"),
     'k' to single(its.chimney),
     'p' to single(its.floor),
     'w' to single(its.filling),
@@ -103,6 +104,7 @@ private fun lettersOf(its: Materials) = mapOf(
     '(' to stairs("${its.trim}_stairs", up = Side.RIGHT, half = "top"),
     ')' to stairs("${its.trim}_stairs", up = Side.LEFT, half = "top"),
     '{' to stairs("${its.trim}_stairs", up = Side.AWAY, half = "top"),
+    '}' to stairs("${its.trim}_stairs", up = Side.TOWARDS, half = "top"),
     // Ways. One ladder hangs on the block behind it, the other on the block before it.
     'D' to door(its.door),
     // To the right of the other one.
@@ -130,6 +132,8 @@ private fun lettersOf(its: Materials) = mapOf(
     'F' to furnace,
     'i' to furnace,
     'L' to single("lectern", facing = Side.TOWARDS),
+    // That of a teacher, who reads it from the left.
+    '8' to single("lectern", facing = Side.LEFT),
     'b' to bed,
     'x' to single("crafting_table"),
     'u' to single("bookshelf"),
@@ -162,7 +166,7 @@ private fun lettersOf(its: Materials) = mapOf(
 /** A fence and a pane join these on every side, and all planks and logs. */
 private val joined = setOf(
     "cobblestone", "stone_bricks", "bricks", "glass", "dirt", "hay_block", "barrel", "furnace", "crafting_table", "bookshelf", "smoker",
-    "cartography_table", "fletching_table", "loom", "blast_furnace", "smithing_table",
+    "cartography_table", "fletching_table", "loom", "blast_furnace", "smithing_table", "andesite",
 )
 
 /** The first of 16 characters for a fence with its sides, and of 16 for a pane, from the area that Unicode leaves free. */
