@@ -35,9 +35,11 @@ import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.Sign
 import org.bukkit.block.sign.Side
+import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockBurnEvent
 import org.bukkit.event.block.SignChangeEvent
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
@@ -474,6 +476,12 @@ internal class BoardTest : HallTest() {
             assertTrue((at(sign).state as Sign).isWaxed)
         }
         assertFalse(BlockBreakEvent(at(Cell(0, 2, 1)), player).also { it.callEvent() }.isCancelled)
+        // A stranger reads it at the first blow.
+        val visitor = newPlayer("Visitor")
+        while (visitor.nextComponentMessage() != null) Unit
+        val blow = PlayerInteractEvent(visitor, Action.LEFT_CLICK_BLOCK, null, at(frontSignsOf(design).first()), BlockFace.SOUTH, EquipmentSlot.HAND)
+        assertTrue(blow.also { it.callEvent() }.isCancelled)
+        assertTrue("belongs to the Status Board" in visitor.nextMessage()!!)
         // One that has gone all the same is told, and written again when it is back.
         val gone = frontSignsOf(design).first()
         val data = at(gone).blockData

@@ -340,6 +340,47 @@ class TownHallTest : HallTest() {
         assertEquals("Level: 1 Finished, $reason", text(menu, 10))
     }
 
+    @Test
+    fun `more buildings than two rows hold are on several pages, and the arrow stays where it is`() {
+        orderHall()
+        val colony = colonies.all().single()
+        val hall = colonies.buildingsOf(colony).single()
+        fun build(count: Int) = repeat(count) { i ->
+            val corner = hall.corner.copy(z = hall.corner.z + 9 + 9 * colonies.buildingsOf(colony).size)
+            colonies.add(hall.copy(id = UUID.randomUUID(), type = "sawmill", corner = corner, state = BuildingState.FINISHED, createdAt = hall.createdAt.plusSeconds(i + 1L))) {}
+            tick(1)
+        }
+        fun top() = player.openInventory.topInventory
+        fun shown() = (9..26).mapNotNull { top().getItem(it) }.map(::itemName)
+        fun click(slot: Int) {
+            player.simulateInventoryClick(player.openInventory, org.bukkit.event.inventory.ClickType.LEFT, slot)
+            tick(2)
+        }
+        build(17)
+        tick(STEP)
+        menu()
+        assertEquals(18, shown().size)
+        assertTrue(shown().none { it.startsWith("Page") }, "${shown()}")
+        player.closeInventory()
+        build(18)
+        menu()
+        val first = shown()
+        assertEquals("Page 1 of 3", first.last())
+        assertEquals("Click for the next one", plain(top().getItem(26)!!).joinToString(" "))
+        val rows = top().size
+        click(26)
+        val second = shown()
+        assertEquals("Page 2 of 3", second.last())
+        click(26)
+        val third = shown()
+        assertEquals("Page 3 of 3", third.last())
+        assertEquals("Click to go back to page 1", plain(top().getItem(26)!!).joinToString(" "))
+        assertEquals(rows, top().size)
+        assertEquals(36, (first.dropLast(1) + second.dropLast(1) + third.dropLast(1)).toSet().size)
+        click(26)
+        assertEquals(first, shown())
+    }
+
     private fun itemName(item: ItemStack) =
         net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(item.itemMeta.itemName())
 

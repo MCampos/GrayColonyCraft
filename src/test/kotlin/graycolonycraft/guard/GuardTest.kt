@@ -661,6 +661,44 @@ internal class GuardTest {
         assertFalse(asksFor().any { it.item == "bow" })
     }
 
+    @Test
+    fun `without a weapon that it can use it is judged by what its owner has chosen`() {
+        begin()
+        fun needs() = shared.neededNowBy(guard)?.main
+        assertEquals(Skill.STRENGTH, needs())
+        // A bow without arrows is no weapon, so nobody reads of a skill for bows.
+        put(ItemStack.of(Material.BOW))
+        seconds(30)
+        assertEquals(Skill.STRENGTH, needs())
+        Weapons.choose(world, tower, Tool.BOW)
+        assertEquals(Skill.AGILITY, needs())
+        Weapons.choose(world, tower, Tool.SWORD)
+        assertEquals(Skill.STRENGTH, needs())
+    }
+
+    @Test
+    fun `where two may work the owner reads who does what, and that a post is free`() {
+        begin(level = 3)
+        val (ada, ben) = service.workersOf(tower).also { assertEquals(2, it.size) }
+        until("both patrol") { "${ada.name} patrols" in state && "${ben.name} patrols" in state }
+        assertFalse("the guard patrols" in state || "free" in state, state)
+        // Nobody is left to take the post.
+        for (who in service.colonistsOf(home).filter { service.lifeOf(it).job == null } + ben) service.lose(who) {}
+        until("one has gone") { service.workersOf(tower).size == 1 }
+        seconds(5)
+        assertTrue(state.startsWith("${ada.name} ") && state.endsWith("; one post is free"), state)
+        assertFalse(ben.name in state || "nobody works" in state, state)
+    }
+
+    @Test
+    fun `of two towers each asks under its own title`() {
+        building("guard_tower", 1, 40, 0)
+        begin()
+        assertTrue(asksFor().isNotEmpty())
+        assertTrue(asksFor().all { it.who == "the ${shared.builds.title(tower)}" || it.to?.id != tower.id }, "${asksFor()}")
+        assertTrue('#' in shared.builds.title(tower))
+    }
+
     /** How often its [weapon] was used in a fight, and how many of these uses it has felt, when it is at level 99 in [good] only. */
     private fun fights(weapon: Material, good: Skill): Pair<Int, Int> {
         begin()

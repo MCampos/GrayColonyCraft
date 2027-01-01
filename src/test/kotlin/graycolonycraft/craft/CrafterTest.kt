@@ -1124,13 +1124,15 @@ internal class CrafterTest {
         repeat(4) {
             seen += texts().filter { !it.startsWith("Page") }
             val arrow = (0 until opened!!.inventory.size).last { opened!!.inventory.getItem(it)?.type == Material.ARROW }
+            val isLast = texts().any { text -> text.startsWith("Page") && text.substringBefore(':').split(' ').let { it[1] == it[3] } }
+            assertEquals(if (isLast) "Click to go back to page 1" else "Click for the next one", texts().single { it.startsWith("Page") }.substringAfter(": "))
             opened!!.at(arrow)!!(player)
             opened = opened!!.again()
         }
         assertEquals(SAWMILL.recipes.size, seen.size)
         assertEquals(seen.size, seen.toSet().size)
-        assertEquals("Oak fence: Makes 3 from 4 oak planks and 2 stick Needed now Not taught. Click to teach it", seen[0])
-        assertEquals("Oak planks: Makes 4 from 1 oak log or stripped oak log or oak wood or stripped oak wood Taught. Click to forget it", seen[1])
+        assertEquals("Oak fence: Makes 3 from 4 oak planks and 2 sticks Needed now Not taught. Click to teach it", seen[0])
+        assertEquals("Oak planks: Makes 4 from 1 oak log, stripped oak log, oak wood or stripped oak wood Taught. Click to forget it", seen[1])
         assertTrue("Chest: Makes 1 from 8 planks of one kind Not taught. Click to teach it" in seen)
         assertNotNull(opened)
     }
