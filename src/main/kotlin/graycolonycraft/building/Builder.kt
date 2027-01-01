@@ -46,6 +46,9 @@ interface Builder {
     /** Which tools it may use. */
     val toolLimit: ToolLimit get() = ToolLimit.NONE
 
+    /** How many times as long a tool lasts in its hands. */
+    val toolsLast: Double get() = 1.0
+
     /** It has done [act], and learns by that. Only for what is really done, see [Act]. */
     fun learns(act: Act) = Unit
 

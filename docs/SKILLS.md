@@ -42,6 +42,9 @@ where the same kind was brought from within a day, nor by what it only puts away
 2.5. The builder places by his main skill and takes blocks away by the second one (`Person.diggingSpeed`). A courier walks faster instead, by at most
 30 % (`walkFactorAt`, `Person.walkingSpeed`): the last block before its goal, and a second try after a way that has failed, it goes at the usual pace.
 
+Tools last 1 % longer for each level of the main skill, from level 2 on: 1.2 times as long at level 20, 1.99 times at 99 (`lastingFactorAt`). Now and then
+a use costs nothing, on top of what Unbreaking saves (`ItemStack.worn`). For a guard the skill of the weapon in its hand counts. Armour wears as ever.
+
 ## Who works where
 
 - A free post goes to whoever suits it best of those without work: the main skill decides, then the second one, then who came first. Who has a post

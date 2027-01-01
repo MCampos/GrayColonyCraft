@@ -129,7 +129,8 @@ internal class Landing {
  * A builder that is seen: it walks to a place beside the site, from which the block can be reached, and answers there.
  * It always answers "yes" in the end, after [LIMIT] and [GRACE] at most while the place is loaded, because a building
  * must not fail on a bad path. [person] is the colonist that does it; between two requests and after the job it is free.
- * [isInUse]: the building stands and only gets better, so the animals in its pen belong there. [limit] is which tools it may use now, and [learnt] hears what it has done.
+ * [isInUse]: the building stands and only gets better, so the animals in its pen belong there. [limit] is which tools it may use now,
+ * [lasting] how many times as long they last in its hands, and [learnt] hears what it has done.
  */
 class WalkingBuilder(
     private val plugin: Plugin,
@@ -140,6 +141,7 @@ class WalkingBuilder(
     override val hands: Hands? = null,
     private val isInUse: Boolean = false,
     private val limit: () -> ToolLimit = { ToolLimit.NONE },
+    private val lasting: () -> Double = { 1.0 },
     private val learnt: (Act) -> Unit = {},
 ) : Builder {
     /** [site] with its [blueprint] is the building that [block] belongs to: the one that goes up, or the one with the chest. */
@@ -170,6 +172,7 @@ class WalkingBuilder(
     override val speed get() = person.speed
     override val diggingSpeed get() = person.diggingSpeed
     override val toolLimit get() = limit()
+    override val toolsLast get() = lasting()
 
     private val body: Body? get() = person.body
     private var request: Request? = null

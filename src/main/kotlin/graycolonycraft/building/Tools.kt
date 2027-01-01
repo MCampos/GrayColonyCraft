@@ -42,9 +42,13 @@ internal val ItemStack.isPrecious: Boolean
 /** A precious one is not used up: its last use is left to its owner. */
 internal val ItemStack.isUsable: Boolean get() = left > if (isPrecious) 1 else 0
 
-/** It as it is after one block, or null when it has broken. Unbreaking saves it now and then. */
-internal fun ItemStack.worn(random: Random = Random): ItemStack? {
+/**
+ * It as it is after one use, or null when it has broken. Unbreaking saves it now and then, and so does a skilled hand, in which it lasts [lasting] times
+ * as long on average, see [graycolonycraft.skill.toolsLastFor]. Both count together.
+ */
+internal fun ItemStack.worn(random: Random = Random, lasting: Double = 1.0): ItemStack? {
     if (left == Int.MAX_VALUE || random.nextInt(getEnchantmentLevel(Enchantment.UNBREAKING) + 1) > 0) return this
+    if (lasting > 1 && random.nextDouble() >= 1 / lasting) return this
     if (left <= 1) return null
     return clone().apply { editMeta(Damageable::class.java) { it.damage += 1 } }
 }

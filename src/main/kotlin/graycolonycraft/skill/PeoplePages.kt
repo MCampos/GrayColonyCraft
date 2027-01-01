@@ -197,8 +197,10 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             else -> "${who.name} may use any $what up to $best."
         }
         val then = next?.let { (material, level) -> "Can use $material from ${skills.neededBy(who)?.main?.title} $level on (now ${limit.level})." }
+        val longer = ((skills.toolsLastFor(who, bow = kind == Tool.BOW) - 1) * 100).roundToInt()
+        val lasts = if (longer > 0) listOf(line("Tools last $longer% longer.", NamedTextColor.GREEN)) else emptyList()
         val name = inUse?.type?.key?.key?.replace('_', ' ')
-        val lines = may.inLines() + then?.inLines().orEmpty().map { it.color(NamedTextColor.AQUA) } + tooGood.flatMap { "$it.".inLines() }.map { it.color(NamedTextColor.YELLOW) }
+        val lines = may.inLines() + lasts + then?.inLines().orEmpty().map { it.color(NamedTextColor.AQUA) } + tooGood.flatMap { "$it.".inLines() }.map { it.color(NamedTextColor.YELLOW) }
         val title = if (name != null) "Works with: $name" else if (isBuilder) "Tools" else "Has no $what now"
         return MenuEntry(picture(inUse?.type ?: PLAIN.getValue(kind), title, lines))
     }
