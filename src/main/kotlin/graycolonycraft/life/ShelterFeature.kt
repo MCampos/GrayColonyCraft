@@ -99,6 +99,11 @@ internal class Shelter(private val shared: Shared) : Running {
         shared.plugin.server.scheduler.runTaskTimer(shared.plugin, Runnable(::lookAtDoors), DOOR_TICKS, DOOR_TICKS)
     }
 
+    /** Nobody stays in the old house, and nobody runs there. */
+    override fun hasMoved(before: Building, now: Building) {
+        for (who in flights.filterValues { it.house.building.id == now.id }.keys) flights.remove(who)?.let { doors.forget(it.body) }
+    }
+
     /** Who runs from a monster shuts the door as soon as it is through, before the monster is there too. */
     private fun lookAtDoors() {
         for (flight in flights.values) {

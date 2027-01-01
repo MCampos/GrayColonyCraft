@@ -2,6 +2,7 @@ package graycolonycraft.placing
 
 import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Building
 import graycolonycraft.building.Groundwork
 import graycolonycraft.building.Look
 import graycolonycraft.building.Side
@@ -39,6 +40,8 @@ internal class Outline(
     val player: Player,
     blueprint: Blueprint,
     place: BlockPosition,
+    /** The building that is to stand here instead of where it is. Null: it is a new one. */
+    val moves: Building? = null,
 ) : LookOnly {
     private val menu: Inventory = plugin.server.createInventory(
         // Large enough for the materials of every style, and for dirt.
@@ -139,14 +142,15 @@ internal class Outline(
                 } else {
                     "Below is what it costs, paid from the chest of your Builder's Hut."
                 }
-                val explanation = "${colony}This uses up one ${blueprint.title}. $cost"
+                val explanation = if (moves == null) "${colony}This uses up one ${blueprint.title}. $cost"
+                else "Your ${blueprint.title} moves here. It begins at level 1, and the next levels are ordered by themselves. Below is what level 1 costs, paid from the chest of your Builder's Hut."
                 val more = listOfNotNull(warning, ground?.warning).flatMap { it.inLines() }.map { it.color(NamedTextColor.YELLOW) }
                 picture(Material.LIME_CONCRETE, "Build it here", explanation.inLines() + ground?.outlook.orEmpty().flatMap { it.inLines() } + more)
             } else {
                 button(Material.BARRIER, "It does not fit here", refusal)
             },
         )
-        menu.setItem(CANCEL, button(Material.RED_CONCRETE, "Cancel", "The outline goes away, and you keep the block."))
+        menu.setItem(CANCEL, button(Material.RED_CONCRETE, "Cancel", if (moves == null) "The outline goes away, and you keep the block." else "The outline goes away, and the building stays where it is."))
         Styles.of(blueprint.name).take(NEEDS - STYLES).forEachIndexed { i, style -> menu.setItem(STYLES + i, picture(style, default)) }
         val world = player.world
         val needs = if (world.hasLoaded(site, blueprint)) withDirt(world.needs(site, blueprint, null), ground?.dirtNeeded ?: 0, null) else emptyList()

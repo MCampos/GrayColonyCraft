@@ -96,7 +96,7 @@ internal class Goods(private val shared: Shared) {
             add(Material.DIRT, shared.builds.dirtFor(world, building))
             if (building.corner.world == world.key.toString() && world.hasLoaded(building.site, design)) {
                 shared.builds.stillMissing(world, building, turn, takes).byType.forEach(::add)
-            } else if (building.state != BuildingState.UNDER_REPAIR) {
+            } else if (building.state != BuildingState.UNDER_REPAIR && building.state != BuildingState.TAKEN_DOWN) {
                 design.steps.groupingBy { it.item }.eachCount().forEach { (item, count) -> add(plain(item).type, count) }
             }
         }

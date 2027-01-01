@@ -2,6 +2,7 @@ package graycolonycraft.colony
 
 import graycolonycraft.building.Building
 import graycolonycraft.skill.Skills
+import java.time.Instant
 import java.util.UUID
 
 /** The stored data is damaged, newer than this plugin or not ours. It was not changed, and trying again does not help. */
@@ -76,8 +77,17 @@ interface ColonyStorage : AutoCloseable {
     /** Its colony must be stored. */
     fun add(building: Building)
 
-    /** Stores the state and the level of [building]; nothing else of it ever changes. */
+    /**
+     * Stores the state, the level and the time of the order of [building]. Only [changeOver] changes its place: when it is stored at another one than here,
+     * nothing is written and this throws [PassingStorageException].
+     */
     fun update(building: Building)
+
+    /**
+     * [old] and the [new] one that replaces it become what [graycolonycraft.building.changedOver] says: both or none. When one of them is stored with another
+     * place, state or level than here, nothing is written and this throws [PassingStorageException]: something else was written on the way.
+     */
+    fun changeOver(old: Building, new: Building, at: Instant)
 
     /** What is known of it goes too. */
     fun remove(building: Building)

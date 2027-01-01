@@ -67,9 +67,11 @@ class BuildJob internal constructor(
     private val ground: GroundJob? = null,
     /** The building is finished and was damaged. What somebody has put into a gap stays, and nobody waits for it. */
     private val isRepair: Boolean = false,
+    /** Nothing goes up: all of it is taken away, as this says. */
+    internal val down: TakingDown? = null,
 ) {
     /** Pieces of [old], or what is left of them, where [blueprint] has nothing. The last one that went up goes first. */
-    private val leftovers: List<Step> = old?.steps.orEmpty().reversed().mapNotNull { step ->
+    private val leftovers: List<Step> = down?.steps ?: old?.steps.orEmpty().reversed().mapNotNull { step ->
         val rest = step.parts.filterKeys { it !in blueprint.parts }
         if (rest.isEmpty()) null else Step(rest, step.item, step.against)
     }
@@ -209,7 +211,12 @@ class BuildJob internal constructor(
         if (builderIn(world).isHeld) return
         val piece = ground?.next(world, builderIn(world).hands)
         val step = look(world)
-        if (piece == null && step == null) return finish()
+        if (piece == null && step == null) {
+            if (down == null) return finish()
+            down.waiting?.let { return waitFor(it) }
+            if (down.isOver) finish()
+            return
+        }
         waiting = null
         lacks = null
         if (openRequest != null) {
@@ -228,6 +235,7 @@ class BuildJob internal constructor(
             return
         }
         looks = 0
+        if (down != null && !hasRoomFor(step!!, from as? Supply.From)) return
         if (piece != null) return ground!!.work(this, piece, from as Supply.From)
         step!!
         val request = ++requests
@@ -356,12 +364,14 @@ class BuildJob internal constructor(
     /** One of the [leftovers]. */
     private fun takeDown(world: World, player: Player, step: Step) {
         val from = supplyFor(world, step) ?: return
-        step.parts.keys.map { world.blockAt(site.at(it)) }.find { it.getState(false) is Container }
+        if (down == null) step.parts.keys.map { world.blockAt(site.at(it)) }.find { it.getState(false) is Container }
             ?.let { return waitFor("${it.describe()} is in the way") }
+        if (down != null && !hasRoomFor(step, from as? Supply.From)) return
         val there = step.parts.filter { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) }.keys
-        val failure = takeDown(there.map { world.blockAt(site.at(it)) }, player)
+        val failure = if (down != null) down.take(world, step, player) else takeDown(there.map { world.blockAt(site.at(it)) }, player)
         val back = there.find { world.blockAt(site.at(it)).isOf(step.parts[it]) }
-        if (failure == null) there.forEach { if (it != back) giveBack(world, from, it) }
+        // The core was worth a building item, and the other place has got its core for that.
+        if (failure == null && (down == null || step !== blueprint.core)) there.forEach { if (it != back) giveBack(world, from, it) }
         if (over) return
         if (failure != null) return waitFor(failure, SLOW_TICKS)
         if (back != null) return waitFor("the block at ${world.blockAt(site.at(back)).place()} did not go away", SLOW_TICKS)
@@ -375,11 +385,32 @@ class BuildJob internal constructor(
      * again. When they are full or there are none it goes to who pays, and drops at the core when it does not fit. Of water nothing is left.
      */
     private fun giveBack(world: World, to: Supply, cell: Cell) {
-        val item = old?.steps?.find { it.cell == cell }?.item?.takeIf { it != "water_bucket" }?.let(::plain) ?: return
+        val item = (down?.steps ?: old?.steps)?.find { it.cell == cell }?.item?.takeIf { it != "water_bucket" }?.let(::plain) ?: return
         // A listener of the event may have stopped the job. Then there is no builder any more.
         builder?.hands?.takeIf { it.hasRoom(item.type) }?.let { return it.addKnown(item.type, 1) }
         val left = if (to is Supply.From) to.store.put(item.type, 1) else 1
         if (left > 0) world.dropItemNaturally(world.blockAt(site.at((blueprint.core ?: blueprint.steps.first()).cell)).location.add(0.5, 1.0, 0.5), item)
+    }
+
+    /** Whether the item of [step] has somewhere to go, so that nothing drops. False: the builder empties his hands first, or waits for room. */
+    private fun hasRoomFor(step: Step, from: Supply.From?): Boolean {
+        if (from == null || step === blueprint.core || step.item == "water_bucket") return true
+        val type = plain(step.item).type
+        val hands = builder?.hands
+        if (hands?.hasRoom(type) ?: from.store.hasRoom(type)) return true
+        val chest = hands?.let { from.store.into.find { one -> hands.contents.keys.any(one::hasRoom) } }?.let { from.store.at(it.chest) }
+        if (hands == null || chest == null) {
+            waitForRoom(from.store)
+            return false
+        }
+        waiting = "the builder brings away what he has taken down"
+        nextTryIn(STEP_TICKS)
+        send({ goToChest(chest.chest, chest.building, it) }) { _, _, there ->
+            if (!there) return@send waitFor("the builder cannot get to ${from.store.name}")
+            if (chest.whyNot == null) hands.exchange(chest, emptyList())
+            nextTryIn(CHEST_TICKS)
+        }
+        return false
     }
 
     /** What pays now, or null, and the job waits. */
@@ -390,7 +421,7 @@ class BuildJob internal constructor(
 
     /** What pays for [step] now. Null when nothing does; then the job waits already. The player has paid the core. */
     private fun supplyFor(world: World, step: Step): Supply? {
-        val from = if (step === blueprint.core) Supply.Free else supply(world)
+        val from = if (step === blueprint.core && down == null) Supply.Free else supply(world)
         if (from is Supply.None) {
             waitFor(from.reason)
         } else if (from is Supply.From && step !in leftovers && from.store.count(step.item) == 0 &&
@@ -452,12 +483,13 @@ class BuildJob internal constructor(
 
     /** The first of the [leftovers] that is there, then the first step that does not stand, or null when all is done. The place must be loaded. */
     private fun look(world: World): Step? {
+        if (down != null) return down.next(world).also { done = down.done }
         val missing = world.stepsLeft(site, blueprint, isRepair).filter { it !in gone }
         done = blueprint.steps.size - missing.size
         return leftovers.find { it.parts.any { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) } } ?: missing.firstOrNull()
     }
 
-    private fun itemsLeft(world: World) = world.missingItems(site, blueprint, isRepair, gone)
+    private fun itemsLeft(world: World) = if (down != null) emptyList() else world.missingItems(site, blueprint, isRepair, gone)
 
     private fun finish() {
         stop()

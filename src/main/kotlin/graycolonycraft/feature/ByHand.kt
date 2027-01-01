@@ -31,6 +31,11 @@ internal class ByHand(private val shared: Shared) {
             }
         }
 
+        override fun hasMoved(before: Building, now: Building) {
+            crew.hasMoved(before, now)
+            workers.removeIf { (its, _) -> its.id == now.id }
+        }
+
         override fun about(colonist: Colonist): List<String> {
             val person = shared.people.personOf(colonist)
             val worker = workers.find { (_, worker) -> worker.isDoneBy(person) }?.second
