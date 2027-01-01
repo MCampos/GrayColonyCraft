@@ -29,6 +29,7 @@ import graycolonycraft.feature.LOOK_TICKS
 import graycolonycraft.feature.Workshop
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
+import graycolonycraft.skill.NoLuck
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -202,7 +203,7 @@ internal class FarmerTest {
         val who = Colonist(UUID.randomUUID(), colony.id, "Name", Instant.EPOCH)
         storage.colonists += who
         storage.lives[who.id] = Life("farmer", farm.id)
-        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         val stores = Stores(service).also { it.instead = instead }
         if (hut in buildings) world.blockAt(stores.chestOf(hut)!!).type = Material.CHEST
         val person = Person { FakeBody(it) }

@@ -241,7 +241,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         }
         // Before the neighbours hear that it is gone: one of them may stop the plugin, and that saves the hands.
         hands?.add(drops)
-        if (tool != null && before.material.hardness > 0) wear(block, hands!!, tool)
+        if (tool != null && before.material.hardness > 0) wear(job, block, hands!!, tool)
         now.clear.remove(block.at())
         // It is saved with the blocks: what a player puts here later is not on any list, also after a crash.
         save(block.world)
@@ -267,8 +267,8 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
 
     private fun BuildJob.goOnOrWait(why: String) = if (why == NOT_LISTED) nextTryIn(1) else waitFor(why)
 
-    private fun wear(block: Block, hands: Hands, tool: ItemStack) {
-        hands.wear(tool.worn())
+    private fun wear(job: BuildJob, block: Block, hands: Hands, tool: ItemStack) {
+        hands.wear(tool.worn(lasting = job.builder?.toolsLast ?: 1.0))
         if (hands.tool == null) block.world.playSound(block.location, Sound.ENTITY_ITEM_BREAK, 1f, 1f)
     }
 

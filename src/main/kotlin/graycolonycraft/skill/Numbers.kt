@@ -147,5 +147,8 @@ fun workFactorAt(level: Int): Double = 1 + percentAt(level) / 100
 /** So fast walks a courier who has [level] in his main skill, instead of working faster: up to 1.3. */
 fun walkFactorAt(level: Int): Double = 1 + 0.3 * percentAt(level) / 100
 
+/** A tool lasts so many times as long for who has [level] in the main skill of his work: 1 % longer for each level, and at level 1 as long as for anybody. */
+fun lastingFactorAt(level: Int): Double = if (level <= 1) 1.0 else 1 + level / 100.0
+
 /** Nobody works faster than so many times the usual speed, whatever comes together: each step is work for the server. */
 internal const val FASTEST = 2.5

@@ -68,6 +68,9 @@ internal fun Learning.toolLimitOf(who: Colonist, kind: Tool): ToolLimit {
     return ToolLimit(levelOf(who, skill), who.name, skill)
 }
 
+/** How many times as long a tool lasts in the hands of [who]: by the main skill of its work, for a guard by that of its weapon, a [bow] or a sword. */
+internal fun Learning.toolsLastFor(who: Colonist, bow: Boolean): Double = neededBy(who, bow)?.let { lastingFactorAt(levelOf(who, it.main)) } ?: 1.0
+
 /** Which armour [who] may wear: that goes by the skill of the weapon that it has in its hand. As in [toolLimitOf], who had work before has no limit at first. */
 internal fun Shared.armourLimitOf(who: Colonist): ToolLimit {
     val skills = colonies.skills

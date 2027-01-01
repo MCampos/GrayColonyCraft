@@ -75,6 +75,7 @@ internal class GroundTest {
         override val speed get() = speeds.first
         override val diggingSpeed get() = speeds.second
         override val toolLimit get() = limit
+        override val toolsLast get() = lasting
         override fun learns(act: Act) {
             learnt += act
         }
@@ -150,6 +151,9 @@ internal class GroundTest {
 
     /** Which tools the builder may use. */
     private var limit = ToolLimit.NONE
+
+    /** How many times as long a tool lasts in the hands of the builder. */
+    private var lasting = 1.0
 
     private inner class StuckBody(start: Location) : Body {
         private var at: Location? = start.clone().also { puts += it }
@@ -818,6 +822,17 @@ internal class GroundTest {
         assertTrue(design.cells.all { it == design.core!!.cell || at(it.x, it.y, it.z).type.isAir })
         design.steps.filter { it !== design.core }.forEach { chest.addItem(plain(it.item)) }
         until("the building stands") { building.state == BuildingState.FINISHED }
+    }
+
+    /** So long that it never feels a use. */
+    @Test
+    fun `the skill of the builder saves his tool`() {
+        lasting = 1e12
+        val hill = hill()
+        chest.addItem(ItemStack.of(Material.IRON_SHOVEL))
+        order()
+        until("the hill is gone and the shovel is back") { count(Material.DIRT) >= hill && hands.tool == null && record.isEmpty() }
+        assertEquals(0, (chest.contents.single { it?.type == Material.IRON_SHOVEL }!!.itemMeta as Damageable).damage)
     }
 
     @Test

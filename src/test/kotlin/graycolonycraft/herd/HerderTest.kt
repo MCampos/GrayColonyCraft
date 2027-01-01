@@ -26,6 +26,7 @@ import graycolonycraft.npc.Population
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
+import graycolonycraft.skill.NoLuck
 import java.time.Instant
 import java.util.UUID
 import java.util.logging.Handler
@@ -231,7 +232,7 @@ internal class HerderTest {
         put(home, Material.BREAD, bread)
         put(hut, kind.eats.first(), feed)
         more.forEach { barrel(hut).addItem(it) }
-        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         server.scheduler.runTaskTimer(plugin, Runnable { bodies.forEach { it.tick() } }, 1, 1)
         people = Population(plugin, service, { others }) { who, _, place -> FakeBody(who.id, place).also { bodies += it } }
         val stores = Stores(service)

@@ -30,6 +30,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
+import graycolonycraft.skill.NoLuck
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
@@ -173,7 +174,7 @@ internal class FisherTest {
 
     private fun begin(vararg rods: ItemStack = arrayOf(ItemStack.of(Material.FISHING_ROD))) {
         storage.buildings.zip(rods).forEach { (hut, rod) -> barrel(hut).addItem(rod) }
-        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         startWork()
     }
 
@@ -612,7 +613,7 @@ internal class FisherTest {
         stands[UUID.randomUUID()] = near
         storage.buildings -= two
         service.close()
-        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         restart()
         until("it fishes") { state(one) == "the fisher fishes" }
         assertEquals(near, stands[one.id])
@@ -758,7 +759,7 @@ internal class FisherTest {
             pulls = 0
             storage.buildings.clear()
             val hut = hut(level = level)
-            service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+            service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
             catches = { emptyList() }
             barrel(hut).addItem(strong())
             startWork(speed = 1.0)

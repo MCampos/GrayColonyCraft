@@ -27,6 +27,7 @@ import graycolonycraft.skill.Act
 import graycolonycraft.skill.ToolLimit
 import graycolonycraft.skill.oneOf
 import graycolonycraft.skill.toolLimitOf
+import graycolonycraft.skill.toolsLastFor
 import graycolonycraft.skill.words
 import graycolonycraft.work.WHO_WORKS_WHERE
 import net.kyori.adventure.text.Component.text
@@ -454,7 +455,8 @@ internal abstract class Labourer(protected val at: Workshop) {
 
     private fun wear(place: Location) {
         val before = inUse ?: return
-        hands.wear(before.worn())
+        val lasting = at.whoIs()?.let { at.colonies.skills.toolsLastFor(it, bow = Tool.BOW.all.isTagged(before.type)) } ?: 1.0
+        hands.wear(before.worn(at.colonies.skills.chance, lasting))
         if (hands.tool != null && inUse != null) return
         // Now it looks for another one.
         toolPause = 0

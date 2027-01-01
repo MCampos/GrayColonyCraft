@@ -112,6 +112,12 @@ class SkillsTest {
     }
 
     @Test
+    fun `tools last longer with each level, and at the first one as long as ever`() {
+        for ((level, factor) in listOf(1 to 1.0, 20 to 1.2, 50 to 1.5, 99 to 1.99)) assertEquals(factor, lastingFactorAt(level), 1e-9, "$level")
+        for (level in 1..<TOP_LEVEL) assertTrue(lastingFactorAt(level) < lastingFactorAt(level + 1))
+    }
+
+    @Test
     fun `new people begin low, each with one gift and another weakness`() {
         val all = List(300) { Skills.ofSomebody(Random(it)) }
         for (one in all) {

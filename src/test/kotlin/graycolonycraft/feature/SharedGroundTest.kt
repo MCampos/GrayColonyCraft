@@ -25,6 +25,7 @@ import graycolonycraft.life.Restraint
 import graycolonycraft.life.Shelter
 import graycolonycraft.life.isFoe
 import graycolonycraft.npc.Population
+import graycolonycraft.skill.NoLuck
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Bukkit
 import org.bukkit.Location
@@ -206,7 +207,7 @@ internal class SharedGroundTest {
     }
 
     private fun begin() {
-        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         people = Population(plugin, service, { running.flatMap { it.activities } }) { who, _, place -> FakeBody(who, place).also { bodies += it } }
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }) { _, _, _ -> InstantBuilder }, Stores(service), people, { running }) { _, _ -> }
         val crew = Crew(shared, "pump") { Guard(it) }
