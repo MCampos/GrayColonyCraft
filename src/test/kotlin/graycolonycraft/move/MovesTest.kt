@@ -1109,13 +1109,15 @@ class MovesTest : HallTest() {
     @ValueSource(ints = [10, 50, 90])
     fun `called off while blocks of the next level stand, those of both are taken down, and each comes back once`(percent: Int) {
         begin()
-        val (low, high) = design("sawmill", 1) to design("sawmill", 2)
+        val (low, high) = design("sawmill", 2) to design("sawmill", 3)
         val old = building(high, spot)
         val new = building(low, there, old.id)
         bothStand(old, new)
         hutChest().clear()
         add(old, new)
-        until("ordered") { row(new.id)!!.level == 2 }
+        until("ordered") { row(new.id)!!.level == 3 }
+        // In many cells both have a block, and not the same one.
+        assertTrue(high.parts.count { (cell, part) -> low.parts[cell].let { it != null && it.block != part.block } } > 10)
         val changes = high.steps.count { step -> step.parts.any { (cell, part) -> low.parts[cell]?.block != part.block } }
         raise(new, low, high, changes * percent / 100)
         val worth = worthAt(new, high, low)
