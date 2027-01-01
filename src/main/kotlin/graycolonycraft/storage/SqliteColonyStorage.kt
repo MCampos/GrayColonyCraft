@@ -12,6 +12,7 @@ import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyStorage
 import graycolonycraft.colony.Life
 import graycolonycraft.colony.PassingStorageException
+import graycolonycraft.colony.PostOrder
 import graycolonycraft.colony.Refusal
 import graycolonycraft.colony.UnusableStorageException
 import graycolonycraft.skill.Skill
@@ -192,6 +193,76 @@ class SqliteColonyStorage internal constructor(
         write { change(sql, building) }
     }
 
+    @Synchronized
+    override fun loadMinimumStock(): Map<UUID, Map<String, Int>> = loadNumbers("SELECT colony_id, item, amount FROM minimum_stock ORDER BY rowid")
+
+    @Synchronized
+    override fun keepInStore(colony: UUID, item: String, number: Int) = write {
+        if (number == 0) change("DELETE FROM minimum_stock WHERE colony_id = ? AND item = ?", colony, item)
+        else change("INSERT INTO minimum_stock (colony_id, item, amount) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET amount = excluded.amount", colony, item, number)
+        Unit
+    }
+
+    @Synchronized
+    override fun loadOrders(): Map<UUID, List<PostOrder>> =
+        loadRows("SELECT building_id, id, item, amount FROM postbox_order ORDER BY turn") { PostOrder(UUID.fromString(getString(2)), getString(3), getInt(4)) }
+            .groupBy({ it.first }, { it.second })
+
+    @Synchronized
+    override fun add(building: UUID, order: PostOrder) = write {
+        change("INSERT INTO postbox_order (id, item, amount, building_id) SELECT ?, ?, ?, id FROM building WHERE id = ?", order.id, order.item, order.left, building)
+        Unit
+    }
+
+    @Synchronized
+    override fun leave(order: UUID, left: Int) = write {
+        if (left == 0) change("DELETE FROM postbox_order WHERE id = ?", order) else change("UPDATE postbox_order SET amount = ? WHERE id = ?", left, order)
+        Unit
+    }
+
+    @Synchronized
+    override fun loadBuildingSettings(): Map<UUID, Map<String, Int>> = loadNumbers("SELECT building_id, name, value FROM building_setting ORDER BY rowid")
+
+    @Synchronized
+    override fun setInBuilding(building: UUID, name: String, value: Int?) = write {
+        // Only of a building that is there, as in [teach].
+        if (value == null) change("DELETE FROM building_setting WHERE building_id = ? AND name = ?", building, name)
+        else change(
+            "INSERT INTO building_setting (name, value, building_id) SELECT ?, ?, id FROM building WHERE id = ? ON CONFLICT DO UPDATE SET value = excluded.value",
+            name, value, building,
+        )
+        Unit
+    }
+
+    @Synchronized
+    override fun loadHolds(): Map<UUID, BlockPosition> =
+        loadRows("SELECT building_id, world, x, y, z FROM guard_hold") { BlockPosition(getString(2), getInt(3), getInt(4), getInt(5)) }.toMap()
+
+    @Synchronized
+    override fun hold(building: UUID, at: BlockPosition?) = write {
+        if (at == null) change("DELETE FROM guard_hold WHERE building_id = ?", building)
+        else change("INSERT OR REPLACE INTO guard_hold (world, x, y, z, building_id) SELECT ?, ?, ?, ?, id FROM building WHERE id = ?", at.world, at.x, at.y, at.z, building)
+        Unit
+    }
+
+    @Synchronized
+    override fun loadPlayerSettings(): Map<UUID, Map<String, Int>> = loadNumbers("SELECT player_uuid, name, value FROM player_setting ORDER BY rowid")
+
+    @Synchronized
+    override fun setForPlayer(player: UUID, name: String, value: Int?) = write {
+        if (value == null) change("DELETE FROM player_setting WHERE player_uuid = ? AND name = ?", player, name)
+        else change("INSERT INTO player_setting (player_uuid, name, value) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", player, name, value)
+        Unit
+    }
+
+    /** The first column is the id to which the rest of the row belongs. */
+    private fun <T> loadRows(sql: String, read: ResultSet.() -> T): List<Pair<UUID, T>> = connection.prepareStatement(sql).use { statement ->
+        statement.executeQuery().use { rows -> buildList { while (rows.next()) add(UUID.fromString(rows.getString(1)) to rows.read()) } }
+    }
+
+    private fun loadNumbers(sql: String): Map<UUID, Map<String, Int>> =
+        loadRows(sql) { getString(2) to getInt(3) }.groupBy({ it.first }, { it.second }).mapValues { it.value.toMap() }
+
     private fun loadSets(sql: String): Map<UUID, Set<String>> = connection.prepareStatement(sql).use { statement ->
         statement.executeQuery().use { rows -> buildList { while (rows.next()) add(UUID.fromString(rows.getString(1)) to rows.getString(2)) } }
     }.groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
@@ -300,6 +371,9 @@ class SqliteColonyStorage internal constructor(
         write {
             change("DELETE FROM taught_recipe WHERE building_id = ?", building.id)
             change("DELETE FROM no_slaughter WHERE building_id = ?", building.id)
+            change("DELETE FROM postbox_order WHERE building_id = ?", building.id)
+            change("DELETE FROM building_setting WHERE building_id = ?", building.id)
+            change("DELETE FROM guard_hold WHERE building_id = ?", building.id)
             change("DELETE FROM building WHERE id = ?", building.id)
         }
     }
@@ -418,6 +492,11 @@ class SqliteColonyStorage internal constructor(
         loadKeptFood()
         loadTaught()
         loadNoSlaughter()
+        loadMinimumStock()
+        loadOrders()
+        loadBuildingSettings()
+        loadHolds()
+        loadPlayerSettings()
     }
 
     /** 0 for a new file. Throws when this plugin must not write to the file. Call it before the transaction's first write. */

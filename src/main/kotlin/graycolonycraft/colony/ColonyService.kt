@@ -73,6 +73,21 @@ class ColonyService(
     private val taught = storage.loadTaught().toMutableMap()
     private val noSlaughter = storage.loadNoSlaughter().toMutableSet()
 
+    /** How many of an item a colony is to have in store, by the id of the colony. */
+    private val minimumStock = Settled(storage.loadMinimumStock())
+
+    /** These two by the id of the building. */
+    private val buildingSettings = Settled(storage.loadBuildingSettings())
+    private val holds = Settled(storage.loadHolds().mapValues { mapOf(HOLD to it.value) })
+
+    private val playerSettings = Settled(storage.loadPlayerSettings())
+
+    /** By the id of the building, the oldest first. */
+    private val orders = storage.loadOrders().mapValuesTo(HashMap()) { (_, all) -> all.map { Open(it.id, it.item, it.left) }.toMutableList() }
+
+    /** An order as it is now. [isCancelled] while that is on its way to the storage. */
+    private class Open(val id: UUID, val item: String, var left: Int, var isCancelled: Boolean = false)
+
     /** What the owner has switched and is on its way to the storage, the oldest first: the id of the building, and whether it is on. */
     private val switches = mutableListOf<Pair<UUID, Boolean>>()
 
@@ -512,6 +527,109 @@ class ColonyService(
         }
     }
 
+    /**
+     * How many of each item [colony] is to have in store, in the order in which the owner has put them on the list. The items are names as in
+     * "minecraft:oak_log", and this version may not know one of them.
+     */
+    fun minimumStockOf(colony: Colony): Map<String, Int> = minimumStock.of(colony.id)
+
+    /**
+     * [colony] is to have [number] of [item] in store, and with 0 the item goes from the list. It counts at once, and no more when storing it fails. The caller
+     * asks before whether there is room on the list, see [MOST_KINDS]. [answer] as in [create].
+     */
+    fun keepInStore(colony: Colony, item: String, number: Int, answer: (StoreResult) -> Unit) {
+        require(number >= 0) { "$number of $item" }
+        val change = minimumStock.begin(colony.id, item, number.takeIf { it > 0 })
+        write("That the colony ${colony.id} keeps $number of $item", { storage.keepInStore(colony.id, item, number) }) { result ->
+            minimumStock.end(change, result == StoreResult.STORED)
+            answer(result)
+        }
+    }
+
+    /** What the owner has set in [building] under this [name], one of the [Settings]. Null: nothing, so it is as the caller has it at first. It stays at every level. */
+    fun settingIn(building: Building, name: String): Int? = buildingSettings.of(building.id)[name]
+
+    /** Null as [value]: as at first again. It counts at once, and no more when storing it fails. [answer] as in [create]. */
+    fun setIn(building: Building, name: String, value: Int?, answer: (StoreResult) -> Unit) {
+        val change = buildingSettings.begin(building.id, name, value)
+        write("The setting $name of the ${building.type} ${building.id}", { storage.setInBuilding(building.id, name, value) }) { result ->
+            buildingSettings.end(change, result == StoreResult.STORED && isThere(building))
+            answer(result)
+        }
+    }
+
+    /** What the player with this id has set under this [name], one of the [Settings]. Null as in [settingIn]. */
+    fun settingOf(player: UUID, name: String): Int? = playerSettings.of(player)[name]
+
+    /** As [setIn], for the [player] with this id. */
+    fun setFor(player: UUID, name: String, value: Int?, answer: (StoreResult) -> Unit) {
+        val change = playerSettings.begin(player, name, value)
+        write("The setting $name of the player $player", { storage.setForPlayer(player, name, value) }) { result ->
+            playerSettings.end(change, result == StoreResult.STORED)
+            answer(result)
+        }
+    }
+
+    /** The block at which the guards of [tower] are to stand. Null: they patrol. It stays the same block when the tower moves. */
+    fun holdOf(tower: Building): BlockPosition? = holds.of(tower.id)[HOLD]
+
+    /** The guards of [tower] stand [at] this block, or patrol again with null. It counts at once, and no more when storing it fails. [answer] as in [create]. */
+    fun hold(tower: Building, at: BlockPosition?, answer: (StoreResult) -> Unit) {
+        val change = holds.begin(tower.id, HOLD, at)
+        write("Where the guards of the ${tower.type} ${tower.id} stand", { storage.hold(tower.id, at) }) { result ->
+            holds.end(change, result == StoreResult.STORED && isThere(tower))
+            answer(result)
+        }
+    }
+
+    private fun isThere(building: Building) = buildings.any { it.id == building.id }
+
+    /** What is still to be brought to [building], the oldest first. */
+    fun ordersIn(building: Building): List<PostOrder> =
+        orders[building.id].orEmpty().filter { it.left > 0 && !it.isCancelled }.map { PostOrder(it.id, it.item, it.left) }
+
+    /** Orders [number] of [item] for [building], behind all others. It counts at once, and no more when storing it fails. [answer] as in [create]. */
+    fun order(building: Building, item: String, number: Int, answer: (StoreResult) -> Unit) {
+        require(number > 0) { "$number of $item" }
+        val new = PostOrder(UUID.randomUUID(), item, number)
+        orders.getOrPut(building.id, ::mutableListOf) += Open(new.id, item, number)
+        write("The order of $number of $item for the ${building.type} ${building.id}", { storage.add(building.id, new) }) { result ->
+            if (result != StoreResult.STORED) close(building, new)
+            answer(result)
+        }
+    }
+
+    /** Nobody brings any more of [order]. It counts at once, and no more when storing it fails. [answer] as in [create], also when the order is gone already. */
+    fun cancel(building: Building, order: PostOrder, answer: (StoreResult) -> Unit) {
+        val open = openOf(building, order)
+        open?.isCancelled = true
+        write("The end of the order ${order.id} of the ${building.type} ${building.id}", { storage.leave(order.id, 0) }) { result ->
+            if (result == StoreResult.STORED) close(building, order) else open?.isCancelled = false
+            answer(result)
+        }
+    }
+
+    /**
+     * [number] pieces of [order] lie in [building] now and are no longer to come; with the last one the order is gone. That counts at once and stays so until
+     * the server stops, also when it cannot be stored: nobody brings the same twice. Nothing when the order is gone already.
+     */
+    fun brought(building: Building, order: PostOrder, number: Int) {
+        require(number > 0) { "$number of ${order.item}" }
+        val open = openOf(building, order) ?: return
+        open.left = maxOf(0, open.left - number)
+        // The whole number and not the difference, so that the next time makes good what could not be stored this time.
+        val left = open.left
+        write("What was brought of the order ${order.id} to the ${building.type} ${building.id}", { storage.leave(order.id, left) }) { result ->
+            if (left == 0 && result == StoreResult.STORED) close(building, order)
+        }
+    }
+
+    private fun openOf(building: Building, order: PostOrder) = orders[building.id]?.find { it.id == order.id }
+
+    private fun close(building: Building, order: PostOrder) {
+        orders[building.id]?.removeAll { it.id == order.id }
+    }
+
     /** The oldest first. */
     fun buildingsOf(colony: Colony): List<Building> = buildings.filter { it.colony == colony.id }
 
@@ -545,6 +663,9 @@ class ColonyService(
         buildings.removeAll { it.id == building.id }
         taught -= building.id
         noSlaughter -= building.id
+        buildingSettings.forget(building.id)
+        holds.forget(building.id)
+        orders -= building.id
         colonyOf(building)?.let(::giveJobs)
     }
 
@@ -668,5 +789,13 @@ class ColonyService(
             takesWrites = false
             logger.severe("The colony storage did not finish in time; what was still waiting is not stored")
         }
+    }
+
+    companion object {
+        /** So many kinds of items a colony can have on its list, see [minimumStockOf]. */
+        const val MOST_KINDS = 27
+
+        /** The one name in [holds]. */
+        private const val HOLD = "hold"
     }
 }

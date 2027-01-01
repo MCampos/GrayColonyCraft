@@ -103,4 +103,37 @@ interface ColonyStorage : AutoCloseable {
 
     /** Whether the [building] with this id slaughters from now on. Nothing when the building is not stored. Throws like [create]. */
     fun letSlaughter(building: UUID, on: Boolean)
+
+    /** How many of each item each colony is to have in store, by the id of the colony, in the order in which the items came. */
+    fun loadMinimumStock(): Map<UUID, Map<String, Int>>
+
+    /** The [colony] with this id is to have [number] of [item] in store. 0: no certain number any more. The colony must be stored. Throws like [create]. */
+    fun keepInStore(colony: UUID, item: String, number: Int)
+
+    /** What is still to be brought, by the id of the building, the oldest first. */
+    fun loadOrders(): Map<UUID, List<PostOrder>>
+
+    /** One more for the [building] with this id, behind all others. Nothing when the building is not stored. Throws like [create]. */
+    fun add(building: UUID, order: PostOrder)
+
+    /** So many are [left] to come of the order with this id. With 0 it is gone. Nothing when it is not stored. Throws like [create]. */
+    fun leave(order: UUID, left: Int)
+
+    /** What is set in each building, by its id and the name of the setting. */
+    fun loadBuildingSettings(): Map<UUID, Map<String, Int>>
+
+    /** Null: it is as at first again. Nothing when the building is not stored. Throws like [create]. */
+    fun setInBuilding(building: UUID, name: String, value: Int?)
+
+    /** Where the guards of a tower stand, by the id of the tower. */
+    fun loadHolds(): Map<UUID, BlockPosition>
+
+    /** Null: they patrol again. Nothing when the building is not stored. Throws like [create]. */
+    fun hold(building: UUID, at: BlockPosition?)
+
+    /** What each player has set, by the id of the player and the name of the setting. */
+    fun loadPlayerSettings(): Map<UUID, Map<String, Int>>
+
+    /** Null: it is as at first again. Throws like [create]. */
+    fun setForPlayer(player: UUID, name: String, value: Int?)
 }

@@ -147,7 +147,46 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
         buildings.removeAll { it.id == building.id }
         taught -= building.id
         noSlaughter -= building.id
+        orders -= building.id
+        buildingSettings -= building.id
+        holds -= building.id
     }
+    val minimumStock = ConcurrentHashMap<UUID, Map<String, Int>>()
+    val orders = ConcurrentHashMap<UUID, List<PostOrder>>()
+    val buildingSettings = ConcurrentHashMap<UUID, Map<String, Int>>()
+    val holds = ConcurrentHashMap<UUID, BlockPosition>()
+    val playerSettings = ConcurrentHashMap<UUID, Map<String, Int>>()
+
+    private fun isStored(building: UUID) = buildings.any { it.id == building }
+
+    private fun ConcurrentHashMap<UUID, Map<String, Int>>.change(owner: UUID, name: String, value: Int?) {
+        val before = this[owner].orEmpty()
+        this[owner] = if (value == null) before - name else before + (name to value)
+    }
+
+    override fun loadMinimumStock() = minimumStock.toMap()
+    override fun keepInStore(colony: UUID, item: String, number: Int) = late().run { minimumStock.change(colony, item, number.takeIf { it > 0 }) }
+    override fun loadOrders() = orders.toMap()
+    override fun add(building: UUID, order: PostOrder) {
+        late()
+        if (isStored(building)) orders[building] = orders[building].orEmpty() + order
+    }
+    override fun leave(order: UUID, left: Int) {
+        late()
+        orders.replaceAll { _, all -> all.mapNotNull { if (it.id != order) it else if (left == 0) null else it.copy(left = left) } }
+    }
+    override fun loadBuildingSettings() = buildingSettings.toMap()
+    override fun setInBuilding(building: UUID, name: String, value: Int?) {
+        late()
+        if (isStored(building)) buildingSettings.change(building, name, value)
+    }
+    override fun loadHolds() = holds.toMap()
+    override fun hold(building: UUID, at: BlockPosition?) {
+        late()
+        if (at == null) holds -= building else if (isStored(building)) holds[building] = at
+    }
+    override fun loadPlayerSettings() = playerSettings.toMap()
+    override fun setForPlayer(player: UUID, name: String, value: Int?) = late().run { playerSettings.change(player, name, value) }
     val noSlaughter: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
     override fun loadNoSlaughter() = noSlaughter.toSet()

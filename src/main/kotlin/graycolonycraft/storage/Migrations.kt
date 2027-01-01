@@ -133,4 +133,55 @@ internal val MIGRATIONS: List<List<String>> = listOf(
     // From here on a building can move: a second row stands for its other place and has the id of the building here, see Building.replaces. It may be
     // TAKEN_DOWN, which an older version cannot read.
     listOf("ALTER TABLE building ADD COLUMN replaces TEXT"),
+    // What an owner sets. Items and names are plain text here: one that this version does not know stays as it is. What belongs to a building has no
+    // REFERENCES, as with what is taught, and goes by the id of the building, so it stays when the building moves.
+    listOf(
+        // So many of each item a colony is to have in store. The order is that of the rows.
+        """
+        CREATE TABLE minimum_stock (
+            colony_id TEXT    NOT NULL REFERENCES colony (id) ON DELETE CASCADE,
+            item      TEXT    NOT NULL,
+            amount    INTEGER NOT NULL,
+            PRIMARY KEY (colony_id, item)
+        ) STRICT
+        """,
+        // What is still to be brought to a building. The oldest order has the lowest turn.
+        """
+        CREATE TABLE postbox_order (
+            turn        INTEGER PRIMARY KEY,
+            id          TEXT    NOT NULL UNIQUE,
+            building_id TEXT    NOT NULL,
+            item        TEXT    NOT NULL,
+            amount      INTEGER NOT NULL
+        ) STRICT
+        """,
+        // Without a row it is as the plugin has it at first. A switch is 0 or 1.
+        """
+        CREATE TABLE building_setting (
+            building_id TEXT    NOT NULL,
+            name        TEXT    NOT NULL,
+            value       INTEGER NOT NULL,
+            PRIMARY KEY (building_id, name)
+        ) STRICT
+        """,
+        // Where the guards of a tower stand. A tower without a row patrols.
+        """
+        CREATE TABLE guard_hold (
+            building_id TEXT    NOT NULL PRIMARY KEY,
+            world       TEXT    NOT NULL,
+            x           INTEGER NOT NULL,
+            y           INTEGER NOT NULL,
+            z           INTEGER NOT NULL
+        ) STRICT
+        """,
+        // As building_setting. A player needs no colony for it.
+        """
+        CREATE TABLE player_setting (
+            player_uuid TEXT    NOT NULL,
+            name        TEXT    NOT NULL,
+            value       INTEGER NOT NULL,
+            PRIMARY KEY (player_uuid, name)
+        ) STRICT
+        """,
+    ),
 )
