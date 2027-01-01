@@ -51,7 +51,7 @@ internal class Moves(private val shared: Shared) : Running {
     private val told = HashMap<UUID, String>()
 
     /** The rows of old places where everybody knows by now that the building is elsewhere. */
-    private val settled = HashSet<UUID>()
+    private val settled = HashMap<UUID, Set<Chunk>>()
 
     /** How often the world was saved for a move, by the id of the row: each time stops the server for a moment. */
     private val saves = HashMap<UUID, Int>()
@@ -81,7 +81,9 @@ internal class Moves(private val shared: Shared) : Running {
                 }
             }
         }
-        for (known in listOf(waiting.keys, told.keys, settled, saves.keys, failed)) known.retainAll(ids)
+        // What was carried is no question any more.
+        for ((id, chunks) in settled.filterKeys { it !in ids }) Carried.forget(chunks.filter { it.isLoaded }.map { it.world.getChunkAt(it.x, it.z) }, id)
+        for (known in listOf(waiting.keys, told.keys, settled.keys, saves.keys, failed)) known.retainAll(ids)
     }
 
     private fun look(colony: Colony, moving: Building, row: Building) {
@@ -179,14 +181,15 @@ internal class Moves(private val shared: Shared) : Running {
 
     /** What is [left] of the old place, or a new one that was called off. Whatever lies there goes to where the building is [now]. */
     private fun leftAt(colony: Colony, now: Building, left: Building) {
-        if (left.id !in settled) arrive(colony, now, left)
-        else worldOf(left)?.takeIf { isLoaded(it, now) && isLoaded(it, left) }?.let { carry(it, now, left) }
+        val world = worldOf(left)?.takeIf { isLoaded(it, now) && isLoaded(it, left) } ?: return
+        if (left.id !in settled) arrive(colony, now, left) else carry(world, now, left)
+        builds.takeDown(left)
     }
 
     /** Everybody hears that the building is elsewhere, and then its things go over. The answer is how many items. Null: one of the places is not loaded, so that comes later. */
     private fun arrive(colony: Colony, now: Building, left: Building): Int? {
         val world = worldOf(left)?.takeIf { isLoaded(it, now) && isLoaded(it, left) } ?: return null
-        settled += left.id
+        settled[left.id] = chunksOf(world, now, left)
         val before = now.copy(level = left.level, corner = left.corner, look = left.look, style = left.style)
         builds.hasMoved(colony)
         for (feature in shared.running) {

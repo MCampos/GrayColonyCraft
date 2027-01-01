@@ -12,10 +12,12 @@ import graycolonycraft.repair.wordsOfOthers
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import org.bukkit.event.HandlerList
+import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.Plugin
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -74,6 +76,12 @@ class Builds internal constructor(
      * construction, so that after a stop or a crash the next start looks at them again and builds what has been lost.
      */
     private val unwritten = mutableMapOf<Building, Long>()
+
+    /** Places that are taken down, or left as they are, with the ticks until that is on the disk. Only then the database forgets them. */
+    private val leaving = mutableMapOf<Building, Long>()
+
+    /** The core that is taken away at this moment. */
+    private var coreGoing: Block? = null
 
     /** By the id of the building. */
     private val jobs = mutableMapOf<UUID, BuildJob>()
@@ -235,8 +243,8 @@ class Builds internal constructor(
 
     private fun isBuildersHut(building: Building) = building.type == Blueprints.BUILDERS_HUT.name
 
-    /** Whether the builder has something to do there: it goes up, or it is mended. That one is in use, see [Building.isInUse]. */
-    fun isUnfinished(building: Building) = building.state == BuildingState.UNDER_CONSTRUCTION || building.state == BuildingState.UNDER_REPAIR
+    /** Whether the builder has something to do there: it goes up, it is mended, or it is taken down, see [takeDown]. */
+    fun isUnfinished(building: Building) = building.state != BuildingState.FINISHED && (building.state != BuildingState.TAKEN_DOWN || building.id in jobs)
 
     /** Goes on with every stored building that is not finished. Once, at the start of the plugin. */
     fun resume() {
@@ -248,12 +256,118 @@ class Builds internal constructor(
     }
 
     private fun storeWritten() {
+        forgetLeft()
         if (unwritten.isEmpty()) return
         // Each tick is looked at: while saving is off or the world is not loaded the server writes nothing, so that does not count.
         unwritten.replaceAll { building, ticks -> if (worldOf(building)?.isAutoSave == true) ticks - 1 else ticks }
         val written = unwritten.filterValues { it <= 0 }.keys
         written.forEach(colonies::storeFinished)
         unwritten -= written
+    }
+
+    private fun forgetLeft() {
+        if (leaving.isEmpty()) return
+        leaving.replaceAll { building, ticks -> if (worldOf(building)?.isAutoSave == true) ticks - 1 else ticks }
+        for (building in leaving.filterValues { it <= 0 }.keys) {
+            // Tried again when it fails, and nothing else may happen to it meanwhile.
+            leaving[building] = Long.MAX_VALUE
+            colonies.remove(building) { result ->
+                if (result == StoreResult.FAILED) {
+                    leaving[building] = ticksUntilWritten()
+                    return@remove
+                }
+                leaving -= building
+                worldOf(building)?.let { Groundwork.forget(it, building.id); it.persistentDataContainer.remove(goingUp(building)) }
+                if (result == StoreResult.STORED) plugin.logger.info("The place of the ${building.type} ${building.id} at ${building.corner} is free again")
+            }
+        }
+    }
+
+    private fun isLeft(building: Building) = leaving.keys.any { it.id == building.id }
+
+    /** In the data of the world while a place is taken down that was going up to a next level: then blocks of the levels below may be there too. */
+    private fun goingUp(building: Building) = NamespacedKey("graycolonycraft", "called_off_${building.id}")
+
+    /** A builder takes away what stands at [building], after all that is ordered already. Its place must be loaded. Call it as often as you like. */
+    internal fun takeDown(building: Building) {
+        if (building.id in jobs || building.id in rising || isLeft(building)) return
+        val colony = colonyOf(building)
+        val blueprint = building.blueprint ?: return
+        jobs[building.id] = newJob(building, colony, blueprint).also { it.start() }
+        plugin.logger.info("${name(building, colony)} is taken down")
+    }
+
+    private fun takingDown(building: Building, blueprint: Blueprint): TakingDown {
+        val wasGoingUp = worldOf(building)?.persistentDataContainer?.has(goingUp(building)) == true
+        val lower = if (wasGoingUp) listOfNotNull(Blueprints.of(building.type, building.level - 1, building.style)) else emptyList()
+        return TakingDown(building.site, blueprint, lower) { block, work ->
+            unmark(block)
+            coreGoing = block
+            try {
+                work()
+            } finally {
+                coreGoing = null
+                if (block.isOf(blueprint.core!!.parts.values.first())) BuildingItem.markBlock(block, blueprint)
+            }
+        }
+    }
+
+    /** The builder is not at the place [building] any more. What still stands there are ordinary blocks, and nobody's building. */
+    private fun leavePlace(building: Building) {
+        jobs.remove(building.id)?.stop()
+        idle.remove(building.id)
+        val core = coreOf(building)
+        worldOf(building)?.let { world -> core?.let(world::blockAt) }?.takeIf { BuildingItem.blueprintOf(it) != null }?.let(::unmark)
+        leaving[building] = ticksUntilWritten()
+    }
+
+    /**
+     * The move to the new place [building] ends, and the building stays where it is. What stands at the new place is taken down, and what lies there
+     * goes to the building. The answer is the reason when that cannot be done, otherwise null.
+     */
+    internal fun callOff(building: Building): String? {
+        val colony = colonyOf(building)
+        val now = colonies.buildingsOf(colony).find { it.id == building.id && it.replaces != null } ?: return "Nothing is moving there any more."
+        if (now.state == BuildingState.TAKEN_DOWN) return leaveRest(now, colony)
+        if (now.id in rising) return "An order for the ${title(now)} is just being saved. Please try again."
+        val title = title(now)
+        val moving = colonies.buildingsOf(colony).find { it.id == now.replaces }?.let(::title) ?: title
+        val off = now.copy(state = BuildingState.TAKEN_DOWN, orderedAt = timeOfOrder())
+        rising[now.id] = off
+        val wasAtWork = jobs.remove(now.id)?.also { it.stop() } != null
+        val waiting = unwritten.filterKeys { it.id == now.id }
+        unwritten -= waiting.keys
+        if (now.isUpgraded) worldOf(now)?.persistentDataContainer?.set(goingUp(now), PersistentDataType.BYTE, 1)
+        colonies.replace(off) { result ->
+            rising -= now.id
+            if (result == StoreResult.STORED) {
+                idle.remove(now.id)
+                worldOf(now)?.let { Groundwork.forget(it, now.id) }
+                plugin.logger.info("${name(off, colony)}: its owner called the move off")
+                tell(colony, "The $moving stays where it is: you called its move off. The builder takes down what stands at the new place, and brings the blocks back.", NamedTextColor.RED)
+                return@replace
+            }
+            worldOf(now)?.persistentDataContainer?.remove(goingUp(now))
+            unwritten += waiting
+            if (wasAtWork) now.blueprint?.let { jobs[now.id] = newJob(now, colony, it).also(BuildJob::start) }
+            tell(colony, if (result == StoreResult.FAILED) "This could not be saved, so the $title goes on. Please try again later." else DATABASE_OFF, NamedTextColor.RED)
+        }
+        return null
+    }
+
+    private fun leaveRest(building: Building, colony: Colony): String? {
+        val title = title(building)
+        if (isLeft(building)) return "Nobody works at the $title any more."
+        val blueprint = building.blueprint
+        if (building.id !in jobs || blueprint == null || worldOf(building)?.hasLoaded(building.site, blueprint) != true) {
+            return "The place of the $title is not loaded. Please go there and try again."
+        }
+        leavePlace(building)
+        plugin.logger.info("${name(building, colony)} stays as it is: its owner wants no more of it taken down")
+        val until = leaving.getValue(building) / (20 * 60) + 1
+        tell(colony, "Nothing more is taken down there. What still stands are ordinary blocks now, and they are yours, with what is in the chests. " +
+            "If the server stops in the next $until minutes, the work goes on; then cancel it again.", NamedTextColor.RED)
+        return null
     }
 
     private fun watchAgain(world: World) {
@@ -476,7 +590,9 @@ class Builds internal constructor(
      * a building was finished meanwhile. The answer is the list when it takes one.
      */
     internal fun cancel(colony: Colony, number: Int?): String? {
-        val all = orders.of(colony).ifEmpty { return "Nothing is being built in your colony." }
+        // A new place that is finished but has not taken over is no order any more, and can still be given up.
+        val ready = colonies.buildingsOf(colony).filter { it.replaces != null && it.state == BuildingState.FINISHED }.map { Order(it, null) }
+        val all = (orders.of(colony) + ready).ifEmpty { return "Nothing is being built in your colony." }
         val building = if (number == null) {
             if (all.size > 1 && !orders.isByTheList(colony)) return list(colony, all)
             all.first().building
@@ -484,6 +600,7 @@ class Builds internal constructor(
             val shown = listed[colony.id] ?: return list(colony, all)
             all.find { it.building.id == shown.getOrNull(number - 1) }?.building ?: return "There is no number $number any more, so nothing was cancelled. ${list(colony, all)}"
         }
+        if (building.replaces != null) return callOff(building)
         if (building.isInUse) {
             stayAsItIs(building, colony)
             return null
@@ -568,9 +685,9 @@ class Builds internal constructor(
 
     /** The building that [block] is the core of. */
     fun withCore(block: Block): Building? {
-        if (!BuildingItem.couldBeCore(block)) return null
+        if (block == coreGoing || !BuildingItem.couldBeCore(block)) return null
         val place = BlockPosition(block.world.key.toString(), block.x, block.y, block.z)
-        return colonies.all().flatMap(colonies::buildingsOf).find { coreOf(it) == place }
+        return colonies.all().flatMap(colonies::buildingsOf).find { coreOf(it) == place && !isLeft(it) }
     }
 
     /**
@@ -584,7 +701,7 @@ class Builds internal constructor(
         val post = orders.holderOf(building, colony) ?: orders.manned(colony).first()
         val store = (payerOf(world, building, post) as? Supply.From)?.store
         val hands = loads.of(world, post)
-        return withDirt(needsOf(missing.anew(world, building).items, store, hands), dirtFor(world, building), store, hands)
+        return withDirt(needsOf((if (building.state == BuildingState.TAKEN_DOWN) nothingMissing(world, building) else missing.anew(world, building)).items, store, hands), dirtFor(world, building), store, hands)
     }
 
     /**
@@ -597,7 +714,10 @@ class Builds internal constructor(
     /** The same, counted. For many buildings give the [turn] of their colony. With [takes] what the builder is at is counted at this moment. */
     internal fun stillMissing(
         world: World, building: Building, turn: List<Building> = inTurn(colonyOf(building)), takes: Boolean = false,
-    ): StillMissing = missing.of(world, building, turn, takes)
+    ): StillMissing = if (building.state == BuildingState.TAKEN_DOWN) nothingMissing(world, building) else missing.of(world, building, turn, takes)
+
+    /** Where something is taken down nothing is put there. */
+    private fun nothingMissing(world: World, building: Building) = StillMissing(building, world, emptyList(), 0, plugin.server.currentTick, waited = false)
 
     /** How much dirt the ground of [building] still needs, besides what is dug up there. */
     internal fun dirtFor(world: World, building: Building): Int = jobs[building.id].let { if (it != null) it.dirtNeeded(world) else Groundwork.readFrom(world, building.id)?.dirtNeeded ?: 0 }
@@ -703,7 +823,8 @@ class Builds internal constructor(
     fun state(building: Building): String {
         val job = jobs[building.id]
         return when (building.state) {
-            BuildingState.TAKEN_DOWN -> "being taken down" + ((job?.waiting ?: idle[building.id])?.let { ", waits: $it" } ?: "")
+            BuildingState.TAKEN_DOWN -> if (isLeft(building)) "nobody works there any more, and the server saves that" else "being taken down" +
+                (job?.done?.let { ", $it of ${job.down!!.steps.size} steps" } ?: "") + ((job?.waiting ?: idle[building.id])?.let { ", waits: $it" } ?: "")
             BuildingState.FINISHED -> if (building.replaces != null) "finished" + whyNotMoved(building)?.let { ", waits: $it" }.orEmpty() else "finished" +
                 ((workIn(building) ?: if (isBuildersHut(building)) orders.postsOf(colonyOf(building)).find { it.hut?.id == building.id }?.let(loads::stateOf) else null)?.let { ", $it" } ?: "")
             BuildingState.UNDER_CONSTRUCTION, BuildingState.UNDER_REPAIR ->
@@ -739,7 +860,8 @@ class Builds internal constructor(
             plugin.logger.info("${name(building, colony)} waits. The owner was told: $reason")
             tell(colony, "The ${title(building)} waits: $reason. Work goes on by itself as soon as possible.", NamedTextColor.YELLOW)
         },
-        finished = {
+        finished = finished@{
+            if (building.state == BuildingState.TAKEN_DOWN) return@finished isTakenDown(building, colony)
             val job = jobs.remove(building.id)
             colonies.finish(building)
             unwritten[building] = ticksUntilWritten()
@@ -751,9 +873,18 @@ class Builds internal constructor(
         },
         old = if (building.isUpgraded) Blueprints.of(building.type, building.level - 1, building.style) else null,
         // A repair takes nothing away.
-        ground = if (building.state == BuildingState.UNDER_REPAIR) null else GroundJob(building.id, building.site, blueprint, loads::keepTools),
+        ground = if (building.state == BuildingState.UNDER_REPAIR || building.state == BuildingState.TAKEN_DOWN) null else GroundJob(building.id, building.site, blueprint, loads::keepTools),
         isRepair = building.state == BuildingState.UNDER_REPAIR,
+        down = if (building.state == BuildingState.TAKEN_DOWN) takingDown(building, blueprint) else null,
     )
+
+    private fun isTakenDown(building: Building, colony: Colony) {
+        val stays = jobs[building.id]?.down?.whatStays()
+        val moved = colonies.buildingsOf(colony).find { it.id == building.replaces }?.let(::title) ?: title(building)
+        leavePlace(building)
+        plugin.logger.info("${name(building, colony)} is gone${if (stays == null) "" else ": $stays"}")
+        tell(colony, "What stood at the other place of the $moved is taken down.${stays?.let { " $it" }.orEmpty()}", NamedTextColor.GREEN)
+    }
 
     /** What a repair has not put there again. Its place is loaded: the builder has just looked at it. */
     private fun leftAsItIs(building: Building, blueprint: Blueprint, givenUp: Set<Step>): String {
@@ -802,6 +933,7 @@ class Builds internal constructor(
         val now = colonies.buildingsOf(colonyOf(building)).find { it.id == building.id } ?: return "The $title is no longer there."
         if (!knowsAll()) return DATABASE_OFF
         colonies.otherPlaceOf(now)?.let {
+            if (isLeft(it)) return "The $title has moved just now, and the server still saves that. Please try again in some minutes."
             return if (it.state == BuildingState.TAKEN_DOWN) "What is left of the $title at another place has to be taken down first." else "The $title is moving already."
         }
         if (now.state == BuildingState.UNDER_REPAIR) return "The $title is being repaired."

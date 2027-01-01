@@ -1,15 +1,21 @@
 package graycolonycraft.move
 
+import graycolonycraft.GrayColonyCraftPlugin
 import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
+import graycolonycraft.building.BuildingItem
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Cell
 import graycolonycraft.building.Look
 import graycolonycraft.building.Site
+import graycolonycraft.building.Step
 import graycolonycraft.building.Styles
+import graycolonycraft.building.TakingDown
+import graycolonycraft.building.isOf
 import graycolonycraft.command.STEP
 import graycolonycraft.feature.Features
+import graycolonycraft.feature.Shared
 import graycolonycraft.hutsign.hutOfSign
 import graycolonycraft.hutsign.signPlaces
 import graycolonycraft.placing.HallTest
@@ -22,6 +28,7 @@ import org.bukkit.block.Block
 import org.bukkit.block.Chest
 import org.bukkit.block.Container
 import org.bukkit.enchantments.Enchantment
+import org.bukkit.entity.Item
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
@@ -338,6 +345,243 @@ class MovesTest : HallTest() {
         assertNull(notes(old))
         assertNotNull(notes(new))
         assertTrue("Moved to a new place" in notes(new)!!)
+    }
+
+    /** All that is in the chest of the Builder's Hut. */
+    private fun inHut() = hutChest().contents.filterNotNull().groupBy { it.type }.mapValues { (_, all) -> all.sumOf { it.amount } }
+
+    /** What the builder brings back: one item for each step, but not for the core. */
+    private fun worthOf(steps: List<Step>, design: Blueprint) =
+        steps.filter { it !== design.core && it.item != "water_bucket" }.groupingBy { Material.matchMaterial(it.item)!! }.eachCount()
+
+    private fun standing(building: Building) = building.blueprint!!.parts.count { (cell, part) -> blockAt(building, cell).isOf(part) }
+
+    private fun untilGone(row: Building) {
+        repeat(1000) {
+            if (row(row.id) == null) return
+            tick(STEP)
+            Thread.sleep(1)
+        }
+        error("still there: ${row(row.id)?.let(builds::describe)}, ${standing(row)} blocks. ${drain()}")
+    }
+
+    private fun move(type: String = HOUSE, things: Boolean = true): Pair<Building, Building> {
+        begin()
+        val old = building(design(type, 1), spot)
+        val new = building(design(type, 1), there, old.id)
+        bothStand(old, new)
+        if (!things) chests(old).forEach { it.clear() }
+        hutChest().clear()
+        drain()
+        return old to new
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = [HOUSE, "residence", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "lumberjacks_hut", "fishers_hut", "guard_tower"])
+    fun `the old place is taken down to the ground, its blocks come back, and it is free again`(type: String) {
+        val (old, new) = move(type, things = false)
+        fun dropped() = world.entities.filterIsInstance<Item>().size
+        fun ground() = (85..115).flatMap { x -> (-36..-6).map { world.getBlockAt(x, 69, it).type } }
+        val (before, ground) = dropped() to ground()
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        val left = row(new.id)!!
+        untilGone(left)
+        assertEquals(0, standing(left))
+        val worth = worthOf(old.blueprint!!.steps, old.blueprint!!)
+        assertEquals(worth, inHut().filterKeys(worth::containsKey))
+        assertEquals(before, dropped())
+        assertEquals(ground, ground())
+        assertTrue(drain().any { "is taken down." in it && "because" !in it })
+        assertNull(builds.look(world, old.site, old.blueprint!!, colony, row(old.id)).first)
+    }
+
+    @Test
+    fun `what carries something of his stays, and what keeps water out, and he reads where`() {
+        val (old, new) = move(things = false)
+        val design = old.blueprint!!
+        val free = design.cells.first { it !in design.parts && it.y > 0 && it + Cell(0, -1, 0) in design.parts }
+        val own = blockAt(old, free).also { it.type = Material.CHEST }
+        (own.getState(false) as Chest).blockInventory.addItem(sword("Mine"))
+        val wet = design.parts.keys.filter { it.x == 0 && it.y == 1 && blockAt(old, it).type.isSolid }.map { it to blockAt(old, it + Cell(-1, 0, 0)) }.first { (_, beside) -> beside.type.isAir }
+        wet.second.type = Material.WATER
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        val left = row(new.id)!!
+        untilGone(left)
+        val below = blockAt(left, free + Cell(0, -1, 0))
+        assertFalse(below.isEmpty)
+        assertFalse(blockAt(left, wet.first).isEmpty)
+        assertEquals(2, standing(left))
+        assertEquals(listOf(sword("Mine")), (own.getState(false) as Chest).blockInventory.contents.filterNotNull())
+        val said = drain().single { "is taken down." in it }
+        assertTrue("1 block stays because ${TakingDown.CARRIES}: ${below.x}, ${below.y}, ${below.z}." in said, said)
+        assertTrue("1 block stays because ${TakingDown.LIQUID}: " in said, said)
+    }
+
+    @Test
+    fun `with no room for the blocks the builder waits, nothing drops, and it goes on when there is room`() {
+        val (old, new) = move(things = false)
+        for (slot in 0 until hutChest().size) hutChest().setItem(slot, named(Material.DIAMOND, "Full $slot", 1))
+        for ((i, chest) in chests(new).withIndex()) for (slot in 0 until chest.size) chest.setItem(slot, named(Material.EMERALD, "Full $i $slot", 1))
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        val stood = standing(row(new.id)!!)
+        tick(STEP * 20)
+        assertEquals(stood, standing(row(new.id)!!))
+        val said = drain()
+        assertTrue(said.any { "is full" in it }, "$said")
+        assertTrue(world.entities.filterIsInstance<Item>().isEmpty())
+        hutChest().clear()
+        untilGone(row(new.id)!!)
+        assertEquals(worthOf(old.blueprint!!.steps, old.blueprint!!), inHut())
+    }
+
+    @Test
+    fun `it goes on after a stop in the middle, and a chest goes only when it is empty`() {
+        val (old, new) = move()
+        val before = things(old)
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        tick(STEP * 20)
+        val half = standing(row(new.id)!!)
+        assertTrue(half in 1 until old.blueprint!!.parts.size, "$half")
+        val (chest, slot, taken) = chests(row(old.id)!!).firstNotNullOf { chest -> (0 until chest.size).firstOrNull { chest.getItem(it)?.type == Material.DIAMOND_SWORD }?.let { Triple(chest, it, chest.getItem(it)!!) } }
+        for (one in chests(row(old.id)!!)) for (i in 0 until one.size) if (one.getItem(i) == null) one.setItem(i, named(Material.EMERALD, "Full $i", 64))
+        restart()
+        chests(row(new.id)!!).first().setItem(0, sword("Late"))
+        repeat(200) { tick(STEP) }
+        assertEquals(mapOf(sword("Late") to 1), things(row(new.id)!!))
+        val said = drain()
+        assertTrue(said.any { "finds no room where the building is now" in it }, "$said")
+        // He makes room.
+        chest.setItem(slot, null)
+        untilGone(row(new.id)!!)
+        val now = things(row(old.id)!!)
+        assertEquals(1, now[sword("Late")])
+        assertEquals(before - taken, now.filterKeys { it in before })
+    }
+
+    @Test
+    fun `called off while the new place goes up, it is taken down again, and the building stays as it was`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        setDown(old)
+        fill(old)
+        val before = things(old)
+        add(old)
+        val design = design(HOUSE, 1)
+        hutChest().clear()
+        design.steps.drop(1).take(40).groupingBy { it.item }.eachCount().forEach { (item, count) -> hutChest().addItem(ItemStack.of(Material.matchMaterial(item)!!, count)) }
+        val paid = inHut()
+        builds.start(player, colony, design, Site.around(position(there), Look.SOUTH, design), null, { error(it) }, row(old.id)!!) {}
+        until("ordered") { colonies.otherPlaceOf(old) != null }
+        val new = colonies.otherPlaceOf(old)!!
+        tick(STEP * 30)
+        assertTrue(standing(new) > 10)
+        assertNull(builds.cancel(colony))
+        until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        untilGone(new)
+        assertEquals(0, standing(new))
+        assertEquals(paid, inHut())
+        assertEquals(old.corner, row(old.id)!!.corner)
+        assertEquals(before, things(old))
+        assertNull(builds.whyNotMove(row(old.id)!!))
+        assertTrue(drain().any { it.startsWith("The Warehouse stays where it is: you called its move off.") })
+    }
+
+    @Test
+    fun `called off in the middle of its next level, nothing of the level below stays either`() {
+        begin()
+        val old = building(design("sawmill", 2), spot)
+        val new = building(design("sawmill", 1), there, old.id)
+        bothStand(old, new)
+        hutChest().clear()
+        add(old, new)
+        until("ordered") { row(new.id)!!.level == 2 }
+        assertNull(builds.callOff(row(new.id)!!))
+        until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        untilGone(new)
+        assertEquals(0, standing(new))
+        assertTrue(row(old.id)!!.isInUse)
+    }
+
+    @Test
+    fun `called off when it is finished, what lies in the new chests goes to the building`() {
+        begin()
+        val old = building(design(HOUSE, 1, Styles.largeOf(Blueprint.STYLE)), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        bothStand(old, new)
+        add(old, new)
+        tick(100)
+        chests(new).last().addItem(sword("New"))
+        chests(old).first().setItem(0, null)
+        val before = things(old, new)
+        assertNull(builds.cancel(colony))
+        until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        untilGone(new)
+        assertEquals(before, things(old).filterKeys(before::containsKey))
+        assertFalse(hasMoved(old))
+    }
+
+    @Test
+    fun `called off while the old place is taken down, the rest are ordinary blocks, and it gives no second building`() {
+        val (old, new) = move()
+        val core = blockAt(old, old.blueprint!!.core!!.cell)
+        BuildingItem.markBlock(core, old.blueprint!!)
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        tick(STEP * 10)
+        val left = row(new.id)!!
+        assertNotNull(BuildingItem.blueprintOf(core))
+        assertNull(builds.cancel(colony))
+        val stood = standing(left)
+        assertTrue(stood > 0)
+        untilGone(left)
+        assertEquals(stood, standing(left))
+        assertNull(BuildingItem.blueprintOf(core))
+        assertNull(builds.withCore(core))
+    }
+
+    @Test
+    fun `an old place with a hole, and with something else in another one, is taken down all the same`() {
+        val (old, new) = move(things = false)
+        val (hole, other) = old.blueprint!!.steps.filter { it.item == "oak_planks" }.take(2)
+        blockAt(old, hole.cell).type = Material.AIR
+        blockAt(old, other.cell).type = Material.GOLD_BLOCK
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        val left = row(new.id)!!
+        untilGone(left)
+        assertEquals(Material.GOLD_BLOCK, blockAt(left, other.cell).type)
+        assertTrue(drain().any { "is taken down." in it })
+    }
+
+    @Test
+    fun `an old place that is not loaded asks for nothing, and one that goes up asks for all of it`() {
+        val (old, new) = move(things = false)
+        val site = building(design(HOUSE, 1), world.getBlockAt(76, 70, 4), state = BuildingState.UNDER_CONSTRUCTION)
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        tick(STEP * 20)
+        val running = GrayColonyCraftPlugin::class.java.getDeclaredField("running").apply { isAccessible = true }.get(plugin) as List<*>
+        val shared = Moves::class.java.getDeclaredField("shared").apply { isAccessible = true }.get(running.filterIsInstance<Moves>().single()) as Shared
+        hutChest().clear()
+        hutChest().addItem(ItemStack.of(Material.OAK_PLANKS, 64))
+        val hut = colonies.buildingsOf(colony).single { it.type == "builders_hut" }
+        val chunk = world.getChunkAt(blockAt(old, Cell(0, 0, 0)))
+        world.unloadChunk(chunk.x, chunk.z)
+        assertEquals(BuildingState.TAKEN_DOWN, builds.inTurn(colony).single().state)
+        assertEquals(64, shared.goods.spare(world, hut)[Material.OAK_PLANKS])
+        // The same place, as if it went up.
+        world.loadChunk(chunk.x, chunk.z)
+        add(site)
+        val (x, z) = blockAt(site, Cell(0, 0, 0)).let { (it.x shr 4) to (it.z shr 4) }
+        world.unloadChunk(x, z)
+        val again = (GrayColonyCraftPlugin::class.java.getDeclaredField("running").apply { isAccessible = true }.get(plugin) as List<*>).filterIsInstance<Moves>().single()
+        val now = Moves::class.java.getDeclaredField("shared").apply { isAccessible = true }.get(again) as Shared
+        val planks = site.blueprint!!.steps.count { it.item == "oak_planks" }
+        assertEquals(64 - planks, now.goods.spare(world, hut)[Material.OAK_PLANKS] ?: 0)
     }
 
     @Test
