@@ -15,6 +15,8 @@ import graycolonycraft.building.Part
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isOf
+import graycolonycraft.building.shortened
+import graycolonycraft.building.withoutNumbers
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -209,7 +211,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
     /** A matter counts when it is there for two looks, and it is over when it is gone for three: what comes and goes in a moment is no news. */
     private fun compare(track: Track, last: Map<String, String>, matters: List<Call>, news: MutableList<String>): Map<String, String> {
         // The numbers in it change while it is the same matter.
-        val now = matters.associateBy { call -> call.brief.filterNot(Char::isDigit) }
+        val now = matters.associateBy { call -> withoutNumbers(call.brief).filterNot(Char::isDigit) }
         track.here.keys.retainAll(now.keys - last.keys)
         track.gone.keys.retainAll(last.keys - now.keys)
         val open = LinkedHashMap(last)
@@ -458,7 +460,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         const val GONE_LOOKS = 3
         const val CLICK = "Right-click me"
 
-        /** The first one that fits is on the sign. */
-        fun titleForms(title: String, level: Int): List<String> = title.removeSuffix("'s Hut").let { listOf("$title $level", "$it $level", title, it, "Level $level") }
+        /** The first one that fits is on the sign. The number of the building stays as long as its title does: "Blacksmith #2". */
+        fun titleForms(title: String, level: Int): List<String> = shortened(title).let { listOf("$title $level", "$it $level", title, it, "Level $level") }
     }
 }

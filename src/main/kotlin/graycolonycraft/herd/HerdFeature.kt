@@ -40,6 +40,8 @@ internal object HerdFeature : Feature {
     override val designs = Kind.entries.flatMap { it.designs }
     override val workplaces = Kind.entries.map { Workplace(it.type, Job.HERDER) }
 
+    override val most = Kind.entries.associate { it.type to 3 }
+
     override fun recipes() = Kind.entries.map { CoreRecipe(it.designs.first(), it.around()) }
 
     override fun start(shared: Shared): Running = start(shared, Herder::ofTheGame)

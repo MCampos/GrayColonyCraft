@@ -272,7 +272,7 @@ class RepairsTest : UpgradeTest() {
         // Both before the first one is stored.
         builds.repair(world, depotNow, { error(it) }) { done += "depot" }
         builds.repair(world, hut, { error(it) }) { done += "hut" }
-        assertEquals("The Depot is not finished.", builds.repairRefusal(world, depotNow))
+        assertEquals("The Depot #1 is not finished.", builds.repairRefusal(world, depotNow))
         waitUntil { done.size == 2 }
         assertEquals(listOf(now.id, depotNow.id, hut.id, later.id), builds.inTurn(colony).map { it.id })
     }

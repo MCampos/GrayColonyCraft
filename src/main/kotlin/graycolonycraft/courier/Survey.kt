@@ -20,16 +20,22 @@ internal class Place(val building: Building, private val chests: List<Stock>, va
     val empty = slots.count { it }
     val isAlmostFull = empty * 4 <= slots.size
 
+    /** Of what there is a stack that is not full. Read once: many ask, and a large building has hundreds of chests. */
+    private val partlyFull by lazy(LazyThreadSafetyMode.NONE) { chests.flatMapTo(HashSet()) { it.partlyFull() } }
+
     fun count(type: Material) = chests.sumOf { it.count(type.key.key) }
 
-    fun hasRoom(type: Material) = empty > 0 || chests.any { it.hasRoom(type) }
+    fun hasRoom(type: Material) = empty > 0 || type in partlyFull
 
     fun awayFrom(here: Location): Double = chests.first().chest.run { (x - here.x) * (x - here.x) + (z - here.z) * (z - here.z) }
+
+    fun awayFrom(other: Place): Double = other.chests.first().chest.run { awayFrom(Location(null, x.toDouble(), y.toDouble(), z.toDouble())) }
 }
 
 /** What lies where in a colony and who lacks what, at one moment. One serves all couriers of the colony until something was carried. It loads nothing. */
-internal class Survey(private val shared: Shared, world: World, colony: Colony, warehouse: Building, val at: Int) {
-    val house: Place?
+internal class Survey(private val shared: Shared, world: World, colony: Colony, warehouses: List<Building>, val at: Int) {
+    /** The Warehouses that can be used now. Together they are one store, so nothing is carried from one to another. */
+    val houses: List<Place>
     val huts: List<Place>
     val builders: Place?
     val all: List<Place>
@@ -50,10 +56,10 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
         // Only for now: it knows nothing of what is carried later.
         val tally = shared.goods.Tally(world, colony)
         fun look(building: Building): Place? = tally.chestsOf(building).takeIf { it.isNotEmpty() }?.let { Place(building, it, tally.spare(building), shared.goods.toolsIn(building, it).flatMap { (_, tools) -> tools }) }
-        house = look(warehouse)
+        houses = warehouses.mapNotNull(::look)
         huts = tally.huts.mapNotNull(::look)
         builders = shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }?.let(::look)
-        all = listOfNotNull(house) + huts + listOfNotNull(builders)
+        all = houses + huts + listOfNotNull(builders)
         givers = all.flatMap { place -> place.spare.keys.map { it to place } }.groupBy({ it.first }, { it.second })
         orders = shared.goods.orders(world, colony).map { it.mapNotNull(::lackOf) }
         asked = tally.asked().mapNotNull(::lackOf)

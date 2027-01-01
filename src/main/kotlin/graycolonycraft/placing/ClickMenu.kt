@@ -1,5 +1,7 @@
 package graycolonycraft.placing
 
+import graycolonycraft.board.widthOf
+import graycolonycraft.building.shortened
 import graycolonycraft.feature.MenuEntry
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Server
@@ -21,12 +23,14 @@ internal interface Clickable : LookOnly {
 /** So much room the game has for the title of a window. It draws a longer one over the edge. */
 internal const val TITLE_PIXELS = 160
 
-// The titles with the name of a building in them: short, so that the longest name fits.
-internal fun workerTitle(building: String) = "$building: worker"
+// The titles with the name of a building in them: short, so that the longest name fits, also with a number.
+internal fun workerTitle(building: String) = titleWith(building, "worker")
 
-internal fun recipesTitle(building: String) = "$building: recipes"
+internal fun recipesTitle(building: String) = titleWith(building, "recipes")
 
-internal fun materialTitle(building: String) = "$building: material"
+internal fun materialTitle(building: String) = titleWith(building, "material")
+
+private fun titleWith(building: String, what: String): String = "$building: $what".takeIf { widthOf(it) <= TITLE_PIXELS } ?: "${shortened(building)}: $what"
 
 /** Nothing but [entries], which are asked for again after each click. At most six rows are shown. */
 internal class ClickMenu(

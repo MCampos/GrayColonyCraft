@@ -16,6 +16,8 @@ import graycolonycraft.building.placeFor
 import graycolonycraft.building.placeWith
 import graycolonycraft.building.plain
 import graycolonycraft.building.ticksFor
+import graycolonycraft.building.titleOf
+import graycolonycraft.building.withoutNumbers
 import graycolonycraft.building.worn
 import graycolonycraft.building.worth
 import graycolonycraft.colony.BlockPosition
@@ -177,7 +179,7 @@ internal abstract class Labourer(protected val at: Workshop) {
     val report: WorkNow get() = WorkNow(state, hands.tool, needs(), waiting?.brief, tool, tooGood)
 
     /** For who has to go there. A store has a longer name, which says too where its other containers are. */
-    protected val house: String get() = "the ${at.building.design?.title ?: "hut"}"
+    protected val house: String get() = "the ${at.colonies.titleOf(at.building)}"
 
     private fun needs(): Call? {
         val who = at.title.replaceFirstChar(Char::uppercase)
@@ -233,8 +235,9 @@ internal abstract class Labourer(protected val at: Workshop) {
         waiting = why
         pause = why.ticks
         release()
-        if (!why.told || why.reason == told || toldFor > 0) return false
-        told = why.reason
+        val what = withoutNumbers(why.reason)
+        if (!why.told || what == told || toldFor > 0) return false
+        told = what
         toldFor = TOLD_TICKS
         at.tell(why.reason + why.advice)
         return true

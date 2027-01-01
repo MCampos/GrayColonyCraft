@@ -18,7 +18,10 @@ internal class WindowTitleTest {
     @Test
     fun `the title of every window fits, also with the longest name of a building`() {
         assertTrue("Lumberjack's Hut" in buildings && "Blacksmith's Hut" in buildings && "Town Hall" in buildings, "$buildings")
-        val withBuilding = buildings.flatMap { listOf(it, workerTitle(it), recipesTitle(it), materialTitle(it)) }
+        // With as many of them as a colony can have.
+        val withBuilding = (buildings + buildings.map { "$it #8" }).flatMap { listOf(it, workerTitle(it), recipesTitle(it), materialTitle(it)) }
+        assertTrue((buildings.map { "$it #8" }).all { "#8" in materialTitle(it) })
+        assertEquals("Mine #2: recipes", recipesTitle("Mine #2"))
         val fixed = listOf(
             WHO_WORKS_WHERE, "A traveler", "Animals", "Building style", "Food", "Guards", "Mine tunnels", "People", "Repairs", "Requests", "Upgrades",
         )

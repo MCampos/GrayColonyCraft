@@ -20,9 +20,10 @@ import org.bukkit.Material
 import org.bukkit.inventory.RecipeChoice
 import java.util.UUID
 
-/** One building for a [trade], with one worker, who is taught what to make. Its block is made with eight of [around]. */
+/** The buildings for a [trade], each with one worker, who is taught what to make. Their block is made with eight of [around]. */
 internal abstract class TradeFeature(val trade: Trade, final override val designs: List<Blueprint>, private val around: Material) : Feature {
     final override val workplaces = listOf(Workplace(trade.type, trade.job))
+    final override val most = mapOf(trade.type to 3)
 
     override fun recipes() = listOf(CoreRecipe(designs.first(), RecipeChoice.MaterialChoice(around)))
 
@@ -39,26 +40,26 @@ internal abstract class TradeFeature(val trade: Trade, final override val design
             newWorker(place, shared, desk)
         }
         return object : Running by crew {
-            private fun deskOf(colony: Colony) = demand.hutOf(colony, trade)?.let { desks[it.id] }
+            private fun desksOf(colony: Colony) = demand.hutsOf(colony, trade).mapNotNull { desks[it.id] }
 
             override fun keeps(building: Building, item: Material): Int = if (building.type == trade.type) desks[building.id]?.stillToFetch(item) ?: 0 else 0
 
-            override fun requests(colony: Colony): List<Request> = shared.worldOf(colony)?.let { deskOf(colony)?.requests(it) }.orEmpty()
+            override fun requests(colony: Colony): List<Request> = shared.worldOf(colony)?.let { world -> desksOf(colony).flatMap { it.requests(world) } }.orEmpty()
 
             override fun menu(colony: Colony): List<MenuEntry> = listOfNotNull(lessons.entry(colony))
 
-            override fun hintFor(colony: Colony, request: Request): Hint? = lessons.hintFor(colony, request) ?: deskOf(colony)?.let { desk ->
+            override fun hintFor(colony: Colony, request: Request): Hint? = lessons.hintFor(colony, request) ?: desksOf(colony).flatMapTo(HashSet()) { it.lacking }.let { lacking ->
                 // It is taught, and what it is made of is not.
-                trade.recipesFor(request).filter { it.precious == null }.flatMap { it.needs }.flatMap { it.any }.find { it in desk.lacking }?.let { lessons.hintBehind(colony, it) }
+                trade.recipesFor(request).filter { it.precious == null }.flatMap { it.needs }.flatMap { it.any }.find { it in lacking }?.let { lessons.hintBehind(colony, it) }
             }
 
-            override fun calls(colony: Colony): List<Call> = listOfNotNull(lessons.callFor(colony))
+            override fun calls(colony: Colony): List<Call> = demand.hutsOf(colony, trade).mapNotNull { lessons.callFor(colony, it) }
 
-            private fun colonyOf(hut: Building) = shared.colonies.all().find { it.id == hut.colony && demand.hutOf(it, trade)?.id == hut.id }
+            private fun colonyOf(hut: Building) = shared.colonies.all().find { colony -> colony.id == hut.colony && demand.hutsOf(colony, trade).any { it.id == hut.id } }
 
-            override fun menuOf(building: Building): List<MenuEntry> = colonyOf(building)?.let(::menu).orEmpty()
+            override fun menuOf(building: Building): List<MenuEntry> = listOfNotNull(colonyOf(building)?.let { lessons.entry(it, building) })
 
-            override fun callsOf(building: Building): List<Call> = colonyOf(building)?.let(::calls).orEmpty()
+            override fun callsOf(building: Building): List<Call> = listOfNotNull(colonyOf(building)?.let { lessons.callFor(it, building) })
         }
     }
 }

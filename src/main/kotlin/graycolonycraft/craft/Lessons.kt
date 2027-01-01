@@ -1,6 +1,8 @@
 package graycolonycraft.craft
 
+import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
+import graycolonycraft.building.hasSeveral
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.refuse
@@ -16,6 +18,7 @@ import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
 import graycolonycraft.placing.recipesTitle
+import graycolonycraft.warehouse.WAREHOUSE
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.entity.Player
@@ -31,8 +34,21 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
 
     // ---- Its page
 
+    /** Of the only hut of the trade, or of all of them: that one opens a page with one for each. */
     fun entry(colony: Colony): MenuEntry? {
-        val hut = demand.hutOf(colony, trade) ?: return null
+        val huts = demand.hutsOf(colony, trade)
+        if (huts.size < 2) return huts.firstOrNull()?.let { entry(colony, it) }
+        val title = recipesTitle(Blueprints.all[trade.type]?.title ?: trade.type)
+        val untaught = demand.hutToTeach(colony, trade)?.let { demand.untaught(colony, trade, it) }.orEmpty().map { it.product }
+        val lines = "Each of the ${huts.size} makes what you have taught it there".inLines() +
+            (if (untaught.isEmpty()) emptyList() else "Needed, but not taught: ${untaught.inWords()}".inLines().map { it.color(NamedTextColor.RED) }) +
+            line("Click to choose one", NamedTextColor.YELLOW)
+        return MenuEntry(picture(trade.job.icon, title, lines)) { player ->
+            shared.open(player, ClickMenu(player.server, title, colony.owner) { demand.hutsOf(colony, trade).map { entry(colony, it) } })
+        }
+    }
+
+    fun entry(colony: Colony, hut: Building): MenuEntry {
         val untaught = demand.untaught(colony, trade, hut).map { it.product }
         val lines = listOf(line("Taught: ${colonies.taughtIn(hut).size} of ${roomIn(hut)}")) +
             (if (untaught.isEmpty()) emptyList() else "Needed, but not taught: ${untaught.inWords()}".inLines().map { it.color(NamedTextColor.RED) }) +
@@ -51,14 +67,15 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
             val head = "Workers here only make what you have taught them, and only when somebody needs it. The next level has room for twice as many recipes.".inLines()
             val more = MenuEntry(picture(Material.ARROW, "Page ${shown + 1} of ${pages.size}", listOf(line("Click for the next one", NamedTextColor.YELLOW)))) { shown = (shown + 1) % pages.size }
             listOf(MenuEntry(picture(trade.job.icon, "Taught: ${colonies.taughtIn(hut).size} of ${roomIn(now(hut) ?: hut)}", head))) +
-                pages[shown].map { entry(hut, it, it in wanted) } + more
+                pages[shown].map { entry(colony, hut, it, it in wanted) } + more
         })
     }
 
-    private fun entry(hut: Building, recipe: Recipe, isWanted: Boolean): MenuEntry {
+    private fun entry(colony: Colony, hut: Building, recipe: Recipe, isWanted: Boolean): MenuEntry {
+        val house = if (colonies.hasSeveral(colony, WAREHOUSE)) "the Warehouses" else "the Warehouse"
         val isTaught = recipe.key in colonies.taughtIn(hut)
         val from = recipe.needs.joinToString(" and ") { "${it.count} ${nameOf(it)}" }
-        val lines = "Makes ${recipe.makes} from $from".inLines() + recipe.precious?.let { "Uses up $it from the Warehouse and the huts" }.orEmpty().inLines().map { it.color(NamedTextColor.RED) } + listOfNotNull(
+        val lines = "Makes ${recipe.makes} from $from".inLines() + recipe.precious?.let { "Uses up $it from $house and the huts" }.orEmpty().inLines().map { it.color(NamedTextColor.RED) } + listOfNotNull(
             if (recipe.from > 1) line("From level ${recipe.from} on") else null,
             if (isWanted) line("Needed now", NamedTextColor.GOLD) else null,
             if (isTaught) line("Taught. Click to forget it", NamedTextColor.GREEN) else line("Not taught. Click to teach it", NamedTextColor.YELLOW),
@@ -100,11 +117,10 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
 
     /** Null: this trade does not make it, or it has been taught. */
     fun hintFor(colony: Colony, request: Request): Hint? {
-        val hut = demand.hutOf(colony, trade) ?: return null
-        val taught = colonies.taughtIn(hut)
-        val recipe = demand.toTeachFor(trade, request, taught) ?: return null
+        val hut = demand.hutToTeach(colony, trade) ?: return null
+        val recipe = demand.toTeachFor(trade, request, demand.taughtIn(colony, trade)) ?: return null
         val what = recipe.product.words
-        return if (taught.size >= roomIn(hut)) Hint("The ${hut.title()} has no room for the recipe for $what. Click to make it forget another one.") { open(it, colony, hut) }
+        return if (colonies.taughtIn(hut).size >= roomIn(hut)) Hint("The ${hut.title()} has no room for the recipe for $what. Click to make it forget another one.") { open(it, colony, hut) }
         else Hint("Nobody has taught the ${hut.title()} to make $what. Click to teach it.") { teach(it, hut, recipe) }
     }
 
@@ -115,8 +131,7 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
         return Hint("It is made from ${type.words}. ${hint.words}", hint.click)
     }
 
-    fun callFor(colony: Colony): Call? {
-        val hut = demand.hutOf(colony, trade) ?: return null
+    fun callFor(colony: Colony, hut: Building): Call? {
         val title = hut.title()
         // The board asks often, and nobody minds some seconds.
         val untaught = demand.untaught(colony, trade, hut, age = 5 * Demand.SECOND).map { it.product }

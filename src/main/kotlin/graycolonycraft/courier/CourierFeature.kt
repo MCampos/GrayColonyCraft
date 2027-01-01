@@ -20,7 +20,7 @@ internal object CourierFeature : Feature {
 
     override val designs = COURIERS_HUT_LEVELS
     override val workplaces = listOf(Workplace(TYPE, Job("courier", "Courier", "Courier ", Material.BUNDLE)))
-    override val most = mapOf(TYPE to 2)
+    override val most = mapOf(TYPE to 8)
 
     override fun recipes() = listOf(CoreRecipe(designs.first(), RecipeChoice.MaterialChoice(Material.PAPER)))
 

@@ -196,8 +196,8 @@ internal class RequestsTest : HallTest() {
         tick(STEP * 2)
         val type = Material.OAK_PLANKS
         (world.getBlockAt(124, 70, -28).state as Chest).blockInventory.addItem(ItemStack.of(type, MATERIAL.getValue(type)))
-        val who = "Builder's Hut"
-        val expected = lines(MATERIAL, who).toList() + lines(HALL_MATERIAL, "Town Hall") + lines(MATERIAL - type, who)
+        // The second one is the newer one.
+        val expected = lines(MATERIAL, "Builder's Hut #1").toList() + lines(HALL_MATERIAL, "Town Hall") + lines(MATERIAL - type, "Builder's Hut #2")
         assertEquals(expected.sorted(), page().sorted())
     }
 
@@ -212,12 +212,13 @@ internal class RequestsTest : HallTest() {
     }
 
     @Test
-    fun `a barrel with eight planks is one, and there is one for each colony`() {
+    fun `a barrel with eight planks is one, and there are four for each colony`() {
         found()
         finishHut()
         orderWarehouse()
         confirm(warehouse, world.getBlockAt(114, 70, -32))
-        assertTrue("already has a Warehouse" in answer())
+        assertTrue("already has" !in answer())
+        assertEquals(4, Features.most("warehouse"))
         assertEquals("barrel", Blueprints.all.getValue("warehouse").core!!.item)
         val recipe = WarehouseWith(SMALL).recipes().single()
         assertTrue(recipe.around.test(ItemStack.of(Material.CHERRY_PLANKS)))

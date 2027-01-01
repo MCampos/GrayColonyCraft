@@ -411,6 +411,85 @@ internal class WarehousesTest {
         assertEquals(warehouse.id, store(lodge).building.id)
     }
 
+    // ---- More than one
+
+    /** 16 blocks from the lodge, and the other one 32. */
+    private val nearer by lazy { building(WAREHOUSE, 26) }
+
+    @Test
+    fun `two warehouses are one store, the nearer one first, for what goes in and what goes out`() {
+        begin(hut, lodge, warehouse, nearer)
+        val chests = house(nearer) + house()
+        planks(house(nearer)[0], 5)
+        planks(house()[2], 70)
+        assertEquals(75, store(lodge).count(PLANKS))
+        assertEquals(listOf(lodge, hut, nearer, nearer, nearer, warehouse, warehouse, warehouse).map { it.id }, store(lodge).from.map { it.building.id })
+        assertEquals(listOf(lodge, nearer, nearer, nearer, warehouse, warehouse, warehouse).map { it.id }, store(lodge).into.map { it.building.id })
+        assertEquals("the chest of the Lumberjack's Hut, with the warehouses,", store(lodge).name)
+        assertFalse(store(lodge).take(PLANKS, 76))
+        assertEquals(75, chests.sumOf { it.has(Material.OAK_PLANKS) })
+        assertTrue(store(lodge).take(PLANKS, 10))
+        assertEquals(0 to 65, house(nearer)[0].has(Material.OAK_PLANKS) to house()[2].has(Material.OAK_PLANKS))
+        // What is in one of them counts once, also for who asks a warehouse itself.
+        for (one in listOf(nearer, warehouse)) assertEquals(65, store(one).count(PLANKS))
+
+        chestOf(lodge).fill()
+        assertEquals(nearer.id, store(lodge).building.id)
+        house(nearer).forEach { it.fill() }
+        house(nearer)[1].setItem(3, null)
+        assertEquals(0, store(lodge).put(Material.COAL, 100))
+        assertEquals(64 to 36, house(nearer)[1].has(Material.COAL) to house()[0].has(Material.COAL))
+        assertTrue(store(lodge).hasRoom())
+        house().forEach { it.fill() }
+        assertFalse(store(lodge).hasRoom())
+        assertEquals("the chest of the Lumberjack's Hut, with the warehouses,", store(lodge).name)
+    }
+
+    @Test
+    fun `a tool that only the second warehouse has is found and taken`() {
+        begin(hut, lodge, warehouse, nearer)
+        house()[1].setItem(3, ItemStack.of(Material.DIAMOND_AXE))
+        house(nearer)[0].setItem(0, ItemStack.of(Material.STONE_AXE))
+        assertEquals(Material.DIAMOND_AXE, store(lodge).takeTool(Tool.AXE)?.type)
+        assertEquals(Material.STONE_AXE, store(lodge).takeTool(Tool.AXE)?.type)
+        assertNull(store(lodge).bestTool(Tool.AXE))
+    }
+
+    @Test
+    fun `one warehouse that is full, not finished, not loaded or without chests is left out, and the other serves on`() {
+        begin(hut, lodge, warehouse, nearer.copy(state = BuildingState.UNDER_CONSTRUCTION))
+        planks(house(nearer)[0], 5)
+        planks(house()[0], 7)
+        assertEquals(7, store(lodge).count(PLANKS))
+        assertEquals("the chest of the Lumberjack's Hut, with the warehouse,", store(lodge).name)
+
+        begin(hut, lodge, warehouse, nearer)
+        assertEquals(12, store(lodge).count(PLANKS))
+        house(nearer).forEach { it.fill() }
+        assertEquals("0 of 81 slots are empty. For now, workers use the other Warehouse", warehouses.stateOf(nearer))
+        assertEquals("80 of 81 slots are empty", warehouses.stateOf(warehouse))
+        house().forEach { it.fill() }
+        assertEquals("0 of 81 slots are empty. For now, workers use the chests in their own huts", warehouses.stateOf(nearer))
+        house().forEach { it.clear() }
+        planks(house()[0], 7)
+        house(nearer).forEach { it.clear() }
+        planks(house(nearer)[0], 5)
+
+        val held = store(lodge)
+        val far = warehouse.corner.x shr 4
+        for (z in -1..1) world.unloadChunk(far, z)
+        for (store in listOf(held, store(lodge))) assertEquals(5, store.count(PLANKS))
+        assertEquals("not in use now, because nobody is near. For now, workers use the other Warehouse", warehouses.stateOf(warehouse))
+        assertFalse(world.isChunkLoaded(far, 0))
+        placesOf(nearer).forEach { (place, _) -> world.blockAt(place).type = Material.AIR }
+        assertEquals("the chest of the Lumberjack's Hut, without the warehouses, none of which can be used now,", store(lodge).name)
+        assertEquals(0, store(lodge).put(Material.COAL, 3))
+        assertEquals(3, chestOf(lodge).has(Material.COAL))
+        for (z in -1..1) world.loadChunk(far, z)
+        assertEquals(7, store(lodge).count(PLANKS))
+        assertEquals("not in use now, because its chests are gone. For now, workers use the other Warehouse", warehouses.stateOf(nearer))
+    }
+
     /** The service answers from its storage thread here. */
     private fun stored(change: ((StoreResult) -> Unit) -> Unit) {
         val answer = CompletableFuture<StoreResult>()

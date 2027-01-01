@@ -456,6 +456,17 @@ class ColonyService(
     /** The oldest first. */
     fun buildingsOf(colony: Colony): List<Building> = buildings.filter { it.colony == colony.id }
 
+    /**
+     * Which one of its kind [building] is in its colony, by when each was founded, so that nothing but the end of an older one changes it. Null: it is the
+     * only one. One that is not stored yet, or no more, counts too.
+     */
+    fun numberOf(building: Building): Int? {
+        val same = buildings.filter { it.colony == building.colony && it.type == building.type }
+        if (same.all { it.id == building.id }) return null
+        val at = same.indexOfFirst { it.id == building.id }.let { if (it < 0) same.size else it }
+        return 1 + same.withIndex().count { (i, other) -> i != at && (other.createdAt < building.createdAt || other.createdAt == building.createdAt && i < at) }
+    }
+
     /** The oldest first. There may be none any more. */
     fun colonistsOf(colony: Colony): List<Colonist> = colonists.filter { it.colony == colony.id }
 

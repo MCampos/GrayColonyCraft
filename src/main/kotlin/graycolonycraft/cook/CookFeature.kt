@@ -24,12 +24,14 @@ internal object CookFeature : Feature {
     override val designs = COOKHOUSE_LEVELS
     override val workplaces = listOf(Workplace(COOKHOUSE, Job("cook", "Cook", "Cook ", Material.SMOKER)))
 
+    override val most = mapOf(COOKHOUSE to 4)
+
     override fun recipes() = listOf(CoreRecipe(designs.first(), RecipeChoice.MaterialChoice(Material.BRICK)))
 
     override fun start(shared: Shared): Running {
         shared.plugin.server.pluginManager.registerEvents(OvenMarks, shared.plugin)
         val cooks = HashMap<UUID, Cook>()
-        val crew = Crew(shared, COOKHOUSE) { place -> Cook(place, shared).also { cooks[place.building.id] = it } }
+        val crew = Crew(shared, COOKHOUSE) { place -> Cook(place, shared, cooks::values).also { cooks[place.building.id] = it } }
         return object : Running by crew {
             /** What it cooks with, what it has cooked and all other food is for the people who come here. */
             override fun keeps(building: Building, item: Material): Int =
@@ -37,7 +39,7 @@ internal object CookFeature : Feature {
 
             override fun requests(colony: Colony): List<Request> = shared.colonies.buildingsOf(colony)
                 .filter { it.isInUse && cooks[it.id]?.lacksFuel == true && shared.colonies.workerOf(it) != null }
-                .map { Request("coal", 8, "the Cookhouse, to cook with", it) }
+                .map { Request("coal", 8, "the ${shared.builds.title(it)}, to cook with", it) }
         }
     }
 }

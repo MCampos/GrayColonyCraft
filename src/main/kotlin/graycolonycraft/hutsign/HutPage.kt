@@ -5,6 +5,7 @@ import graycolonycraft.board.sentence
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.hasSeveral
 import graycolonycraft.building.posts
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -20,6 +21,7 @@ import graycolonycraft.food.worldOf
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
+import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.skill.PageMenu
 import graycolonycraft.skill.ShowsPeople
 import graycolonycraft.skill.markOf
@@ -95,7 +97,8 @@ internal class HutPage(private val shared: Shared) {
             "${where.count}: ${where.words}".inLines().map { it.color(colour) }
         }
         val any = one.request.kind?.let { "Any ${it.name.lowercase().replace('_', ' ')} will do.".inLines() }.orEmpty()
-        val todo = if (one.nobody > 0) "Put it into the ${shared.builds.title(building)} or the Warehouse.".inLines() else emptyList()
+        val house = if (shared.colonies.hasSeveral(colony, WAREHOUSE)) "a Warehouse" else "the Warehouse"
+        val todo = if (one.nobody > 0) "Put it into the ${shared.builds.title(building)} or $house.".inLines() else emptyList()
         // As on the page "Requests": why nobody makes it although somebody could.
         val hint = if (one.nobody > 0) shared.running.firstNotNullOfOrNull { it.hintFor(colony, one.request) } else null
         val lines = parts + any + todo + hint?.words?.inLines().orEmpty().map { it.color(NamedTextColor.YELLOW) }

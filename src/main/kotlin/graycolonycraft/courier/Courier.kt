@@ -4,7 +4,9 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Stock
 import graycolonycraft.building.Store
 import graycolonycraft.building.Tool
+import graycolonycraft.building.hasSeveral
 import graycolonycraft.building.isUsable
+import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Goods
@@ -16,6 +18,9 @@ import graycolonycraft.feature.Workshop
 import graycolonycraft.mine.workingLevel
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.fits
+import graycolonycraft.warehouse.WAREHOUSE
+import graycolonycraft.warehouse.nearestTo
+import graycolonycraft.warehouse.warehousesOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -26,7 +31,7 @@ import org.bukkit.inventory.ItemStack
 
 /**
  * Walks one [errand] after the other, which [all] choose. It takes and puts only at the container where it stands, and looks anew there what it finds.
- * What it carries always comes to a place with room: where it was to go, else into the Warehouse, else into its own hut.
+ * What it carries always comes to a place with room: where it was to go, else into the nearest Warehouse, else into its own hut.
  */
 internal class Courier(at: Workshop, private val shared: Shared, private val all: Couriers) : Labourer(at) {
     val colony: Colony = at.colony
@@ -94,21 +99,24 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
 
     override fun work(world: World, owner: Player) {
         if (!hasPerson()) throw Waits(NOBODY)
-        val house = all.warehouseOf(colony)
-        val isThere = house != null && shared.stores.containersOf(world, house).isNotEmpty()
+        val houses = shared.colonies.warehousesOf(colony).nearestTo((place ?: hut.corner.run { Location(world, x.toDouble(), y.toDouble(), z.toDouble()) }).run { BlockPosition(hut.corner.world, blockX, blockY, blockZ) })
+        val house = houses.find { shared.stores.containersOf(world, it).isNotEmpty() }
+        val isThere = house != null
         if (!isAwake) gotOnAt = now()
         if (isThere) ableAt = now()
         if (hands.isEmpty && hands.tool == null) {
             if (errand?.isLoaded == true) finish()
-            if (house == null) throw Waits("the colony has no Warehouse, and everything is carried to or from there", told = true, brief = "no Warehouse", todo = "Build a Warehouse")
-            if (!isThere) throw Waits("the Warehouse is not in use now")
+            if (houses.isEmpty()) throw Waits("the colony has no Warehouse, and everything is carried to or from there", told = true, brief = "no Warehouse", todo = "Build a Warehouse")
+            if (!isThere) throw Waits(if (houses.size > 1) "no Warehouse can be used now" else "the Warehouse is not in use now")
             val next = errand ?: all.next(this, world)?.also { errand = it; gotOnAt = now() } ?: throw Waits("there is nothing to carry")
             return collect(world, next)
         }
         // After a start it does not know any more where that was to go, and food may have been forbidden on the way.
         val now = errand?.takeUnless { shared.goods.isForbidden(it.to, hands.contents.keys) }
             ?: Errand(hut, house ?: hut, mutableMapOf()).also { it.isLoaded = true; it.isLeftover = true; errand = it; goal = null }
-        if (now.isLoaded) bring(world, now, listOfNotNull(now.to, house, hut).distinctBy { it.id }, owner) else collect(world, now)
+        // It goes to another place when that one is gone or not loaded any more.
+        if (goal?.whyNot != null) goal = null
+        if (now.isLoaded) bring(world, now, (listOf(now.to) + houses + hut).distinctBy { it.id }, owner) else collect(world, now)
     }
 
     private fun finish() {
@@ -172,21 +180,24 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         if (next == null) {
             // Nobody waits for one who does not get on.
             ableAt = null
-            throw Waits("there is no room for the load, neither in the Warehouse nor in the hut", told = true, brief = "no room", todo = "Make room in the Warehouse")
+            val house = if (shared.colonies.hasSeveral(colony, WAREHOUSE)) "a Warehouse" else "the Warehouse"
+            throw Waits("there is no room for the load, neither in $house nor in the hut", told = true, brief = "no room", todo = "Make room in $house")
         }
         if (!isAt(world, next)) return
         goal = null
         val chest = shared.stores.containersOf(world, next.building).find { it.chest == next.chest }?.takeIf(::fits) ?: return
         swingAt(world, chest.chest)
+        // All Warehouses are one store.
+        val isGoal = chest.building.id == errand.to.id || chest.building.type == WAREHOUSE && errand.to.type == WAREHOUSE
         for (type in types) {
             val before = hands.count(type)
             hands.putInto(chest, type)
-            if (chest.building.id == errand.to.id && hands.count(type) < before) hasBrought(errand, type, before - hands.count(type))
+            if (isGoal && hands.count(type) < before) hasBrought(errand, type, before - hands.count(type))
         }
         val tool = hands.tool
         if (tool != null && chest.putTool(tool)) {
             hands.tool = null
-            if (chest.building.id == errand.to.id) hasBrought(errand, tool.type, 1)
+            if (isGoal) hasBrought(errand, tool.type, 1)
             if (!tool.isUsable) {
                 val message = "The courier has brought the ${nameOf(tool.type)} of the ${title(errand.from)} to the ${title(chest.building)}: it is almost broken. Please repair it."
                 owner.sendMessage(text(message, NamedTextColor.YELLOW))

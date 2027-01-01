@@ -228,8 +228,9 @@ internal class Loads(
     private fun waits(load: Load, reason: String, told: Boolean = false) {
         load.stop()
         load.waiting = reason
-        if (!told || load.told == reason) return
-        load.told = reason
+        val what = withoutNumbers(reason)
+        if (!told || load.told == what) return
+        load.told = what
         tell(load.colony, "The builder still has things to bring back, and waits: $reason. Work goes on by itself as soon as possible.")
     }
 

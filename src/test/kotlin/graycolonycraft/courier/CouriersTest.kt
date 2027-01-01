@@ -714,6 +714,106 @@ internal class CouriersTest {
         assertEquals(3 to 7, counts(mill, Material.IRON_INGOT) to counts(warehouse, Material.IRON_INGOT), "$visits")
     }
 
+    // ---- More than one Warehouse
+
+    /** Nearer to the Mill than the other one. */
+    private val nearer by lazy { building(WAREHOUSE, 0, 14) }
+
+    @Test
+    fun `it brings things to the nearest Warehouse, and to the next one when that is full`() {
+        begin(mill, warehouse, nearer, hut)
+        give(mill, Material.OAK_LOG, 200)
+        counted()
+        until("all is there") { counts(nearer, Material.OAK_LOG) == 200 }
+        assertEquals(0, counts(warehouse, Material.OAK_LOG))
+        boxes(nearer).forEach { it.clear() }
+        boxes(nearer).forEach { it.fill() }
+        give(mill, Material.OAK_LOG, 200)
+        counted()
+        until("all is in the other one") { counts(warehouse, Material.OAK_LOG) == 200 }
+        // Nothing goes from one to the other, also when there is room again.
+        boxes(nearer).forEach { it.remove(Material.STONE) }
+        counted()
+        val before = visits.size
+        ticks(3000)
+        assertEquals(before, visits.size, "$visits")
+        assertEquals("the courier waits: there is nothing to carry", stateOf(hut))
+    }
+
+    @Test
+    fun `it takes things from the nearest Warehouse that has them`() {
+        begin(mill, warehouse, nearer, hut)
+        give(warehouse, Material.IRON_INGOT, 5)
+        Sheds.asked = listOf(Request("iron_ingot", 3, "the Mill", mill))
+        counted()
+        until("it has come") { counts(mill, Material.IRON_INGOT) == 3 }
+        Sheds.asked = emptyList()
+        until("it is brought back or stays") { stateOf(hut).endsWith("nothing to carry") }
+        give(nearer, Material.GOLD_INGOT, 5)
+        give(warehouse, Material.GOLD_INGOT, 5)
+        Sheds.asked = listOf(Request("gold_ingot", 3, "the Mill", mill))
+        counted()
+        until("the gold has come") { counts(mill, Material.GOLD_INGOT) == 3 }
+        assertEquals(2 to 5, counts(nearer, Material.GOLD_INGOT) to counts(warehouse, Material.GOLD_INGOT))
+    }
+
+    @Test
+    fun `a Warehouse that is being built is left out, and one without chests too`() {
+        val rising = building(WAREHOUSE, 0, 14, BuildingState.UNDER_CONSTRUCTION)
+        begin(mill, warehouse, rising, hut)
+        give(mill, Material.OAK_LOG, 64)
+        counted()
+        until("it is in the finished one") { counts(warehouse, Material.OAK_LOG) == 64 }
+        assertFalse("no Warehouse" in stateOf(hut))
+    }
+
+    @Test
+    fun `when the Warehouse it walks to has gone it brings its load to the other one`() {
+        begin(mill, warehouse, nearer, hut)
+        give(mill, Material.OAK_LOG, 64)
+        counted()
+        until("it has the logs") { handsOf(hut).count(Material.OAK_LOG) == 64 }
+        places(nearer).forEach { world.blockAt(it).type = Material.AIR }
+        until("all is there") { counts(warehouse, Material.OAK_LOG) == 64 }
+        assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `a look at Warehouses with hundreds of full chests`() {
+        // All but the last layer is of chests, and the barrel is one of them.
+        fun tall(layers: Int) = Blueprint(
+            WAREHOUSE, List(layers) { y -> List(4) { z -> if (y == 0 && z == 0) "BXXXXXXXXX" else "XXXXXXXXXX" } }, PIECES, title = "Warehouse", core = 'B', level = layers / 3,
+        )
+        Features.use(Features.standard - WarehouseFeature - CourierFeature + WarehouseWith((1..4).map { tall(3 * it) }) + Sheds + SmallHut)
+        val types = Material.entries.filter { type -> !type.name.startsWith("LEGACY_") && listOf("_WOOL", "_TERRACOTTA", "_CONCRETE").any(type.name::endsWith) }.take(40)
+        begin(mill, warehouse, hut)
+        for (level in 1..4) {
+            val large = warehouse.copy(level = level)
+            stored { service.replace(large, it) }
+            places(large).forEachIndexed { i, place ->
+                if (world.blockAt(place).type.isAir) world.blockAt(place).type = Material.CHEST
+                inside(place)!!.fill(types[i % types.size])
+            }
+            val count = 120 * level
+            var at = 0L
+            fun took(what: () -> Unit): String {
+                repeat(5) { what() }
+                at = System.nanoTime()
+                repeat(5) { what() }
+                return "%.1f".format(java.util.Locale.ROOT, (System.nanoTime() - at) / 5e6)
+            }
+            fun look() = Survey(shared, world, colony, listOf(large), 0)
+            val survey = look()
+            val house = survey.all.first { it.building.type == WAREHOUSE }
+            assertEquals(count * 27 * 64, house.spare.values.sum())
+            assertEquals(0, house.empty)
+            val looks = took { look() }
+            val room = took { look().all.first { it.building.type == WAREHOUSE }.let { place -> assertEquals(0, types.count(place::hasRoom)) } }
+            val fetched = took { assertEquals(count / 40 * 27 * 64, shared.goods.toFetch(world, large).sumOf { it.count(types[3].key.key) }) }
+            println("COST $count full chests: survey $looks ms, with the question for 40 kinds $room ms, to fetch one kind $fetched ms")
+        }
+    }
+
     // ---- What needs not be made, see Goods.notReady: only what a courier brings
 
     @Test
@@ -728,7 +828,7 @@ internal class CouriersTest {
             shared.goods.isCarried = { isCarried }
             boxes(place)[0].addItem(tool)
             Sheds.asked = listOf(Request("something", 1, "the Mill", mill, kind))
-            val isBrought = isCarried && Survey(shared, world, colony, warehouse, 0).toolsFor(mill, kind, 0.0).isNotEmpty()
+            val isBrought = isCarried && Survey(shared, world, colony, listOf(warehouse), 0).toolsFor(mill, kind, 0.0).isNotEmpty()
             val isFetched = shared.stores.of(world, mill)!!.bestTool(kind) != null
             // Without a courier it stays in the other hut, and one that is made now would not get there either.
             val isStuck = !isCarried && place.id == forge.id && tool.isUsable

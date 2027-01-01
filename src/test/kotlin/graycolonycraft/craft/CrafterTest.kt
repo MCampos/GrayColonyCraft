@@ -23,6 +23,7 @@ import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.Life
 import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.cook.CookTest
+import graycolonycraft.feature.Call
 import graycolonycraft.feature.Features
 import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.MenuEntry
@@ -33,6 +34,7 @@ import graycolonycraft.feature.Workshop
 import graycolonycraft.food.item
 import graycolonycraft.mine.MineFeature
 import graycolonycraft.npc.Population
+import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.Clickable
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
@@ -712,6 +714,125 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_PLANKS to 16)
         until("it asks") { sawmill.requests(colony).isNotEmpty() }
         assertEquals(listOf("oak_log" to true), sawmill.requests(colony).map { it.item to it.usesUp })
+    }
+
+    // ---- Two huts of one trade
+
+    /** Another Sawmill with a worker, who was taught this. */
+    private fun secondMill(vararg taught: String): Building = building(SAWMILL.type, 40, -40).also { new ->
+        storage.lives[storage.colonists[1].id] = Life("sawyer", new.id)
+        storage.taught[new.id] = taught.map { "minecraft:$it" }.toSet()
+    }
+
+    private fun made(type: Material, second: Building) = all(type) + chestsOf(second).sumOf { it.count(type) }
+
+    @Test
+    fun `two Sawmills that know the same do not make the same thing twice`() {
+        val second = secondMill("oak_planks", "oak_stairs")
+        begin("oak_planks", "oak_stairs")
+        inventoryOf(house).put(Material.OAK_LOG, 60)
+        asked = listOf(Material.OAK_STAIRS to 43)
+        until("they are made", most = 12000) { made(Material.OAK_STAIRS, second) >= 43 }
+        ticks(3000)
+        // As one alone: 11 times 6 planks out of 17 logs.
+        assertEquals(listOf(44, 2, 43), listOf(Material.OAK_STAIRS, Material.OAK_PLANKS, Material.OAK_LOG).map { made(it, second) })
+        assertEquals(listOf("the sawyer waits: nobody needs anything that can be made here"), listOf(mill, second).map { sawmill.stateOf(it)!! }.distinct())
+        assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `what two Sawmills could make and lack the material for, only one of them asks for`() {
+        val second = secondMill("oak_stairs")
+        begin("oak_stairs")
+        asked = listOf(Material.OAK_STAIRS to 4)
+        until("one asks") { sawmill.requests(colony).isNotEmpty() }
+        ticks(600)
+        val request = sawmill.requests(colony).single()
+        assertEquals("oak_planks" to 6, request.item to request.count)
+        for (one in listOf(mill, second)) assertTrue("oak planks" in sawmill.stateOf(one)!!, sawmill.stateOf(one))
+        // When the worker of that one is gone the other one asks, and it is still asked for once.
+        val first = listOf(mill, second).single { it.id == request.to!!.id }
+        val other = listOf(mill, second).single { it.id != first.id }
+        // It is not brought again when it lies there already.
+        shared.goods.stays = { hut, type -> if (hut.id == first.id && type == Material.OAK_PLANKS) 4 else 0 }
+        inventoryOf(first).put(Material.OAK_PLANKS, 4)
+        // Until nobody is left who could take the place.
+        while (service.workerOf(first) != null) {
+            val who = service.workerOf(first)!!
+            service.lose(who) {}
+            // It is stored in a thread of its own, and the next tick hears of it.
+            repeat(5000) {
+                if (service.workerOf(first)?.id == who.id) {
+                    Thread.sleep(1)
+                    ticks(1)
+                }
+            }
+            assertTrue(service.workerOf(first)?.id != who.id)
+        }
+        until("the other one asks") { sawmill.requests(colony).singleOrNull()?.to?.id == other.id }
+        assertEquals(2, sawmill.requests(colony).single().count)
+        inventoryOf(other).put(Material.OAK_PLANKS, 2)
+        until("they are made") { made(Material.OAK_STAIRS, second) == 4 }
+        ticks(1000)
+        assertEquals(4 to 0, made(Material.OAK_STAIRS, second) to made(Material.OAK_PLANKS, second))
+    }
+
+    @Test
+    fun `who rests gives its place to another one only when that works on without it, and does not take it back at once`() {
+        val second = secondMill("oak_stairs")
+        begin("oak_stairs")
+        ends()
+        val demand = Demand.of(shared)
+        fun looks(hut: Building): Boolean {
+            demand.looks(hut)
+            return demand.asksFor(colony, SAWMILL, hut, "oak_stairs")
+        }
+        assertEquals(true to false, looks(mill) to looks(second))
+        // A night in which both rest.
+        ticks(8000)
+        assertEquals(false to true, looks(second) to looks(mill))
+        assertFalse(looks(second))
+        repeat(20) {
+            ticks(20)
+            assertFalse(looks(second), "$it")
+        }
+        // It was only gone for a moment.
+        assertTrue(looks(mill))
+        var waited = 0
+        while (!looks(second) && waited < 2000) ticks(40).also { waited += 40 }
+        assertTrue(waited in 600..900, "$waited")
+        repeat(50) {
+            ticks(40)
+            assertEquals(false to true, looks(mill) to looks(second))
+        }
+        demand.keepOnly(second, emptySet())
+        assertTrue(looks(mill))
+    }
+
+    @Test
+    fun `each Sawmill makes what it was taught, and what one of them knows need not be taught to the other`() {
+        val second = secondMill("oak_stairs")
+        begin("oak_planks")
+        inventoryOf(house).put(Material.OAK_LOG, 8)
+        asked = listOf(Material.OAK_STAIRS to 4)
+        until("they are made", most = 12000) { made(Material.OAK_STAIRS, second) == 4 }
+        assertEquals(6, made(Material.OAK_LOG, second))
+        assertEquals(null, hint(Material.OAK_STAIRS))
+        assertEquals(emptyList<String>(), messages())
+        // Nobody knows this: the owner hears of one hut only.
+        asked = listOf(Material.OAK_DOOR to 3)
+        ticks(1000)
+        assertEquals(listOf("Sawmill #1: teach it"), sawmill.calls(colony).map { it.brief })
+        assertEquals(1, messages().size)
+        assertEquals("Nobody has taught the Sawmill #1 to make oak door. Click to teach it.", hint(Material.OAK_DOOR)!!.words)
+        assertEquals(listOf("Sawmill #1: recipes", "Sawmill #2: recipes"), listOf(mill, second).map { plain(sawmill.menuOf(it).single().picture.itemMeta.itemName()) })
+        assertEquals(listOf("Sawmill: recipes"), sawmill.menu(colony).map { plain(it.picture.itemMeta.itemName()) })
+        sawmill.menu(colony).single().click!!(player)
+        opened!!.at(1)!!(player)
+        assertEquals("Sawmill #2: recipes", (opened as ClickMenu).title)
+        service.teach(second, "minecraft:oak_door") {}
+        ticks(100)
+        assertEquals(emptyList<Call>(), sawmill.calls(colony))
     }
 
     // ---- What it costs

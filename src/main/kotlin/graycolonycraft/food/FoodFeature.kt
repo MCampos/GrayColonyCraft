@@ -154,8 +154,8 @@ private class Needs(private val shared: Shared) : Running {
 
 /** Goes to the store and eats there, a piece in each look. */
 private class Eating(private val shared: Shared) : Activity {
-    /** Where somebody eats, and the way there. Null: there is no place to stand, so it eats from where it is. */
-    private class Seat(val chest: BlockPosition, val way: Way?)
+    /** Where somebody eats, at which [chest] of which [building], and the way there. Null: there is no place to stand, so it eats from where it is. */
+    private class Seat(val chest: BlockPosition, val building: UUID, val way: Way?)
 
     /** Who is at a meal, by its id. Null: nobody sees it. */
     private val seats = HashMap<UUID, Seat?>()
@@ -171,17 +171,18 @@ private class Eating(private val shared: Shared) : Activity {
 
     override fun look(who: Colonist, body: Body?, world: World): Boolean {
         val colony = shared.colonies.all().find { it.id == who.colony } ?: return false
-        val bite = shared.nextBite(world, colony, shared.colonies.lifeOf(who)) ?: return false
         val here = body?.location
+        val bites = shared.bitesFor(world, colony, shared.colonies.lifeOf(who), here, seats[who.id]?.building)
+        var bite = bites.firstOrNull() ?: return false
         if (here == null) {
             // It eats all the same.
             seats[who.id] = null
         } else {
             val seat = seats[who.id]?.takeIf { it.chest == bite.store.chest } ?: if (bite.store.building.type == COOKHOUSE) {
-                // It walks about until somebody has eaten.
-                seatAtCookhouse(who, bite.store, world) ?: return false
+                // Where all places are taken it goes to the next one. When there is none, it walks about until somebody has eaten.
+                bites.firstNotNullOfOrNull { one -> seatAtCookhouse(who, one.store, world)?.also { bite = one } } ?: return false
             } else {
-                Seat(bite.store.chest, wayTo(bite.store, here, world))
+                Seat(bite.store.chest, bite.store.building.id, wayTo(bite.store, here, world))
             }
             seats[who.id] = seat
             if (seat.way?.look(body, LOOK_TICKS) == Arrival.ON_THE_WAY) return true
@@ -205,16 +206,16 @@ private class Eating(private val shared: Shared) : Activity {
      * it eats from where it is, as anywhere.
      */
     private fun seatAtCookhouse(who: Colonist, store: Store, world: World): Seat? {
-        val design = store.building.design ?: return Seat(store.chest, null)
+        val design = store.building.design ?: return Seat(store.chest, store.building.id, null)
         val living = shared.colonies.all().flatMap(shared.colonies::colonistsOf).map { it.id }.toSet()
         seats.keys.retainAll(living)
         val site = store.building.site
         val doors = design.parts.filterValues { it.block.endsWith("_door") }.keys
             .flatMap { door -> (-1..1).flatMap { x -> (-door.z - EDGE until 0).map { z -> site.at(door + Cell(x, 0, z)) } } }.map { it.x to it.z }.toSet()
         val places = site.placesToReach(store.chest, design).filter { (it.x to it.z) !in doors && world.canStandAt(it) }.map { middle(world, it) }
-        if (places.isEmpty()) return Seat(store.chest, null)
+        if (places.isEmpty()) return Seat(store.chest, store.building.id, null)
         val taken = seats.filterKeys { it != who.id }.values.mapNotNull { it?.way?.place }
-        return places.find { it !in taken }?.let { Seat(store.chest, Way(it)) }
+        return places.find { it !in taken }?.let { Seat(store.chest, store.building.id, Way(it)) }
     }
 
     private fun wayTo(store: Store, here: Location, world: World): Way? {

@@ -93,7 +93,7 @@ class BuildJob internal constructor(
         private set
 
     /** It does not go on without the owner. */
-    val needsOwner: Boolean get() = lacks != null || waiting in told
+    val needsOwner: Boolean get() = lacks != null || waiting?.let(::withoutNumbers) in told
 
     /** Null until it is needed, and while the world is not loaded. */
     var builder: Builder? = null
@@ -438,7 +438,7 @@ class BuildJob internal constructor(
         waiting = reason
         lacks = null
         nextTryIn(ticks)
-        if (told.add(reason)) waits(reason)
+        if (told.add(withoutNumbers(reason))) waits(reason)
     }
 
     private fun releaseBuilder() {

@@ -1,6 +1,7 @@
 package graycolonycraft.cook
 
 import graycolonycraft.building.Blueprint
+import graycolonycraft.building.Building
 import graycolonycraft.building.Store
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.placeFor
@@ -31,11 +32,12 @@ import kotlin.math.ceil
 internal val FIRE = listOf(Material.COAL, Material.CHARCOAL)
 
 /**
- * The cook of one Cookhouse. It fetches out of its hut, else out of the store of the colony, puts it into the furnaces and smokers that stand in
- * its hut, and what the game has cooked there into its hut. What comes next follows from what is there and in its hands: after a stop it brings
- * home what it had in them and begins anew. An oven remembers what the cook has put in; one with other things in it is left alone. Server thread only.
+ * The cook of one Cookhouse. How many meals there are it counts over all Cookhouses of the colony, with what the [others] cook just now.
+ * It fetches out of its hut, else out of the store of the colony, puts it into the furnaces and smokers that stand in its hut, and what the game
+ * has cooked there into its hut. What comes next follows from what is there and in its hands: after a stop it brings home what it had in them and
+ * begins anew. An oven remembers what the cook has put in; one with other things in it is left alone. Server thread only.
  */
-internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
+internal class Cook(at: Workshop, private val shared: Shared, private val others: () -> Collection<Cook> = { emptyList() }) : Labourer(at) {
     /** Something that it fetches [takes] for, and [ends] at the [place] with them in its hands. */
     private class Errand(
         val doing: String,
@@ -46,10 +48,26 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
         val fuel: Material? = null,
         /** What lies in the oven already. */
         val raw: Material? = null,
+        /** How many of [product] come of it that are in no oven yet. */
+        val makes: Int = 0,
         val ends: (Rules) -> Unit,
-    )
+    ) {
+        /** Of two cooks who plan the same the one who began first goes on. */
+        val turn = ++turns
+    }
 
     private var errand: Errand? = null
+
+    /** The tick in which it has worked last. */
+    private var workedAt: Int? = null
+
+    /** The meals that it is about to make, or brings home. Nothing of an [errand] that has begun after [turn], nor while it does not work. */
+    private fun coming(turn: Int): Map<Material, Int> {
+        if (workedAt.let { it == null || at.plugin.server.currentTick - it > AT_WORK }) return emptyMap()
+        val now = errand ?: return hands.contents.filterKeys { it in Dish.products }
+        return if (now.product != null && now.makes > 0 && now.turn < turn) mapOf(now.product to now.makes) else emptyMap()
+    }
+
     override var doing = "the cook checks the kitchen"
         private set
 
@@ -60,25 +78,36 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
     override fun work(world: World, owner: Player) {
         val design = at.building.design ?: throw Waits("this version of the plugin does not know the building", ticks = Waits.SLOW)
         val own = at.stores.containersOf(world, at.building)
-        if (own.isEmpty()) throw Waits("the barrel of the Cookhouse is gone. Put a new one there", told = true)
-        errand?.let { return run(world, design, it) { Rules(world, design, own) } }
+        if (own.isEmpty()) throw Waits("the barrel of $house is gone. Put a new one there", told = true)
+        workedAt = at.plugin.server.currentTick
+        errand?.let { return run(world, design, it) { Rules(world, design, own, it.turn) } }
         if (!hands.isEmpty) return putAway(world, own)
         errand = next(world, design, own, Rules(world, design, own))
     }
 
     /**
      * What must be so when the cook plans something, and still when it does it: it has walked meanwhile. Both ask here and nowhere else. Whose an
-     * oven is, and whether it is empty, [ovenAt] says each time.
+     * oven is, and whether it is empty, [ovenAt] says each time. Of what other cooks are at only that counts which has begun before this [turn].
      */
-    private inner class Rules(world: World, design: Blueprint, private val own: List<Store>) {
+    private inner class Rules(world: World, design: Blueprint, private val own: List<Store>, turn: Int = Int.MAX_VALUE) {
         val kept = at.colonies.keptFoodOf(at.colony)
         val ovens = ovensIn(world, design)
-        val cooking = ovens
-            .flatMap { oven -> listOfNotNull(oven.raw?.let { Dish.ofRaw.getValue(it.type).product to it.amount }, oven.done?.let { it.type to it.amount }) }
-            .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
-        val meals = foodIn(contentsOf(own).filterKeys { it in Dish.products }, kept) + foodIn(cooking, kept)
+        val cooking = inOvens(ovens)
+
+        /** In the other Cookhouses that can be used now: what lies there, what is in their ovens, and what their cooks are about to make. */
+        val elsewhere: Map<Material, Int> = at.colonies.buildingsOf(at.colony).filter { it.type == COOKHOUSE && it.id != at.building.id }.flatMap { kitchen ->
+            val chests = at.stores.containersOf(world, kitchen)
+            val cook = others().find { it !== this@Cook && it.at.building.id == kitchen.id }
+            val there = if (chests.isEmpty()) emptyList() else listOf(contentsOf(chests).filterKeys { it in FOODS }, inOvens(kitchen.design?.let { ovensIn(world, kitchen, it) }.orEmpty()))
+            there + cook?.coming(turn).orEmpty()
+        }.flatMap { it.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
+        val meals = listOf(contentsOf(own), elsewhere).sumOf { all -> foodIn(all.filterKeys { it in Dish.products }, kept) } + foodIn(cooking, kept)
         val aDay = DAY * at.colonies.colonistsOf(at.colony).size
         val areEnough = meals >= DAYS * aDay
+
+        private fun inOvens(ovens: List<Oven>) = ovens
+            .flatMap { oven -> listOfNotNull(oven.raw?.let { Dish.ofRaw.getValue(it.type).product to it.amount }, oven.done?.let { it.type to it.amount }) }
+            .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
 
         /** While a farm waits for seed, potatoes, carrots and beetroot seed are for sowing. */
         private val seeds = Crop.entries.map { it.seed }.toSet()
@@ -140,7 +169,7 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
         doing = "the cook puts things away"
         val types = hands.contents.keys.toList()
         val all = store(world)
-        val store = all.into.find { types.any(it::hasRoom) } ?: throw full(all, "the barrel of the Cookhouse is full", brief = "the barrel is full")
+        val store = all.into.find { types.any(it::hasRoom) } ?: throw full(all, "the barrel of $house is full", brief = "the barrel is full")
         if (!isAt(world, store)) return
         swingAt(world, store.chest)
         types.forEach { hands.putInto(store, it) }
@@ -171,7 +200,7 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
         }
         if (rules.areEnough) throw Waits("there are enough meals for $DAYS days", ticks = AGAIN)
 
-        fun foodOf(kind: Kind) = listOf(there, cooking).sumOf { all -> foodIn(all.filterKeys { kind in FOODS[it]?.kinds.orEmpty() }, kept) }
+        fun foodOf(kind: Kind) = listOf(there, cooking, rules.elsewhere).sumOf { all -> foodIn(all.filterKeys { kind in FOODS[it]?.kinds.orEmpty() }, kept) }
         val least = Kind.entries.associateWith(::foodOf)
         val free = ovens.find { it.isFree }
         for (dish in Dish.entries.sortedBy { dish -> FOODS.getValue(dish.product).kinds.minOf(least::getValue) }) {
@@ -207,7 +236,7 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
 
     private fun make(design: Blueprint, dish: Dish, times: Int, things: Map<Material, Int>): Errand {
         val table = design.parts.entries.first { it.value.block == "crafting_table" }.key
-        return Errand("makes ${dish.product.words}", things, at.building.site.at(table), dish.product) {
+        return Errand("makes ${dish.product.words}", things, at.building.site.at(table), dish.product, makes = dish.makes * times) {
             things.forEach { (type, count) -> check(hands.take(type, count)) }
             hands.add(dish.product, dish.makes * times)
             learns(Act.MEAL_COOKED, times)
@@ -217,9 +246,11 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
     // ---- The ovens
 
     /** The smokers first: they are twice as fast. */
-    private fun ovensIn(world: World, design: Blueprint): List<Oven> =
+    private fun ovensIn(world: World, design: Blueprint): List<Oven> = ovensIn(world, at.building, design)
+
+    private fun ovensIn(world: World, kitchen: Building, design: Blueprint): List<Oven> =
         design.parts.entries.filter { it.value.block == "furnace" || it.value.block == "smoker" }.sortedByDescending { it.value.block }
-            .mapNotNull { ovenAt(world, at.building.site.at(it.key)) }
+            .mapNotNull { ovenAt(world, kitchen.site.at(it.key)) }
 
     private fun ovenAt(world: World, place: BlockPosition): Oven? = COOKS.ovenAt(world, place)
 
@@ -237,7 +268,7 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
     private fun cook(world: World, oven: Oven, dish: Dish, things: Map<Material, Int>, there: Map<Material, Int>, rules: Rules): Errand? {
         val (raw, count) = things.entries.single()
         val fuel = if (oven.fuel == null) fuelFor(count, there, rules) ?: return null else null
-        return Errand("cooks ${dish.product.words}", things + listOfNotNull(fuel), oven.place, dish.product, fuel?.first) {
+        return Errand("cooks ${dish.product.words}", things + listOfNotNull(fuel), oven.place, dish.product, fuel?.first, makes = count) {
             val now = ovenAt(world, oven.place)
             if (now?.isFree == true && hands.take(raw, count)) {
                 now.holds = raw.item
@@ -293,5 +324,9 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
         // In ticks.
         const val STEP = 20
         const val AGAIN = 100
+        const val AT_WORK = 200
+
+        /** Counts the errands of all cooks. */
+        var turns = 0
     }
 }

@@ -18,29 +18,33 @@ internal class Spare(private val whole: Store, private val all: List<Store>, pri
     override val from: List<Store> get() = listOf(this)
     override val into: List<Store> get() = emptyList()
 
-    override fun count(item: String): Int {
-        val type = plain(item).type
-        val here = whole.count(item)
-        if (here == 0 || type.maxDurability > 0) return 0
-        val before = all.takeWhile { it !== whole }.sumOf { it.count(item) }
-        return (all.sumOf { it.count(item) } - keeps(type) - before).coerceIn(0, here)
-    }
+    override fun count(item: String): Int = free(item, whole) { it }
 
     override fun countedBy(looks: Looks): Counts {
         val here = whole.counted(looks)
-        val hut = all.map { it.counted(looks) }
-        val before = hut.take(all.indexOfFirst { it === whole })
         return object : Counts {
-            override fun count(item: String): Int {
-                val some = here.count(item)
-                if (some == 0) return 0
-                val type = plain(item).type
-                if (type.maxDurability > 0) return 0
-                return (hut.sumOf { it.count(item) } - keeps(type) - before.sumOf { it.count(item) }).coerceIn(0, some)
-            }
+            override fun count(item: String): Int = free(item, here) { it.counted(looks) }
 
             override fun special(item: String): Int = here.special(item)
         }
+    }
+
+    /**
+     * What is [here] but for what the containers behind this one do not hold of what is kept. It asks only as many of them as it has to: a Warehouse keeps
+     * nothing, and has hundreds.
+     */
+    private inline fun free(item: String, here: Counts, counted: (Store) -> Counts): Int {
+        val some = here.count(item)
+        if (some == 0) return 0
+        val type = plain(item).type
+        if (type.maxDurability > 0) return 0
+        var left = keeps(type)
+        if (left <= 0) return some
+        for (i in all.indexOfFirst { it === whole } + 1 until all.size) {
+            left -= counted(all[i]).count(item)
+            if (left <= 0) return some
+        }
+        return maxOf(0, some - left)
     }
 
     override fun contents(): Map<Material, Int> {
