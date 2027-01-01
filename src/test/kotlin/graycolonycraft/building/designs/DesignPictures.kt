@@ -29,7 +29,7 @@ class DesignPictures {
     /** The levels of each type in each style. */
     private val all = (Designs.all.values.flatten() + STYLED_LEVELS + LARGE_WAREHOUSE_LEVELS + COURIERS_HUT_LEVELS + FISHERS_HUT_LEVELS + COOKHOUSE_LEVELS + GUARD_TOWER_LEVELS + STATUS_BOARD_LEVELS +
         SAWMILL_LEVELS + STONEMASONS_HUT_LEVELS + SMELTERY_LEVELS + BLACKSMITHS_HUT_LEVELS +
-        COWHANDS_HUT_LEVELS + SHEPHERDS_HUT_LEVELS + CHICKEN_HUT_LEVELS + PIG_HUT_LEVELS)
+        COWHANDS_HUT_LEVELS + SHEPHERDS_HUT_LEVELS + CHICKEN_HUT_LEVELS + PIG_HUT_LEVELS + CRUSHER_LEVELS + COMPOSTER_LEVELS + SCHOOL_LEVELS)
         .groupBy { it.name to it.style }.values + listOf(FARM_LEVELS)
 
     /** For files. */
@@ -66,7 +66,7 @@ class DesignPictures {
         "oak_leaves" to 0x4f8f30, "chest" to 0xd08a1e, "barrel" to 0xa87430, "furnace" to 0x505050, "lectern" to 0xe0b060,
         "white_bed" to 0xf0f0f0, "crafting_table" to 0xb06a38, "bookshelf" to 0xc85a3a, "composter" to 0x9a6b2f,
         "carved_pumpkin" to 0xe38a1d, "wall_torch" to 0xffd84a, "lantern" to 0xffb52e, "ladder" to 0xd8b070, "campfire" to 0xff6a1a,
-        "cobblestone_slab" to 0x868686, "birch_planks" to 0xd8c98a, "spruce_log" to 0x4a3218, "spruce_door" to 0x8a6438, "dark_oak_log" to 0x3a2814,
+        "cobblestone_slab" to 0x868686, "andesite" to 0xb8b8b4, "birch_planks" to 0xd8c98a, "spruce_log" to 0x4a3218, "spruce_door" to 0x8a6438, "dark_oak_log" to 0x3a2814,
         "dark_oak_planks" to 0x4c3218, "dark_oak_stairs" to 0x452d15, "dark_oak_slab" to 0x4a3017, "dark_oak_fence" to 0x40290f,
         "dark_oak_fence_gate" to 0x5a3c1e, "dark_oak_door" to 0x5a3c1e, "glass_pane" to 0xa8d8ee, "blue_wool" to 0x35399d, "blue_carpet" to 0x35399d,
         "smoker" to 0x5c5248, "cauldron" to 0x3c3c40, "cartography_table" to 0x8a6a4a, "fletching_table" to 0xd8c088, "loom" to 0xc8b090,
