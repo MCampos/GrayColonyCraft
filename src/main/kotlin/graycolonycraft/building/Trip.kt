@@ -147,8 +147,8 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
         val at = (passed..min(passed + POINT * 2, way.lastIndex)).minBy { way[it].distanceSquared(here) }
         if (at == passed || way[at].distance(here) > PASSING) return
         passed = at
-        // Each way anew would be no end.
-        if (searches < SEARCHES) headway = ticks
+        // The later ones lead around something, maybe around a shut yard again and again: they have to bring it nearer.
+        if (searches == 1) headway = ticks
     }
 
     /** Looks for the way overland, which takes some ticks. Where no walk has led on along the last one, the next goes around that. */

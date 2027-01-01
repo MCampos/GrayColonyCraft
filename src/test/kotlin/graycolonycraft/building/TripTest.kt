@@ -178,6 +178,21 @@ class TripTest {
     }
 
     @Test
+    fun `who cannot get into a shut house does not walk around it for long`() {
+        // The goal is inside.
+        wall(40..52, -6..-6)
+        wall(40..52, 6..6)
+        wall(40..40, -6..6)
+        wall(52..52, -6..6)
+        finds = ::sees
+        val (end, ticks) = walk(Way(place(46, 0)), 3000)
+        assertEquals(Arrival.THERE, end)
+        assertEquals(1, body.puts.size)
+        // The way to the house, the searches, a bit along its walls that still leads nearer, and 400 ticks.
+        assertTrue(ticks <= 46 * 5 + 400 + 250, "$ticks")
+    }
+
+    @Test
     fun `who walks on the spot is put there`() {
         speed = 0.0
         val (end, ticks) = walk(Way(place(30, 0)), 3000)
