@@ -278,6 +278,7 @@ class Builds internal constructor(
                 }
                 leaving -= building
                 worldOf(building)?.let { Groundwork.forget(it, building.id); it.persistentDataContainer.remove(goingUp(building)) }
+                holdBack(building, false)
                 if (result == StoreResult.STORED) plugin.logger.info("The place of the ${building.type} ${building.id} at ${building.corner} is free again")
             }
         }
@@ -287,6 +288,16 @@ class Builds internal constructor(
 
     /** In the data of the world while a place is taken down that was going up to a next level: then blocks of the levels below may be there too. */
     private fun goingUp(building: Building) = NamespacedKey("graycolonycraft", "called_off_${building.id}")
+
+    /** In the data of the world for as long as an old place has to stay, because the new one was damaged when it took over. */
+    private fun heldBack(building: Building) = NamespacedKey("graycolonycraft", "held_back_${building.id}")
+
+    internal fun isHeldBack(building: Building): Boolean = worldOf(building)?.persistentDataContainer?.has(heldBack(building)) == true
+
+    internal fun holdBack(building: Building, yes: Boolean) {
+        val data = worldOf(building)?.persistentDataContainer ?: return
+        if (yes) data.set(heldBack(building), PersistentDataType.BYTE, 1) else data.remove(heldBack(building))
+    }
 
     /** A builder takes away what stands at [building], after all that is ordered already. Its place must be loaded. Call it as often as you like. */
     internal fun takeDown(building: Building) {
@@ -359,7 +370,7 @@ class Builds internal constructor(
         val title = title(building)
         if (isLeft(building)) return "Nobody works at the $title any more."
         val blueprint = building.blueprint
-        if (building.id !in jobs || blueprint == null || worldOf(building)?.hasLoaded(building.site, blueprint) != true) {
+        if (building.id !in jobs && !isHeldBack(building) || blueprint == null || worldOf(building)?.hasLoaded(building.site, blueprint) != true) {
             return "The place of the $title is not loaded. Please go there and try again."
         }
         leavePlace(building)
@@ -823,7 +834,7 @@ class Builds internal constructor(
     fun state(building: Building): String {
         val job = jobs[building.id]
         return when (building.state) {
-            BuildingState.TAKEN_DOWN -> if (isLeft(building)) "nobody works there any more, and the server saves that" else "being taken down" +
+            BuildingState.TAKEN_DOWN -> if (isLeft(building)) "nobody works there any more, and the server saves that" else if (isHeldBack(building)) "stays until the damage at the new place is repaired" else "being taken down" +
                 (job?.done?.let { ", $it of ${job.down!!.steps.size} steps" } ?: "") + ((job?.waiting ?: idle[building.id])?.let { ", waits: $it" } ?: "")
             BuildingState.FINISHED -> if (building.replaces != null) "finished" + whyNotMoved(building)?.let { ", waits: $it" }.orEmpty() else "finished" +
                 ((workIn(building) ?: if (isBuildersHut(building)) orders.postsOf(colonyOf(building)).find { it.hut?.id == building.id }?.let(loads::stateOf) else null)?.let { ", $it" } ?: "")

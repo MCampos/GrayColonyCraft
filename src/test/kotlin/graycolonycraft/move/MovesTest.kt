@@ -811,8 +811,9 @@ class MovesTest : HallTest() {
         assertEquals(before, things(row(old.id)!!))
     }
 
-    @Test
-    fun `when the new place is damaged while the database writes, the old one stays until it is mended`() {
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `when the new place is damaged while the database writes, the old one stays until it is mended, or he leaves it`(isMended: Boolean) {
         val (old, new) = move()
         val before = things(old)
         add(old, new)
@@ -830,6 +831,18 @@ class MovesTest : HallTest() {
         assertEquals(stood, standing(row(new.id)!!))
         assertEquals(before, things(row(old.id)!!))
         assertTrue(drain().any { "but that was damaged just then" in it })
+        // Nor after the next start.
+        restart()
+        tick(STEP * 30)
+        assertEquals(stood, standing(row(new.id)!!))
+        assertEquals("stays until the damage at the new place is repaired", builds.state(row(new.id)!!))
+        if (!isMended) {
+            assertNull(builds.callOff(row(new.id)!!))
+            val left = row(new.id)!!
+            untilGone(left)
+            assertEquals(stood, standing(left))
+            return
+        }
         hole.parts.forEach { (cell, part) -> blockAt(new, cell).setBlockData(server.createBlockData(new.site.blockString(part)), false) }
         untilGone(row(new.id)!!)
         assertEquals(before, things(row(old.id)!!))
