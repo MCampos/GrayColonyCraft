@@ -56,6 +56,7 @@ internal const val COURIER = "courier"
 private class SkillsAtWork(private val shared: Shared, private val pages: PeoplePages = PeoplePages(shared)) : Running, ShowsPeople by pages {
     private val colonies = shared.colonies
     private val armoury = Armoury(shared)
+    private val talks = Talks(shared, pages)
     private val levels = NewLevels(shared)
 
     /** For how many looks something waits to be stored, and how often something had been stored then. */
@@ -66,6 +67,8 @@ private class SkillsAtWork(private val shared: Shared, private val pages: People
         colonies.skills.learnt = levels::learnt
         shared.plugin.server.scheduler.runTaskTimer(shared.plugin, Runnable(::look), 20L, LOOK_TICKS)
     }
+
+    override fun close() = talks.close()
 
     private fun look() {
         for (colony in colonies.all()) for (who in colonies.colonistsOf(colony)) if (colonies.skills.of(who).hadWork != null) lookAtTool(who, colony)

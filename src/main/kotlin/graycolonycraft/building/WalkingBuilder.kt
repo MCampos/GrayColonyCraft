@@ -75,6 +75,12 @@ interface Body {
     /** Looks straight ahead again. */
     fun lookAhead() = Unit
 
+    /** Stops and looks at [face], until [goOn] or until it is sent somewhere. Who lies in a bed stays as it is. Call it again when [face] has moved. */
+    fun attend(face: Location) = Unit
+
+    /** After [attend]: it walks on to where it was going, or looks where it looked before. */
+    fun goOn() = Unit
+
     /** Whether it can be hurt. At first it cannot. */
     fun mayBeHurt(yes: Boolean) = Unit
 
@@ -162,6 +168,7 @@ class WalkingBuilder(
     override val ticksOnTheWay get() = 22 + TURN_TICKS
     override val remark get() = ""
     override val calledAway get() = person.calledAway
+    override val isHeld get() = person.isHeld
     override val speed get() = person.speed
     override val diggingSpeed get() = person.diggingSpeed
     override val toolLimit get() = limit()
@@ -231,6 +238,7 @@ class WalkingBuilder(
     /** Every [LOOK_TICKS] while a request is open. */
     private fun look() {
         val now = request ?: return
+        if (person.isHeld) return
         // An unloaded world or place makes the job wait. That is the job's business.
         val world = plugin.server.getWorld(worldId)?.takeIf { it.hasLoaded(now.site, now.blueprint) } ?: return
         var there = false

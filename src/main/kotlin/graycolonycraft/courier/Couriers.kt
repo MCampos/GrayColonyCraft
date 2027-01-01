@@ -34,7 +34,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
     private val surveys = HashMap<UUID, Survey>()
 
     /** Somebody in [to] lacks something [since] then. */
-    private class Want(val to: Building, val since: Int) {
+    private class Want(val to: Building, var since: Int) {
         var asked = since
         var count = 0
         var kind: Tool? = null
@@ -151,6 +151,9 @@ internal class Couriers(private val shared: Shared) : Carrier {
         if (now - want.since > if (isOnItsWay) 2 * MINUTE else MINUTE) want.goesHimself = true
         return !want.goesHimself || !isThere
     }
+
+    /** Who comes to [to] stands still for so many [ticks]. They do not count for those who wait there. */
+    fun waitLonger(to: Building, ticks: Int) = wants.values.filter { it.to.id == to.id }.forEach { it.since = minOf(now, it.since + ticks) }
 
     // ---- What becomes of an errand
 

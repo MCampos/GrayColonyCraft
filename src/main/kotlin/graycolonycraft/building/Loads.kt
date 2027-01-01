@@ -210,6 +210,7 @@ internal class Loads(
         load.waiting = null
         if (load.way != null) return
         val builder = newBuilder(world, place.building.site, place.building.design!!)
+        if (builder.isHeld) return
         builder.calledAway?.let { return waits(load, "the builder $it") }
         load.way = builder
         builder.goToChest(place.chest, place.building) { there ->

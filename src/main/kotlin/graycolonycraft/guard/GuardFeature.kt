@@ -144,6 +144,8 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
 
     override fun onDuty(who: Colonist): Boolean = guardOf(who)?.isOnDuty == true
 
+    override fun isAlert(who: Colonist): Boolean = guardOf(who)?.isAlert == true
+
     /** Not a blow that was refused. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun on(event: EntityDamageEvent) {

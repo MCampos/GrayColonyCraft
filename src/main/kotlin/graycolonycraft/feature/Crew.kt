@@ -45,6 +45,8 @@ internal class Crew(private val shared: Shared, private val type: String, privat
 
     override fun workOf(who: Colonist): WorkNow? = all.values.find { posts.workerAt(it.whose, it.building)?.id == who.id }?.worker?.report
 
+    override fun carriedBy(who: Colonist): Carried? = all.values.find { posts.workerAt(it.whose, it.building)?.id == who.id }?.let { Carried(it.hands) }
+
     internal fun look() {
         val toSave = mutableSetOf<World>()
         val now = shared.colonies.all().flatMap { colony ->

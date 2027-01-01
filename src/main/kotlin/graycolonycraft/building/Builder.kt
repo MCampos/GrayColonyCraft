@@ -18,6 +18,9 @@ interface Builder {
     /** What it does instead of work, as in "sleeps". Then it is not asked to go anywhere. */
     val calledAway: String? get() = null
 
+    /** It stands still for a moment, see [Person.isHeld]. Then the job does nothing and counts nothing. */
+    val isHeld: Boolean get() = false
+
     /** How fast it works, see [Person.speed]. */
     val speed: Double get() = 1.0
 

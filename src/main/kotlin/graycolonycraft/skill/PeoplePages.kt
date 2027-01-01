@@ -46,6 +46,8 @@ internal class PageMenu(
     private val server: Server,
     private val title: String,
     override val owner: UUID,
+    /** The colonist that all of it is about. */
+    val about: UUID? = null,
     private val entries: () -> Map<Int, MenuEntry>,
 ) : Clickable {
     private val shown = entries()
@@ -59,7 +61,7 @@ internal class PageMenu(
 
     override fun at(slot: Int) = shown[slot]?.click
 
-    override fun again() = PageMenu(server, title, owner, entries)
+    override fun again() = PageMenu(server, title, owner, about, entries)
 
     override fun getInventory(): Inventory = menu
 }
@@ -78,7 +80,10 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
 
     private fun showAll(player: Player, colony: Colony, page: Int) = shared.open(player, PageMenu(player.server, PEOPLE, colony.owner) { everybody(colony, page) })
 
-    override fun show(player: Player, colony: Colony, who: Colonist) = shared.open(player, PageMenu(player.server, who.name, colony.owner) { about(colony, who) })
+    override fun show(player: Player, colony: Colony, who: Colonist) = shared.open(player, PageMenu(player.server, who.name, colony.owner, who.id) { about(colony, who) })
+
+    private fun showCarried(player: Player, colony: Colony, who: Colonist) =
+        shared.open(player, PageMenu(player.server, "${who.name} carries", colony.owner, who.id) { allCarried(colony, who) })
 
     // ---- Everybody
 
@@ -126,15 +131,47 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "${who.name} no longer lives here", emptyList())), back)
         val needed = shared.neededNowBy(who)
         val sorted = Skill.entries.sortedBy { if (it == needed?.main) 0 else if (it == needed?.second) 1 else 2 }
+        val tool = tool(colony, who)
         return listOfNotNull(
             0 to MenuEntry(picture(job.icon, who.name, workOf(colony, who, job).inLines() + shared.running.flatMap { it.about(who) }.flatMap { it.inLines() })),
             2 to MenuEntry(speed(who, needed)),
             4 to MenuEntry(picture(Material.NAME_TAG, "Good at", suits(who).take(3).flatMap { "${it.title}: ${skills.markOf(who, it.skills)}".inLines() })),
             6 to MenuEntry(home(colony, who, needed)),
-            tool(colony, who)?.let { 8 to it },
+            tool?.let { 8 to it },
             shared.running.firstNotNullOfOrNull { it as? ShowsArmour }?.armourOf(who)?.let { 17 to it },
             back,
-        ).toMap() + SKILL_SLOTS.zip(sorted).associate { (slot, skill) -> slot to MenuEntry(picture(who, skill, needed)) }
+        ).toMap() + SKILL_SLOTS.zip(sorted).associate { (slot, skill) -> slot to MenuEntry(picture(who, skill, needed)) } +
+            CARRIED_SLOTS.zip(carried(colony, who, withTool = tool == null))
+    }
+
+    // ---- What it carries
+
+    /** As many as there is room for, and behind the last one the rest. */
+    private fun carried(colony: Colony, who: Colonist, withTool: Boolean): List<MenuEntry> {
+        val all = thingsOf(who, withTool).ifEmpty { return listOf(MenuEntry(picture(Material.PAPER, "Carries nothing", emptyList()))) }
+        val room = CARRIED_SLOTS.count()
+        if (all.size <= room) return all
+        val more = picture(Material.PAPER, "And ${all.size - room + 1} other kinds", listOf(line("Click to see everything", NamedTextColor.YELLOW)))
+        return all.take(room - 1) + MenuEntry(more) { showCarried(it, colony, who) }
+    }
+
+    private fun allCarried(colony: Colony, who: Colonist): Map<Int, MenuEntry> {
+        val all = thingsOf(who, withTool = true).take(ON_A_PAGE)
+        return all.withIndex().associate { (slot, thing) -> slot to thing } +
+            (rowsFor(all.size) to MenuEntry(picture(Material.ARROW, "Back to ${who.name}", emptyList())) { show(it, colony, who) })
+    }
+
+    /** What is in its hands and its pockets, the most first. They are pictures, made from the kind and the number: the things stay where they are. */
+    private fun thingsOf(who: Colonist, withTool: Boolean): List<MenuEntry> {
+        val all = shared.running.mapNotNull { it.carriedBy(who) }
+        val counts = HashMap<Material, Int>()
+        for (one in all) {
+            one.goods.forEach { (type, count) -> counts.merge(type, count, Int::plus) }
+            if (withTool) one.tool?.let { counts.merge(it, 1, Int::plus) }
+        }
+        return counts.entries.sortedWith(compareByDescending<Map.Entry<Material, Int>> { it.value }.thenBy { it.key }).map { (type, count) ->
+            MenuEntry(picture(type, "Carries: $count ${type.key.key.replace('_', ' ')}", emptyList()).withLevel(count.coerceAtMost(type.maxStackSize)))
+        }
     }
 
     /** The tool that it works with, the next better kind, and the level for that. Null: its work takes none. */
@@ -250,6 +287,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
         const val ON_A_PAGE = 45
         const val BACK = 36
         const val BAR = 40
+        val CARRIED_SLOTS = 38..44
         val PLAIN = mapOf(
             Tool.AXE to Material.WOODEN_AXE, Tool.PICKAXE to Material.WOODEN_PICKAXE, Tool.HOE to Material.WOODEN_HOE, Tool.SHOVEL to Material.WOODEN_SHOVEL,
             Tool.SWORD to Material.WOODEN_SWORD, Tool.BOW to Material.BOW, Tool.FISHING_ROD to Material.FISHING_ROD, Tool.SHEARS to Material.SHEARS,

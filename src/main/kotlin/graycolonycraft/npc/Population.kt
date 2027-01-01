@@ -250,23 +250,34 @@ class Population internal constructor(
             guarded(it) {
                 if (around == null) {
                     it.person.vanish()
-                } else {
-                    see(it, colony, around.world)
+                } else if (see(it, colony, around.world)) {
                     look(it, around)
                 }
             }
         }
     }
 
-    /** What [resident] does from now on. Whoever works with it hears that it is called away, and nothing else happens before he has let go. */
-    private fun see(resident: Resident, colony: Colony, world: World) {
-        resident.wanted = day.activityOf(resident.colonist, colony, world, onDuty(resident.colonist))
+    /** Whether [who] gets away from danger, or out of what hurts it. As it was at the last look. */
+    internal fun flees(who: Colonist): Boolean = residents[who.id]?.run { (wanted?.priority ?: 0) >= Activity.FLEE || refuge != null } == true
+
+    /**
+     * What [resident] does from now on. Whoever works with it hears that it is called away, and nothing else happens before he has let go. False:
+     * somebody has its attention, and everything stays as it is. Only danger goes before that.
+     */
+    private fun see(resident: Resident, colony: Colony, world: World): Boolean {
+        val wanted = day.activityOf(resident.colonist, colony, world, onDuty(resident.colonist))
+        if (resident.person.isHeld) {
+            if ((wanted?.priority ?: 0) < Activity.FLEE) return false
+            resident.person.goOn()
+        }
+        resident.wanted = wanted
         resident.person.calledAway = resident.wanted?.what
         resident.person.body?.flees((resident.wanted?.priority ?: 0) >= Activity.FLEE)
-        val last = resident.activity ?: return
-        if (last === resident.wanted) return
+        val last = resident.activity ?: return true
+        if (last === resident.wanted) return true
         resident.activity = null
         day.tried(last, resident.colonist, Unit) { last.end(resident.colonist, bodyIn(resident, world), resident.wanted) }
+        return true
     }
 
     private fun bodyIn(resident: Resident, world: World): Body? = resident.person.body?.takeIf { it.location?.world == world }

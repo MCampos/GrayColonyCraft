@@ -163,6 +163,17 @@ internal class CouriersTest {
             at = place.clone()
         }
 
+        private var kept: Location? = null
+        override fun attend(face: Location) {
+            kept = target ?: kept
+            target = null
+        }
+
+        override fun goOn() {
+            target = kept
+            kept = null
+        }
+
         override fun workAt(block: Location) = Unit
         override fun rename(name: String) = Unit
         override fun remove() {
@@ -400,6 +411,34 @@ internal class CouriersTest {
         ticks(1200)
         assertEquals(4, visits.size, "$visits")
         assertEquals("the courier waits: there is nothing to carry", stateOf(hut))
+        assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `whoever stops it on its way for a minute changes nothing, and who waits for it goes on waiting`() {
+        begin(mill, forge, warehouse, hut)
+        give(warehouse, Material.STRING, 30)
+        counted()
+        Sheds.jobs["forge"] = { get(it, "string", 20) }
+        until("it is on its way") { stateOf(hut) == "the courier brings 20 string to the Forge" }
+        ticks(10)
+        val courier = people.personOf(service.workerOf(hut)!!)!!
+        val here = courier.body!!.location
+        val state = stateOf(hut)
+        val before = visits.size
+        // Twice: longer than anybody waits for one who does not get on.
+        repeat(2) {
+            courier.attend(player.eyeLocation)
+            ticks(1200)
+            assertEquals(here, courier.body!!.location)
+            assertEquals(state to 20, stateOf(hut) to handsOf(hut).count(Material.STRING))
+            assertTrue(shared.goods.isCarried(colony))
+            courier.goOn()
+        }
+        assertEquals(before, visits.size)
+        until("it is there") { handsOf(forge).count(Material.STRING) == 20 }
+        assertEquals(setOf("courier"), visits.filter { it.second in places(warehouse) }.map { it.first }.toSet())
+        until("it is done") { stateOf(hut) == "the courier waits: there is nothing to carry" }
         assertEquals(emptyList<String>(), messages())
     }
 

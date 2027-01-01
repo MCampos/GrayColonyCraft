@@ -3,6 +3,7 @@ package graycolonycraft.placing
 import graycolonycraft.board.rightNow
 import graycolonycraft.board.widthOf
 import graycolonycraft.building.Job
+import graycolonycraft.colony.Colonist
 import graycolonycraft.feature.Features
 import graycolonycraft.work.WHO_WORKS_WHERE
 import org.bukkit.Material
@@ -23,7 +24,8 @@ internal class WindowTitleTest {
         )
         // The names of players have at most 16 letters.
         val colonies = listOf("Colony of ${"W".repeat(16)}")
-        for (title in withBuilding + fixed + colonies) assertTrue(widthOf(title) <= TITLE_PIXELS, "$title: ${widthOf(title)}")
+        val people = Colonist.NAMES.flatMap { listOf(it, "$it carries") }
+        for (title in withBuilding + fixed + colonies + people) assertTrue(widthOf(title) <= TITLE_PIXELS, "$title: ${widthOf(title)}")
     }
 
     @Test

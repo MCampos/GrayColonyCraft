@@ -95,6 +95,9 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
     val isOnDuty: Boolean get() = tick >= hidesUntil && world()?.let(::isMyWatch) == true
 
+    /** It has a foe, gets out of a blast or is badly hurt: nobody stops it now. */
+    val isAlert: Boolean get() = lookout.foe != null || retreat != null || now == Doing.REST
+
     /** Once a second, also while it eats or hides. */
     fun watch() {
         val world = world()?.takeIf(::isMyWatch) ?: return lookout.forget()

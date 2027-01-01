@@ -47,6 +47,11 @@ internal interface Feature {
     fun start(shared: Shared): Running? = null
 }
 
+/** What somebody carries, to be read: kinds and numbers, and never the things themselves. The [tool] is the one that it works with or brings somewhere. */
+internal class Carried(val goods: Map<Material, Int>, val tool: Material? = null) {
+    constructor(hands: Hands) : this(hands.contents.toMap(), hands.tool?.type)
+}
+
 /** The block that [design] starts with is made of an ordinary one with eight of [around]. */
 internal class CoreRecipe(val design: Blueprint, val around: RecipeChoice)
 
@@ -95,6 +100,12 @@ internal interface Running {
      * do not throw.
      */
     fun onDuty(who: Colonist): Boolean = false
+
+    /** [who] fights or saves itself now, so that nobody may hold it, see [graycolonycraft.building.Person.isHeld]. Be quick and change nothing. */
+    fun isAlert(who: Colonist): Boolean = false
+
+    /** What [who] has in its hands or pockets for this feature. Null: nothing of this feature. */
+    fun carriedBy(who: Colonist): Carried? = null
 
     /** How many of [item] stay in the chests of [building] when somebody fetches its goods, see [Goods]. */
     fun keeps(building: Building, item: Material): Int = 0

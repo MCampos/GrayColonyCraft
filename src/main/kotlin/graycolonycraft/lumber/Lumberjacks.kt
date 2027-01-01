@@ -10,6 +10,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.feature.Carried
 import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.LeftBehind
 import graycolonycraft.feature.Running
@@ -74,6 +75,12 @@ internal class Lumberjacks(
     override fun keepsTool(building: Building, tool: ItemStack): Boolean = all[building.id]?.lumberjack?.usesTool(tool) == true
 
     override fun workOf(who: Colonist): WorkNow? = all[colonies.lifeOf(who).workplace]?.lumberjack?.report
+
+    override fun carriedBy(who: Colonist): Carried? {
+        val work = all[colonies.lifeOf(who).workplace] ?: return null
+        val logs = if (work.load.count > 0) mapOf(work.load.kind.log to work.load.count + work.hands.count(work.load.kind.log)) else emptyMap()
+        return Carried(work.hands.contents + logs, work.hands.tool?.type)
+    }
 
     private fun look() {
         val huts = colonies.all().flatMap { colony ->
