@@ -85,8 +85,8 @@ class ColonyService(
     /** By the id of the building, the oldest first. */
     private val orders = storage.loadOrders().mapValuesTo(HashMap()) { (_, all) -> all.map { Open(it.id, it.item, it.left) }.toMutableList() }
 
-    /** An order as it is now. [isCancelled] while that is on its way to the storage. */
-    private class Open(val id: UUID, val item: String, var left: Int, var isCancelled: Boolean = false)
+    /** An order as it is now. [cancels] are on their way to the storage, and while there is one nobody brings any more. */
+    private class Open(val id: UUID, val item: String, var left: Int, var cancels: Int = 0)
 
     /** What the owner has switched and is on its way to the storage, the oldest first: the id of the building, and whether it is on. */
     private val switches = mutableListOf<Pair<UUID, Boolean>>()
@@ -586,7 +586,7 @@ class ColonyService(
 
     /** What is still to be brought to [building], the oldest first. */
     fun ordersIn(building: Building): List<PostOrder> =
-        orders[building.id].orEmpty().filter { it.left > 0 && !it.isCancelled }.map { PostOrder(it.id, it.item, it.left) }
+        orders[building.id].orEmpty().filter { it.left > 0 && it.cancels == 0 }.map { PostOrder(it.id, it.item, it.left) }
 
     /** Orders [number] of [item] for [building], behind all others. It counts at once, and no more when storing it fails. [answer] as in [create]. */
     fun order(building: Building, item: String, number: Int, answer: (StoreResult) -> Unit) {
@@ -602,9 +602,10 @@ class ColonyService(
     /** Nobody brings any more of [order]. It counts at once, and no more when storing it fails. [answer] as in [create], also when the order is gone already. */
     fun cancel(building: Building, order: PostOrder, answer: (StoreResult) -> Unit) {
         val open = openOf(building, order)
-        open?.isCancelled = true
+        open?.run { cancels++ }
         write("The end of the order ${order.id} of the ${building.type} ${building.id}", { storage.leave(order.id, 0) }) { result ->
-            if (result == StoreResult.STORED) close(building, order) else open?.isCancelled = false
+            open?.run { cancels-- }
+            if (result == StoreResult.STORED) close(building, order)
             answer(result)
         }
     }

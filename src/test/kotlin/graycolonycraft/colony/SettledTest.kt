@@ -149,6 +149,20 @@ class SettledTest {
     }
 
     @Test
+    fun `an order that is cancelled twice does not come back in between when the first time fails`() {
+        service(Shaky(true, false, true)) {
+            it.order(box, stone, 5, answers::add)
+            val order = it.ordersIn(box).single()
+            repeat(2) { _ -> it.cancel(box, order, answers::add) }
+            repeat(3) { _ ->
+                answer()
+                assertEquals(emptyList<PostOrder>(), it.ordersIn(box))
+            }
+        }
+        assertEquals(listOf(StoreResult.STORED, StoreResult.FAILED, StoreResult.STORED), answers)
+    }
+
+    @Test
     fun `what was brought stays off when it cannot be stored, and the next time makes it good`() {
         val storage = Shaky(true, false)
         service(storage) {
