@@ -3,7 +3,9 @@ package graycolonycraft.skill
 import graycolonycraft.building.Building
 import graycolonycraft.building.Job
 import graycolonycraft.building.Tool
+import graycolonycraft.building.counted
 import graycolonycraft.building.jobsOf
+import graycolonycraft.building.some
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.Life
@@ -151,7 +153,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
         val all = thingsOf(who, withTool).ifEmpty { return listOf(MenuEntry(picture(Material.PAPER, "Carries nothing", emptyList()))) }
         val room = CARRIED_SLOTS.count()
         if (all.size <= room) return all
-        val more = picture(Material.PAPER, "And ${all.size - room + 1} other kinds", listOf(line("Click to see everything", NamedTextColor.YELLOW)))
+        val more = picture(Material.PAPER, "And ${some(all.size - room + 1, "other kind")}", listOf(line("Click to see everything", NamedTextColor.YELLOW)))
         return all.take(room - 1) + MenuEntry(more) { showCarried(it, colony, who) }
     }
 
@@ -170,7 +172,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             if (withTool) one.tool?.let { counts.merge(it, 1, Int::plus) }
         }
         return counts.entries.sortedWith(compareByDescending<Map.Entry<Material, Int>> { it.value }.thenBy { it.key }).map { (type, count) ->
-            MenuEntry(picture(type, "Carries: $count ${type.key.key.replace('_', ' ')}", emptyList()).withLevel(count.coerceAtMost(type.maxStackSize)))
+            MenuEntry(picture(type, "Carries: ${counted(count, type.key.key)}", emptyList()).withLevel(count.coerceAtMost(type.maxStackSize)))
         }
     }
 
@@ -179,7 +181,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
         val job = colonies.lifeOf(who).job
         val work = shared.running.firstNotNullOfOrNull { it.workOf(who) }
         val isBuilder = job == Job.BUILDER.id
-        val kind = work?.kind ?: if (isBuilder) Tool.PICKAXE else if (job == GuardFeature.GUARD.id) Tool.SWORD else return null
+        val kind = work?.kind ?: if (isBuilder) Tool.PICKAXE else if (job == GuardFeature.GUARD.id) (if (shared.isArcher(who)) Tool.BOW else Tool.SWORD) else return null
         val what = if (isBuilder) "tool" else kind.words
         val limit = skills.toolLimitOf(who, kind)
         val world = shared.worldOf(colony)

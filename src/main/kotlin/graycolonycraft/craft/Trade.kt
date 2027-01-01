@@ -1,6 +1,8 @@
 package graycolonycraft.craft
 
 import graycolonycraft.building.Job
+import graycolonycraft.building.inOneList
+import graycolonycraft.building.manyOf
 import graycolonycraft.feature.Request
 import graycolonycraft.food.item
 import org.bukkit.Material
@@ -46,10 +48,11 @@ internal open class Trade(val type: String, val job: Job, val table: String, val
     }
 }
 
+/** One of it, as in "oak slab": for a title. */
 internal val Material.words: String get() = item.replace('_', ' ')
 
-/** As in "oak stairs, oak slab and 3 more". */
-internal fun List<Material>.inWords(most: Int = 3): String {
-    val rest = size - most
-    return take(most).joinToString { it.words } + if (rest > 0) " and $rest more" else ""
-}
+/** However many of it, as in "oak slabs". */
+internal val Material.many: String get() = manyOf(item)
+
+/** As in "oak stairs, oak slabs and 3 more". */
+internal fun List<Material>.inWords(most: Int = 3): String = (take(most).map { it.many } + listOfNotNull("${size - most} more".takeIf { size > most })).inOneList()

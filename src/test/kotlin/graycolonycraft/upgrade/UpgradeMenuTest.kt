@@ -60,7 +60,7 @@ class UpgradeMenuTest : UpgradeTest() {
         open()
         val words = words("Depot, level 1")
         assertTrue("Level 2 has more: 1 barrel." in words, words)
-        for (cost in listOf("1 barrel, in store: 1", "2 cobblestone, in store: 1", "1 oak planks, in store: 0")) assertTrue(cost in words, words)
+        for (cost in listOf("1 barrel, in store: 1", "2 cobblestone, in store: 1", "1 oak plank, in store: 0")) assertTrue(cost in words, words)
         assertTrue(words.endsWith("Click to order level 2."), words)
     }
 

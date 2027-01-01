@@ -5,6 +5,7 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Step
+import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.colony.Colony
 import graycolonycraft.command.refuse
@@ -233,7 +234,7 @@ internal class Repairs(private val shared: Shared) : Running {
         // As it is while the builder is at it.
         val needs = world?.let { builds.needs(it, building.copy(state = BuildingState.UNDER_REPAIR)) }.orEmpty().ifEmpty { return emptyList() }
         return "What the repair costs, and what is already in store:".inLines() + needs.map {
-            line("${it.needed} ${it.item.replace('_', ' ')}, in store: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
+            line("${counted(it.needed, it.item)}, in store: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
         }
     }
 

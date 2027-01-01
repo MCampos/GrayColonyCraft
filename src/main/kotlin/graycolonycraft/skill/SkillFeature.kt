@@ -14,6 +14,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.food.storeOf
 import graycolonycraft.guard.Armoury
 import graycolonycraft.guard.GuardFeature
+import graycolonycraft.guard.KnowsWeapons
 import org.bukkit.World
 import org.bukkit.inventory.ItemStack
 
@@ -44,12 +45,13 @@ internal fun Shared.walkFactorOf(who: Colonist): Double {
 
 internal fun Shared.isCourier(who: Colonist): Boolean = colonies.lifeOf(who).job == COURIER
 
-/** As [Learning.neededBy], with what a guard has in its hand. */
+/** As [Learning.neededBy], with the weapon that a guard has or should have, see [KnowsWeapons.isArcher]. */
 internal fun Shared.neededNowBy(who: Colonist): JobSkills? {
-    val isGuard = colonies.lifeOf(who).job == GuardFeature.GUARD.id
-    val bow = isGuard && running.firstNotNullOfOrNull { it.workOf(who) }?.tool?.let { Tool.BOW.all.isTagged(it.type) } == true
-    return colonies.skills.neededBy(who, bow)
+    return colonies.skills.neededBy(who, bow = isArcher(who))
 }
+
+internal fun Shared.isArcher(who: Colonist): Boolean =
+    colonies.lifeOf(who).job == GuardFeature.GUARD.id && running.firstNotNullOfOrNull { it as? KnowsWeapons }?.isArcher(who) == true
 
 internal const val COURIER = "courier"
 

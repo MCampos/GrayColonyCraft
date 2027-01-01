@@ -12,11 +12,13 @@ import graycolonycraft.building.Side
 import graycolonycraft.building.Site
 import graycolonycraft.building.Step
 import graycolonycraft.building.Store
+import graycolonycraft.building.areSeveral
 import graycolonycraft.building.counted
 import graycolonycraft.building.describe
 import graycolonycraft.building.isFree
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.livingIn
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.place
 import graycolonycraft.building.plain
 import graycolonycraft.feature.Labourer
@@ -115,8 +117,7 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
     val lacking: String?
         get() = lacks.takeIf { it.isNotEmpty() }?.let { "The tunnel needs ${named(it)} for the next support" + if (isComing) ". The courier is bringing what is missing" else "" }
 
-    protected fun named(items: Map<String, Int>) = items.entries.map { (item, count) -> "$count ${item.replace('_', ' ')}${if (count == 1) "" else if (item.endsWith("ch")) "es" else "s"}" }
-        .let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString() + " and " + it.last() }
+    protected fun named(items: Map<String, Int>) = counted(items)
 
     /** What the owner should put into the hut. Null: nothing. */
     val toBring: String? get() = lacks.takeIf { it.isNotEmpty() && !isComing }?.let(::named)
@@ -284,7 +285,7 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
     /** [act], when it has [count] of [item] in its hands. Otherwise it goes for them first. */
     private fun needing(store: Store, item: String, step: Int, count: Int = 1, act: () -> Unit): Task {
         if (carries(item) < count) {
-            if (!has(store, item, count)) throw Skips("there is no ${item.replace('_', ' ')} left", Waits.SLOW)
+            if (!has(store, item, count)) throw Skips("there ${if (areSeveral(item)) "are" else "is"} no ${manyOf(item)} left", Waits.SLOW)
             wanted = item
         }
         return Task(step, act)

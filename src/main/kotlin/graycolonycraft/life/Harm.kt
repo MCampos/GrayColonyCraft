@@ -1,5 +1,6 @@
 package graycolonycraft.life
 
+import graycolonycraft.building.withArticle
 import org.bukkit.entity.AreaEffectCloud
 import org.bukkit.entity.Enderman
 import org.bukkit.entity.Enemy
@@ -67,10 +68,7 @@ internal fun isPlace(cause: DamageCause): Boolean = cause in places
 private fun nameOf(killer: Entity): String = withArticle((killer as? Projectile)?.shooter as? Entity ?: killer)
 
 /** As in "a zombie" and "an enderman". */
-internal fun withArticle(who: Entity): String {
-    val name = who.type.key.key.replace('_', ' ')
-    return (if (name.first() in "aeiou") "an " else "a ") + name
-}
+internal fun withArticle(who: Entity): String = withArticle(who.type.key.key.replace('_', ' '))
 
 /** As in "Ada was killed by a zombie". */
 internal fun describe(event: EntityDamageEvent): String {

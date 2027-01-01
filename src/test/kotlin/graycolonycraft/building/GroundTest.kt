@@ -298,7 +298,7 @@ internal class GroundTest {
         at(3, 0, 1).set(Material.BRICKS)
         at(1, 0, 2).set(Material.POPPY)
         val work = work()
-        assertEquals("Will be taken down, and may be yours: 2 oak planks, 1 bricks.", work.warning)
+        assertEquals("Will be taken down, and may be yours: 2 oak planks, 1 block of bricks.", work.warning)
         assertEquals(listOf("Will be cleared away: 1 poppy."), work.outlook)
     }
 
@@ -458,7 +458,7 @@ internal class GroundTest {
             service.add(Building(UUID.randomUUID(), colony.id, home.name, 1, place, Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH)) {}
             assertEquals("There is no room for the Lumberjack's Hut: wall torch at ${torch.place()} is in the way.", look().first)
         } else {
-            assertEquals("Will be taken down, and may be yours: 1 oak planks, 1 wall torch.", work().warning)
+            assertEquals("Will be taken down, and may be yours: 1 oak plank, 1 wall torch.", work().warning)
         }
     }
 
@@ -472,10 +472,10 @@ internal class GroundTest {
         // The mock does not know the faces of lichen. Then it could hang on any block.
         val data = plant.blockData as? MultipleFacing
         if (data != null) plant.blockData = data.apply { setFace(plant.getFace(planks)!!, true) }
-        assertEquals("1 ${type.key.key.replace('_', ' ')}, 1 oak planks".split(", ").toSet(), work().warning!!.substringAfter(": ").removeSuffix(".").split(", ").toSet())
+        assertEquals("1 ${type.key.key.replace('_', ' ')}, 1 oak plank".split(", ").toSet(), work().warning!!.substringAfter(": ").removeSuffix(".").split(", ").toSet())
         // On another one it is none of the builder's business.
         plant.blockData = (data ?: return).apply { setFace(plant.getFace(planks)!!, false) }
-        assertEquals("1 oak planks", work().warning!!.substringAfter(": ").removeSuffix("."))
+        assertEquals("1 oak plank", work().warning!!.substringAfter(": ").removeSuffix("."))
     }
 
     @ParameterizedTest

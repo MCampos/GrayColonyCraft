@@ -59,7 +59,7 @@ internal object FarmFeature : Feature {
 
             override fun requests(colony: Colony): List<Request> = crew.requests(colony) + shared.colonies.buildingsOf(colony)
                 .filter { it.isInUse && shared.colonies.workerOf(it) != null }
-                .mapNotNull { farm -> farmers[farm.id]?.lacking?.let { Request("wheat_seeds", it, "the Farm", farm) } }.filter { it.count > 0 }
+                .mapNotNull { farm -> farmers[farm.id]?.lacking?.let { Request("wheat_seeds", it, "the ${shared.builds.title(farm)}", farm) } }.filter { it.count > 0 }
         }
     }
 

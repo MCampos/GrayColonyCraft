@@ -16,6 +16,7 @@ import graycolonycraft.feature.Features
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
+import graycolonycraft.guard.KnowsWeapons
 import graycolonycraft.hutsign.workNow
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
@@ -59,9 +60,10 @@ internal class WorkPage(private val shared: Shared) : Running {
         there.map { Post(building, it) } + List(maxOf(0, building.posts - there.size)) { Post(building, null) }
     }.sortedBy { it.worker != null }
 
-    /** What the work at [post] asks for. A guard goes on with the weapon that is there, a sword or a bow. */
+    /** What the work at [post] asks for. A guard goes on with the weapon that is there or chosen, a sword or a bow. */
     private fun neededAt(post: Post): JobSkills? =
-        post.worker?.let(shared::neededNowBy) ?: skillsFor(Features.workplaces[post.building.type]?.job?.id, post.building.type)
+        post.worker?.let(shared::neededNowBy)
+            ?: skillsFor(Features.workplaces[post.building.type]?.job?.id, post.building.type, bow = shared.running.firstNotNullOfOrNull { it as? KnowsWeapons }?.isForArchers(post.building) == true)
 
     private fun title(building: Building) = shared.builds.title(building)
 

@@ -21,6 +21,7 @@ import graycolonycraft.feature.whyPaused
 import graycolonycraft.food.worldOf
 import graycolonycraft.home.homeDesignOf
 import graycolonycraft.placing.ColonyMenu
+import graycolonycraft.protection.Strangers
 import graycolonycraft.request.Requests
 import graycolonycraft.upgrade.Upgrades
 import io.papermc.paper.event.player.PlayerOpenSignEvent
@@ -237,7 +238,10 @@ internal class Boards(private val shared: Shared) : Running, Listener {
     // ---- When something changes at once
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun on(event: PlayerQuitEvent) = shared.colonies.ownedBy(event.player.uniqueId)?.let { look(it, stops = true) } ?: Unit
+    fun on(event: PlayerQuitEvent) {
+        strangers.forget(event.player)
+        shared.colonies.ownedBy(event.player.uniqueId)?.let { look(it, stops = true) }
+    }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun on(event: PlayerJoinEvent) = soon { it.owner == event.player.uniqueId }
@@ -273,6 +277,21 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         if (index >= board.front.size || !open(player, board.colony, topics.pageOf(index))) player.sendMessage(text.inFull)
     }
 
+    /** For who may not break anything here: the guard of the land refuses his first blow already. */
+    @EventHandler(priority = EventPriority.NORMAL)
+    fun onBlow(event: PlayerInteractEvent) {
+        val block = event.clickedBlock ?: return
+        if (event.action != Action.LEFT_CLICK_BLOCK || !Tag.WALL_SIGNS.isTagged(block.type)) return
+        val (board) = at(block) ?: return
+        if (strangers.mayRead(event.player, board.colony)) refuse(event.player, board.building)
+    }
+
+    private val strangers = Strangers(plugin)
+
+    private fun refuse(player: Player, board: Building) = shared.builds.title(board).let { title ->
+        player.sendMessage(SignText(title, Mood.NEEDS_OWNER, Entry("This belongs to the $title and cannot be broken.")).inFull)
+    }
+
     private fun open(player: Player, colony: Colony, page: Page?): Boolean {
         when (page) {
             null -> return false
@@ -306,9 +325,9 @@ internal class Boards(private val shared: Shared) : Running, Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: BlockBreakEvent) {
-        if (!isKept(event.block)) return
+        val (board) = at(event.block) ?: return
         event.isCancelled = true
-        event.player.sendMessage(SignText("Status Board", Mood.NEEDS_OWNER, Entry("This belongs to the Status Board and cannot be broken.")).inFull)
+        refuse(event.player, board.building)
     }
 
     /** Somebody who can write on a waxed sign: another plugin helps, or the builder has just put it up. */

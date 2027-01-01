@@ -2,7 +2,9 @@ package graycolonycraft.growth
 
 import graycolonycraft.building.Job
 import graycolonycraft.building.Store
+import graycolonycraft.building.counted
 import graycolonycraft.building.jobsOf
+import graycolonycraft.building.namesFor
 import graycolonycraft.building.plain
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -179,7 +181,7 @@ private class Growth(private val shared: Shared) : Running {
         visitors.leave(colony.id)
     }
 
-    private fun describe(price: Price) = "${price.count} ${price.title}"
+    private fun describe(price: Price) = counted(price.count, price.item.key.key)
 
     private fun takeIn(player: Player, colony: Colony, price: Price) {
         val clock = clockOf(colony)
@@ -196,7 +198,7 @@ private class Growth(private val shared: Shared) : Running {
         val item = price.item.key.key
         if (!store.take(item, price.count)) {
             val there = store.count(item)
-            return player.refuse("You need ${price.count - there} more ${price.title}: the traveler wants ${price.count}, and there are only $there in ${store.name}.")
+            return player.refuse("You need ${price.count - there} more ${namesFor(price.count - there, item)}: the traveler wants ${price.count}, and there are only $there in ${store.name}.")
         }
         // From here on nobody can pay for the same one again.
         leave(colony, clock)

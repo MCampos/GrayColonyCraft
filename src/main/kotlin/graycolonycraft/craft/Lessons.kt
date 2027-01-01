@@ -2,7 +2,10 @@ package graycolonycraft.craft
 
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
+import graycolonycraft.building.counted
 import graycolonycraft.building.hasSeveral
+import graycolonycraft.building.inOneList
+import graycolonycraft.building.namesFor
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.refuse
@@ -18,6 +21,7 @@ import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
 import graycolonycraft.placing.recipesTitle
+import graycolonycraft.placing.turnPage
 import graycolonycraft.warehouse.WAREHOUSE
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -65,16 +69,16 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
         var shown = 0
         shared.open(player, ClickMenu(player.server, recipesTitle(hut.title()), colony.owner) {
             val head = "Workers here only make what you have taught them, and only when somebody needs it. The next level has room for twice as many recipes.".inLines()
-            val more = MenuEntry(picture(Material.ARROW, "Page ${shown + 1} of ${pages.size}", listOf(line("Click for the next one", NamedTextColor.YELLOW)))) { shown = (shown + 1) % pages.size }
+            val more = if (pages.size > 1) turnPage(shown, pages.size) { shown = it } else null
             listOf(MenuEntry(picture(trade.job.icon, "Taught: ${colonies.taughtIn(hut).size} of ${roomIn(now(hut) ?: hut)}", head))) +
-                pages[shown].map { entry(colony, hut, it, it in wanted) } + more
+                pages[shown].map { entry(colony, hut, it, it in wanted) } + listOfNotNull(more)
         })
     }
 
     private fun entry(colony: Colony, hut: Building, recipe: Recipe, isWanted: Boolean): MenuEntry {
         val house = if (colonies.hasSeveral(colony, WAREHOUSE)) "the Warehouses" else "the Warehouse"
         val isTaught = recipe.key in colonies.taughtIn(hut)
-        val from = recipe.needs.joinToString(" and ") { "${it.count} ${nameOf(it)}" }
+        val from = recipe.needs.map(::nameOf).inOneList()
         val lines = "Makes ${recipe.makes} from $from".inLines() + recipe.precious?.let { "Uses up $it from $house and the huts" }.orEmpty().inLines().map { it.color(NamedTextColor.RED) } + listOfNotNull(
             if (recipe.from > 1) line("From level ${recipe.from} on") else null,
             if (isWanted) line("Needed now", NamedTextColor.GOLD) else null,
@@ -85,15 +89,12 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
         }
     }
 
-    /** As in "planks of one kind". */
+    /** As in "8 planks of one kind" and "1 coal or charcoal". */
     private fun nameOf(need: Need): String {
-        val names = need.any.map { it.words }
-        val end = names.first().substringAfterLast(' ')
-        return when {
-            names.size == 1 -> names.first()
-            names.size > 4 && names.all { it.endsWith(end) } -> "$end of one kind"
-            else -> names.joinToString(" or ")
-        }
+        val items = need.any.map { it.item }
+        val end = items.first().substringAfterLast('_')
+        if (items.size > 4 && items.all { it.endsWith(end) }) return "${counted(need.count, end)} of ${if (need.count == 1) "any" else "one"} kind"
+        return "${need.count} ${items.map { namesFor(need.count, it) }.inOneList("or")}"
     }
 
     // ---- Teaching
@@ -104,13 +105,13 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
         val now = now(hut) ?: return player.refuse("That building is no longer in use.")
         val taught = colonies.taughtIn(now)
         if (recipe.key in taught) return
-        if (now.workingLevel < recipe.from) return player.refuse("The ${now.title()} has to be at level ${recipe.from} to make ${recipe.product.words}.")
+        if (now.workingLevel < recipe.from) return player.refuse("The ${now.title()} has to be at level ${recipe.from} to make ${recipe.product.many}.")
         if (taught.size >= roomIn(now)) return player.refuse("The ${now.title()} knows ${taught.size} recipes and has no room for more. Make it forget one, or upgrade it.")
         colonies.teach(now, recipe.key) { answer(player, it, recipe) }
     }
 
     private fun answer(player: Player, result: StoreResult, recipe: Recipe) {
-        if (result != StoreResult.STORED) player.refuse("That could not be saved, so nothing has changed for the recipe for ${recipe.product.words}.")
+        if (result != StoreResult.STORED) player.refuse("That could not be saved, so nothing has changed for the recipe for ${recipe.product.many}.")
     }
 
     // ---- What is wanted and not taught
@@ -119,7 +120,7 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
     fun hintFor(colony: Colony, request: Request): Hint? {
         val hut = demand.hutToTeach(colony, trade) ?: return null
         val recipe = demand.toTeachFor(trade, request, demand.taughtIn(colony, trade)) ?: return null
-        val what = recipe.product.words
+        val what = recipe.product.many
         return if (colonies.taughtIn(hut).size >= roomIn(hut)) Hint("The ${hut.title()} has no room for the recipe for $what. Click to make it forget another one.") { open(it, colony, hut) }
         else Hint("Nobody has taught the ${hut.title()} to make $what. Click to teach it.") { teach(it, hut, recipe) }
     }
@@ -128,7 +129,7 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
     fun hintBehind(colony: Colony, type: Material): Hint? {
         val maker = demand.makerOf(colony, type.item)?.first ?: return null
         val hint = Lessons(shared, maker).hintFor(colony, Request(type.item, 1, "")) ?: return null
-        return Hint("It is made from ${type.words}. ${hint.words}", hint.click)
+        return Hint("It is made from ${type.many}. ${hint.words}", hint.click)
     }
 
     fun callFor(colony: Colony, hut: Building): Call? {

@@ -4,6 +4,8 @@ import graycolonycraft.board.widthOf
 import graycolonycraft.building.shortened
 import graycolonycraft.feature.MenuEntry
 import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Material
 import org.bukkit.Server
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
@@ -31,6 +33,13 @@ internal fun recipesTitle(building: String) = titleWith(building, "recipes")
 internal fun materialTitle(building: String) = titleWith(building, "material")
 
 private fun titleWith(building: String, what: String): String = "$building: $what".takeIf { widthOf(it) <= TITLE_PIXELS } ?: "${shortened(building)}: $what"
+
+/** The arrow of a window with so many [pages], of which it shows the one with the index [page]: a click [turn]s to the next one, and behind the last to the first. */
+internal fun turnPage(page: Int, pages: Int, turn: (Int) -> Unit): MenuEntry {
+    val isLast = page >= pages - 1
+    val lines = listOf(line(if (isLast) "Click to go back to page 1" else "Click for the next one", NamedTextColor.YELLOW))
+    return MenuEntry(picture(Material.ARROW, "Page ${page + 1} of $pages", lines)) { turn(if (isLast) 0 else page + 1) }
+}
 
 /** Nothing but [entries], which are asked for again after each click. At most six rows are shown. */
 internal class ClickMenu(

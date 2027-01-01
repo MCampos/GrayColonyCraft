@@ -93,9 +93,18 @@ internal interface ShowsArmour {
     fun armourOf(who: Colonist): MenuEntry?
 }
 
+/** Who knows whether a guard is one with a bow or one with a sword: each of the two needs other skills. */
+internal interface KnowsWeapons {
+    /** By the weapon that [who] has and can use. Without one it is what the owner has chosen for its tower, and a sword when he has not. */
+    fun isArcher(who: Colonist): Boolean
+
+    /** What the owner has chosen for [tower], for a guard who is not there yet. */
+    fun isForArchers(tower: Building): Boolean
+}
+
 /** [all] are the guards since the start. Server thread only. */
 internal class Guards(private val shared: Shared, private val crew: Crew, private val all: MutableList<Guard>, private val armoury: Armoury) :
-    Running by crew, Listener, ShowsArmour {
+    Running by crew, Listener, ShowsArmour, KnowsWeapons {
     private val server = shared.plugin.server
     private var failed = false
     private var looks = 0
@@ -142,6 +151,14 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
     private fun guardOf(who: Colonist): Guard? =
         if (shared.colonies.lifeOf(who).job != GuardFeature.GUARD.id) null else all.findLast { it.who?.id == who.id }
 
+    override fun isArcher(who: Colonist): Boolean {
+        guardOf(who)?.takeIf { !it.lacksWeapon }?.let { return it.shoots }
+        val place = shared.colonies.lifeOf(who).workplace
+        return shared.colonies.all().flatMap(::towersOf).find { it.id == place }?.let(::isForArchers) == true
+    }
+
+    override fun isForArchers(tower: Building): Boolean = worldOf(tower)?.let { Weapons.of(it, tower) } == Tool.BOW
+
     override fun onDuty(who: Colonist): Boolean = guardOf(who)?.isOnDuty == true
 
     override fun isAlert(who: Colonist): Boolean = guardOf(who)?.isAlert == true
@@ -168,12 +185,15 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
 
     private fun towersOf(colony: Colony) = shared.colonies.buildingsOf(colony).filter { it.type == GuardFeature.TYPE && it.isInUse }
 
+    private fun nameOf(tower: Building) = "the ${shared.builds.title(tower)}"
+
     private fun worldOf(tower: Building) = server.worlds.find { it.key.toString() == tower.corner.world }
 
     override fun requests(colony: Colony): List<Request> = towersOf(colony).flatMap { tower ->
         val world = worldOf(tower) ?: return@flatMap emptyList()
         val own = shared.stores.containersOf(world, tower)
         if (own.isEmpty()) return@flatMap emptyList()
+        val name = nameOf(tower)
         val guards = all.filter { it.building.id == tower.id && it.who != null }
         val wantsBow = Weapons.of(world, tower) == Tool.BOW
         val there = own.flatMap { it.tools() }.toMutableList()
@@ -183,10 +203,10 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val swords = bare.groupBy { tierOf(it.swordLevel) }.map { (level, all) ->
             val why = all.mapNotNull { it.tooGood }.distinct().joinToString("") { ". $it" }
             val item = if (level >= levelFor(Material.IRON_SWORD)) "iron_sword" else "stone_sword"
-            Request(item, all.size, "$NAME. ${anyOf(Tool.SWORD, level)}$why", tower, Tool.SWORD, level = level)
+            Request(item, all.size, "$name. ${anyOf(Tool.SWORD, level)}$why", tower, Tool.SWORD, level = level)
         }
         val arrows = if (guards.any { it.shoots } || wantsBow) ARROWS - own.sumOf { it.count("arrow") } else 0
-        val others = listOf(Request("bow", bows, "$NAME. ${anyOf(Tool.BOW, TOP_LEVEL)}", tower, Tool.BOW), Request("arrow", arrows, NAME, tower))
+        val others = listOf(Request("bow", bows, "$name. ${anyOf(Tool.BOW, TOP_LEVEL)}", tower, Tool.BOW), Request("arrow", arrows, name, tower))
         swords + others.filter { it.count > 0 } + armourFor(world, tower)
     }
 
@@ -197,7 +217,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         return wishes.map { wish ->
             val why = wish.bare.mapNotNull { reports[it.id]?.tooGood?.get(wish.kind) }.distinct().joinToString("") { ". $it" }
             val item = (if (wish.level >= levelFor(Material.IRON_HELMET)) "iron_" else "leather_") + wish.kind.name.lowercase()
-            Request(item, wish.bare.size, "$NAME. ${anyOf(wish.kind, wish.level)}$why", tower, wish.kind, level = wish.level)
+            Request(item, wish.bare.size, "${nameOf(tower)}. ${anyOf(wish.kind, wish.level)}$why", tower, wish.kind, level = wish.level)
         }
     }
 
@@ -231,7 +251,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         }
         val at = tower.corner
         val lines = listOfNotNull("At ${at.x}, ${at.y}, ${at.z}", words, crew.stateOf(tower).orEmpty().replaceFirstChar(Char::uppercase), "Click to change the weapon.")
-        return MenuEntry(picture(icon, "Guard Tower, level ${tower.level}", lines.flatMap { it.inLines() })) {
+        return MenuEntry(picture(icon, "${shared.builds.title(tower)}, level ${tower.level}", lines.flatMap { it.inLines() })) {
             Weapons.choose(world, tower, CHOICES[(CHOICES.indexOf(Weapons.of(world, tower)) + 1) % CHOICES.size])
         }
     }
@@ -279,7 +299,6 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
 
         /** Once a second. */
         const val LOOKS_FOR_FOES = 20 / LOOK_TICKS
-        const val NAME = "the Guard Tower"
 
         /** Two stacks. */
         const val ARROWS = 128

@@ -208,7 +208,7 @@ internal class PostsTest {
         lodge = building("lodge", 3)
         begin()
         until("both have their things", ::bothHaveAll)
-        assertEquals("the keeper waits: there is nothing to do. Carrying 3 items", crew.stateOf(lodge))
+        assertEquals(service.workersOf(lodge).map { "${it.name} waits: there is nothing to do. Carrying 3 items" }.toSet(), crew.stateOf(lodge)!!.split("; ").toSet())
         val before = swords()
         assertEquals(setOf(Material.IRON_SWORD, Material.DIAMOND_SWORD), before.values.toSet())
         // Who asks for one of them hears of that one.

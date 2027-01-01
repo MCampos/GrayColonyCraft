@@ -89,7 +89,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     fun dirtNeeded(world: World): Int = read(world)?.dirtNeeded ?: 0
 
     fun outlook(world: World): String = read(world)?.takeUnless { it.isEmpty }?.let {
-        "First the builder prepares the ground: ${it.clear.size} blocks to clear away, ${it.fill.size} to fill with dirt. Then "
+        "First the builder prepares the ground: ${some(it.clear.size, "block")} to clear away, ${it.fill.size} to fill with dirt. Then "
     }.orEmpty()
 
     /** Something else came to [block], maybe of the same kind. It was not confirmed, so it is not taken. */

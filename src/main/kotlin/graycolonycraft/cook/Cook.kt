@@ -4,6 +4,8 @@ import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Building
 import graycolonycraft.building.Store
 import graycolonycraft.building.blockAt
+import graycolonycraft.building.inOneList
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.placeWith
 import graycolonycraft.colony.BlockPosition
@@ -151,7 +153,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         // A courier brings it here, all of it together. It does not go to the Warehouse meanwhile.
         val brought = errand.takes.filter { (type, count) -> hands.count(type) < count && isBrought(all, type.item, count - hands.count(type)) }
         if (brought.isNotEmpty()) {
-            if (rules().isStillWanted(errand)) throw awaits(brought.keys.joinToString(" and ") { it.words })
+            if (rules().isStillWanted(errand)) throw awaits(brought.keys.map { manyOf(it.item) }.inOneList())
             this.errand = null
             return
         }
@@ -236,7 +238,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
 
     private fun make(design: Blueprint, dish: Dish, times: Int, things: Map<Material, Int>): Errand {
         val table = design.parts.entries.first { it.value.block == "crafting_table" }.key
-        return Errand("makes ${dish.product.words}", things, at.building.site.at(table), dish.product, makes = dish.makes * times) {
+        return Errand("makes ${manyOf(dish.product.item)}", things, at.building.site.at(table), dish.product, makes = dish.makes * times) {
             things.forEach { (type, count) -> check(hands.take(type, count)) }
             hands.add(dish.product, dish.makes * times)
             learns(Act.MEAL_COOKED, times)
@@ -268,7 +270,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
     private fun cook(world: World, oven: Oven, dish: Dish, things: Map<Material, Int>, there: Map<Material, Int>, rules: Rules): Errand? {
         val (raw, count) = things.entries.single()
         val fuel = if (oven.fuel == null) fuelFor(count, there, rules) ?: return null else null
-        return Errand("cooks ${dish.product.words}", things + listOfNotNull(fuel), oven.place, dish.product, fuel?.first, makes = count) {
+        return Errand("cooks ${manyOf(dish.product.item)}", things + listOfNotNull(fuel), oven.place, dish.product, fuel?.first, makes = count) {
             val now = ovenAt(world, oven.place)
             if (now?.isFree == true && hands.take(raw, count)) {
                 now.holds = raw.item
@@ -300,8 +302,6 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
     /** For all buildings that are not finished, also what stands of them already: rather too much than something of the builder's. */
     private fun neededToBuild(type: Material): Int = at.colonies.buildingsOf(at.colony).filter(shared.builds::isUnfinished)
         .sumOf { building -> building.blueprint?.steps.orEmpty().count { it.item == type.item } }
-
-    private val Material.words get() = item.replace('_', ' ')
 
     private companion object {
         /** For so many days it cooks ahead, for everybody. */

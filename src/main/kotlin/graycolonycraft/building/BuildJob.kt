@@ -141,7 +141,7 @@ class BuildJob internal constructor(
         val steps = blueprint.steps.size - (done ?: 0)
         val seconds = steps * (STEP_TICKS + (builder?.ticksOnTheWay ?: 0)) / 20
         val first = world()?.let { ground?.outlook(it) }.orEmpty()
-        return "$first$steps steps, about ${seconds / 60} min ${seconds % 60} s. Work stops while you are offline or far " +
+        return "$first${some(steps, "step")}, about ${seconds / 60} min ${seconds % 60} s. Work stops while you are offline or far " +
             "away.${builder?.remark.orEmpty()}"
     }
 
@@ -406,7 +406,7 @@ class BuildJob internal constructor(
     /** Then nothing is missing, so nobody is told. */
     internal fun isBrought(from: Supply.From, place: Store?, item: String): Boolean {
         if (!from.isBrought(place, item)) return false
-        waiting = "the courier brings ${item.replace('_', ' ')}"
+        waiting = "the courier brings ${manyOf(item)}"
         standsSince = null
         return true
     }
@@ -414,9 +414,9 @@ class BuildJob internal constructor(
     private fun waitForMaterial(world: World, step: Step, from: Supply.From) {
         if (isBrought(from, null, step.item)) return nextTryIn(STEP_TICKS)
         if (putsBack(world, from)) return
-        val name = step.item.replace('_', ' ')
+        val name = manyOf(step.item)
         val rest = needsOf(itemsLeft(world), from.store, builder?.hands).single { it.item == step.item }.missing
-        val none = if (from.isKept(step.item)) "the $name in ${from.store.name} is for another building first" else "${from.store.name} has no $name"
+        val none = if (from.isKept(step.item)) "${from.store.name} holds its $name for another building first" else "${from.store.name} has no $name"
         waitForItem(step.item, rest, "$none, and the rest of the building needs $rest")
     }
 

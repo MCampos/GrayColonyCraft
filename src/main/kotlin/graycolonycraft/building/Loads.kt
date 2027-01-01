@@ -231,7 +231,7 @@ internal class Loads(
     fun stateOf(post: BuildPost): String? {
         val world = worldOf(post.colony) ?: return null
         val load = all[keyOf(world, post)]?.takeIf { !it.hands.isBare && orders().heldBy(post) == null } ?: return null
-        val items = "${load.hands.contents.values.sum() + if (load.hands.tool == null) 0 else 1} items"
+        val items = some(load.hands.contents.values.sum() + if (load.hands.tool == null) 0 else 1, "item")
         return load.waiting?.let { "the builder waits: $it. Still to bring back: $items" } ?: "the builder brings back $items"
     }
 

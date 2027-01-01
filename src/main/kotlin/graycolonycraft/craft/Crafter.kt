@@ -87,7 +87,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         val table = tableIn(world) ?: throw Waits(
             "the ${craft.table.replace('_', ' ')} of $house is gone", told = true, advice = ". Put a new one there", brief = "the table is gone", todo = "Put a ${craft.table.replace('_', ' ')} there",
         )
-        doing = "the ${at.title} makes ${product.words}"
+        doing = "the ${at.title} makes ${product.many}"
         if (!isAt(world, table) { from -> world.placeFor(table, at.building.site, design, from) }) return
         if (worked < ticksAt(at.building.workingLevel)) {
             if (worked.toInt() % SWING < LOOK_TICKS) swingAt(world, table)
@@ -120,7 +120,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
 
     /** Fetches [each] of [type] for every time. When less of it is free now, it makes fewer. */
     protected fun get(world: World, task: Task, type: Material, each: Int) {
-        doing = "the ${at.title} fetches ${type.words}"
+        doing = "the ${at.title} fetches ${type.many}"
         source?.let { if (!isAt(world, it)) return }
         // What is free there is worked out over all orders: once when it sets off, and once when it takes.
         if (!desk.isItsTurn()) return staysInLine()
@@ -129,7 +129,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         val place = chests.find { it.count(type.item) > 0 }
         if (place?.building?.id != at.building.id && at.stores.carrier.brings(at.building, type.item, left)) {
             source = null
-            throw awaits(type.words)
+            throw awaits(type.many)
         }
         val there = chests.sumOf { it.count(type.item) }
         if (there < left) {
@@ -165,7 +165,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
                 val house = if (shared.colonies.hasSeveral(at.colony, WAREHOUSE)) "the Warehouses have" else "the Warehouse has"
                 waits("there is nothing to make: $house enough ${enough.inWords()}", brief = "store has enough")
             }
-            waits("the work needs ${desk.lacking.toList().inWords()}, and nobody can spare any", brief = "no ${desk.lacking.first().words}")
+            waits("the work needs ${desk.lacking.toList().inWords()}, and nobody can spare any", brief = "no ${desk.lacking.first().many}")
         }
         if (!hasTold) {
             val what = if (untaught.isEmpty()) "." else ". The colony needs: ${untaught.inWords()}."
