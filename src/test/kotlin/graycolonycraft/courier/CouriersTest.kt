@@ -744,6 +744,7 @@ internal class CouriersTest {
     fun `nobody brings a tool that is too good, and one that will do is made`() {
         beginAtQuarry(8, Material.NETHERITE_PICKAXE, Material.DIAMOND_PICKAXE)
         val who = service.workerOf(quarry)!!.name
+        ticks(60)
         until("it says so") { workIn(quarry)?.tooGood != null }
         assertEquals("There is a netherite pickaxe, but $who needs Strength 35 for it and has 8", workIn(quarry)!!.tooGood)
         ticks(3000)
@@ -756,11 +757,26 @@ internal class CouriersTest {
     }
 
     @Test
+    fun `of two tools in one place each goes to who may use it, in any order`() {
+        beginAtQuarry(1, Material.DIAMOND_PICKAXE, Material.STONE_PICKAXE)
+        // Its own worker is not to take one of them.
+        isStuck = true
+        fun asks(vararg levels: Int) = levels.map { Request("wooden_pickaxe", 1, "the Quarry", quarry, Tool.PICKAXE, level = it) }
+        for ((levels, lacking) in listOf(
+            listOf(20, 1) to emptyList(), listOf(1, 20) to emptyList(), listOf(1, 1) to listOf(1), listOf(20, 20) to emptyList(),
+            listOf(20, 1, 20) to listOf(20), listOf(20, 20, 1) to listOf(1), listOf(35, 1, 8) to listOf(8),
+        )) {
+            Sheds.asked = asks(*levels.toIntArray())
+            assertEquals(lacking, shared.wanted.toMake(colony).map { it.level }, "$levels")
+        }
+    }
+
+    @Test
     fun `who takes over a tool that is too good works with it until there is one for its own level`() {
         beginAtQuarry(20, Material.DIAMOND_PICKAXE)
         until("it has it") { handsOf(quarry).tool?.type == Material.DIAMOND_PICKAXE }
         val first = service.workerOf(quarry)!!
-        val next = service.colonistsOf(colony).first { it.id != first.id && it.id != service.workerOf(hut)?.id }
+        val next = service.colonistsOf(colony).first { service.lifeOf(it).workplace == null && service.lifeOf(it).job != Job.BUILDER.id }
         service.skills.set(next, Skills(mapOf(Skill.STRENGTH to pointsAt(3)), Skill.FOCUS, Skill.MANA))
         assertEquals(null, service.send(next, quarry, first) { leaving -> running.forEach { it.handsOver(leaving) } })
         assertEquals(next.id, service.workerOf(quarry)!!.id)

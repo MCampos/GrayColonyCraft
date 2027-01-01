@@ -403,6 +403,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         swingAt(world, place.chest)
         shownOn = null
         hands.tool = if (place === better) place.takeTool(kind, limit.level) else null
+        toolOf = if (hands.tool == null) null else at.whoIs()?.id
         // After it has put the old one away it goes for the better one at once.
         toolPause = if (hands.tool == null) 0 else TOOL_TICKS
         if (hands.tool != null) isByHand = false

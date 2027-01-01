@@ -87,7 +87,7 @@ internal class RecipesTest {
     @Test
     fun `there is room for ten recipes, and twice as many with each level`() {
         assertEquals(listOf(10, 20, 40, 80, 160), (1..5).map(Trade::room))
-        assertTrue(trades.all { it.recipes.size <= Trade.room(5) })
+        assertTrue(trades.all { it.recipes.size <= it.roomAt(5) && it.roomAt(4) == 80 })
         assertEquals(listOf(80, 72, 64, 56, 48), (1..5).map(Crafter::ticksAt))
     }
 

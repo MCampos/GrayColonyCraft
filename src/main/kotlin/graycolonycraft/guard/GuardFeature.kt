@@ -143,14 +143,14 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val guards = all.filter { it.building.id == tower.id && it.who != null }
         val wantsBow = Weapons.of(world, tower) == Tool.BOW
         val there = own.flatMap { it.tools() }.toMutableList()
-        // One that lies there already is taken from there. Who may use the fewest chooses first.
-        val bare = guards.filter { it.lacksWeapon }.sortedBy { it.swordLevel }.filterNot { guard -> guard.choosesOf(there)?.let(there::remove) == true }
+        val bows = if (wantsBow) maxOf(0, guards.count { !it.shoots } - there.count { Tool.BOW.fits(it, TOP_LEVEL) }) else 0
+        // One that lies there already is taken from there. Who may use the fewest chooses first. Nobody asks for a sword and for a bow.
+        val bare = guards.filter { it.lacksWeapon }.sortedBy { it.swordLevel }.filterNot { guard -> guard.choosesOf(there)?.let(there::remove) == true }.drop(bows)
         val swords = bare.groupBy { tierOf(it.swordLevel) }.map { (level, all) ->
             val why = all.mapNotNull { it.tooGood }.distinct().joinToString("") { ". $it" }
             val item = if (level >= levelFor(Material.IRON_SWORD)) "iron_sword" else "stone_sword"
             Request(item, all.size, "$NAME. ${anyOf(Tool.SWORD, level)}$why", tower, Tool.SWORD, level = level)
         }
-        val bows = if (wantsBow) guards.count { !it.shoots } - there.count { Tool.BOW.fits(it, TOP_LEVEL) } else 0
         val arrows = if (guards.any { it.shoots } || wantsBow) ARROWS - own.sumOf { it.count("arrow") } else 0
         val others = listOf(Request("bow", bows, "$NAME. ${anyOf(Tool.BOW, TOP_LEVEL)}", tower, Tool.BOW), Request("arrow", arrows, NAME, tower))
         swords + others.filter { it.count > 0 }

@@ -270,7 +270,7 @@ internal class SkillFeatureTest {
         (skills as ShowsPeople).show(server.getPlayer(colony.owner)!!, colony, who)
         val meta = opened!!.inventory.getItem(8)?.itemMeta ?: return emptyList()
         val plain = PlainTextComponentSerializer.plainText()
-        return listOf(plain.serialize(meta.displayName()!!), meta.lore().orEmpty().joinToString(" ", transform = plain::serialize))
+        return listOf(plain.serialize(meta.itemName()), meta.lore().orEmpty().joinToString(" ", transform = plain::serialize))
     }
 
     @Test

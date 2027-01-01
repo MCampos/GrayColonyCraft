@@ -643,7 +643,9 @@ internal class GuardTest {
             opened!!.at(0)!!(player)
         }
         assertEquals(Tool.BOW, Weapons.of(world, tower))
-        assertTrue(guards.requests(home).any { it.item == "bow" && it.count == 1 && it.kind == Tool.BOW })
+        // No sword besides, or both would be made for it.
+        assertEquals(listOf("bow" to 1, "arrow" to 128), guards.requests(home).map { it.item to it.count })
+        assertEquals(Tool.BOW, guards.requests(home).first().kind)
         put(ItemStack.of(Material.BOW), ItemStack.of(Material.ARROW, 64))
         assertFalse(guards.requests(home).any { it.item == "bow" })
         until("it has it") { bodyOf().held?.type == Material.BOW }
