@@ -691,7 +691,7 @@ internal class HerderTest {
         val old = entry()
         val other = server.addPlayer()
         old.at(0)!!(other)
-        assertTrue("not your colony" in PlainTextComponentSerializer.plainText().serialize(other.nextComponentMessage()!!))
+        assertTrue("no longer your colony" in PlainTextComponentSerializer.plainText().serialize(other.nextComponentMessage()!!))
         assertFalse(service.slaughtersIn(hut))
         service.remove(hut) {}
         eventually("the hut is gone") { service.buildingsOf(colony).none { it.id == hut.id } }

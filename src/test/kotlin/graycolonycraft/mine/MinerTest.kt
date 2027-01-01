@@ -852,7 +852,7 @@ internal class MinerTest {
         refuses = { event, block -> if (breaking) event is BlockBreakEvent && block.y == 60 else event is BlockPlaceEvent && block.y == 60 }
         begin()
         val before = volume(ys = 45..60)
-        until("it stops there") { state.contains("does not let the miner") }
+        until("it stops there") { state.contains("a protected area does not") }
         seconds(60)
         assertEquals(before, volume(ys = 45..60))
         restart()
