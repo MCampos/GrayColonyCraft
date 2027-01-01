@@ -81,7 +81,8 @@ class BuildCommandTest : HutTest() {
     @Test
     fun `with Citizens a builder is on its way, and one that does not fit does not stop the hut`() {
         MockBukkit.createMockPlugin("Citizens")
-        found()
+        // The first warning may come while the colony is stored: that takes a different number of ticks each time. So the log is not cleared after it.
+        found(player, "Alpha")
         val answer = orderHut()
         assertFalse("Citizens" in answer, answer)
         assertFalse("2 min 28 s" in answer, answer)
