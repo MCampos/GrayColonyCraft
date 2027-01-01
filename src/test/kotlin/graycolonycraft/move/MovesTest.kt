@@ -2,6 +2,14 @@ package graycolonycraft.move
 
 import graycolonycraft.GrayColonyCraftPlugin
 import graycolonycraft.building.Blueprint
+import graycolonycraft.building.BuildJob
+import graycolonycraft.building.Builder
+import graycolonycraft.building.Hands
+import graycolonycraft.building.InstantBuilder
+import graycolonycraft.building.Stores
+import graycolonycraft.building.Supply
+import graycolonycraft.colony.BlockPosition
+import graycolonycraft.placing.Outline
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingItem
@@ -22,6 +30,13 @@ import graycolonycraft.placing.HallTest
 import graycolonycraft.placing.SeeingWorld
 import graycolonycraft.storage.SqliteColonyStorage
 import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.block.BlockFace
+import org.bukkit.block.data.Directional
+import org.bukkit.event.block.Action
+import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -582,6 +597,179 @@ class MovesTest : HallTest() {
         val now = Moves::class.java.getDeclaredField("shared").apply { isAccessible = true }.get(again) as Shared
         val planks = site.blueprint!!.steps.count { it.item == "oak_planks" }
         assertEquals(64 - planks, now.goods.spare(world, hut)[Material.OAK_PLANKS] ?: 0)
+    }
+
+    private fun click(name: String) {
+        val menu = player.openInventory.topInventory
+        val slot = (0 until menu.size).first { menu.getItem(it)?.itemMeta?.itemName()?.let(PlainTextComponentSerializer.plainText()::serialize) == name }
+        player.simulateInventoryClick(player.openInventory, ClickType.LEFT, slot)
+        tick(1)
+    }
+
+    private fun linesOf(name: String): String = player.openInventory.topInventory.contents.filterNotNull()
+        .single { PlainTextComponentSerializer.plainText().serialize(it.itemMeta.itemName()) == name }.let(::plain).joinToString(" ")
+
+    /** An empty hand on the ground at [block]. */
+    private fun point(block: Block, hand: EquipmentSlot = EquipmentSlot.HAND) =
+        PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, block.getRelative(BlockFace.DOWN), BlockFace.UP, hand).also(server.pluginManager::callEvent)
+
+    private fun openPage(name: String = "Move a building") {
+        val entry = (GrayColonyCraftPlugin::class.java.getDeclaredField("running").apply { isAccessible = true }.get(plugin) as List<*>)
+            .filterIsInstance<Moves>().single().menu(colony).single()
+        assertEquals(name, PlainTextComponentSerializer.plainText().serialize(entry.picture.itemMeta.itemName()))
+        entry.click!!(player)
+    }
+
+    @Test
+    fun `he asks for it on the page, says yes once more, shows the place and orders it, and calls it off there again`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        setDown(old)
+        add(old)
+        drain()
+        openPage()
+        val lines = linesOf("Warehouse")
+        assertTrue("stays in use here until that is ready" in lines && "It costs as much as a new one" in lines && "Click to move it." in lines, lines)
+        click("Warehouse")
+        assertTrue("Click again to choose the new place." in linesOf("Warehouse"))
+        // A double click.
+        click("Warehouse")
+        assertNull(said())
+        tick(10)
+        // Nothing happens before he has said yes.
+        point(there)
+        assertFalse(menuIsOpen())
+        click("Warehouse")
+        tick(1)
+        assertTrue(said()!!.startsWith("Right-click the ground with an empty hand where the Warehouse shall stand."))
+        assertTrue(point(there).isCancelled)
+        assertTrue(menuIsOpen())
+        assertTrue("Your Warehouse moves here. It begins at level 1" in confirmSays(), confirmSays())
+        assertTrue(shown().isNotEmpty())
+        press(Outline.CONFIRM)
+        assertTrue(next(player).startsWith("The Warehouse gets a new place at "))
+        assertFalse(menuIsOpen())
+        val new = colonies.otherPlaceOf(old)!!
+        assertEquals(old.id, new.replaces)
+        assertTrue(shown().isEmpty())
+        // That was it: the ground is the ground again.
+        assertFalse(point(there).isCancelled)
+        // And off again.
+        openPage()
+        assertTrue("It is moving. The new place: under construction" in linesOf("Warehouse"), linesOf("Warehouse"))
+        click("Warehouse")
+        tick(10)
+        click("Warehouse")
+        until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        untilGone(new)
+        assertEquals(old.corner, row(old.id)!!.corner)
+    }
+
+    @Test
+    fun `the outline can be put away, and the old place of the building itself is no place for it`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        setDown(old)
+        add(old)
+        openPage()
+        click("Warehouse")
+        tick(10)
+        click("Warehouse")
+        tick(1)
+        drain()
+        point(world.getBlockAt(spot.x, 70, spot.z - 2))
+        assertTrue(menuIsOpen())
+        assertTrue("Your Warehouse moves here" !in confirmSays(), confirmSays())
+        press(Outline.CONFIRM)
+        assertNull(colonies.otherPlaceOf(old))
+        press(Outline.CANCEL)
+        assertFalse(menuIsOpen())
+        assertFalse(point(there).isCancelled)
+    }
+
+    @Test
+    fun `each kind says whether it can move, and every kind there is has an answer`() {
+        for (type in Features.designs.keys) assertEquals(type in movableTypes(), whyItStays(type) == null, type)
+        assertEquals(12, movableTypes().size)
+        begin()
+        val sawmill = building(design("sawmill", 2), spot)
+        // Level 1 and what level 2 has besides, and never less than the whole of level 2 in kinds.
+        val cost = costOfMoving(sawmill)
+        assertTrue(design("sawmill", 1).steps.size - 1 < cost.values.sum())
+        assertTrue(cost.keys.containsAll(design("sawmill", 2).steps.filter { it !== design("sawmill", 2).core }.map { it.item }))
+    }
+
+    /** With hands, as a builder has them who is seen. */
+    @Test
+    fun `what a builder takes down he carries, and with full hands he empties them first`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        setDown(old)
+        add(old)
+        val hands = Hands()
+        hands.add(Material.DIRT, 36 * 64)
+        hutChest().clear()
+        val store = Stores(colonies).of(world, colonies.buildingsOf(colony).single { it.type == "builders_hut" })!!
+        val trips = mutableListOf<BlockPosition>()
+        val builder = object : Builder by InstantBuilder {
+            override val hands = hands
+            override fun goToChest(chest: BlockPosition, building: Building, answer: (Boolean) -> Unit) {
+                trips += chest
+                answer(true)
+            }
+        }
+        val down = TakingDown(old.site, old.blueprint!!)
+        var done = false
+        val job = BuildJob(plugin, player.uniqueId, old.blueprint!!, old.site, { Supply.From(store) }, { _, _, _ -> builder }, {}, { done = true }, down = down)
+        job.start()
+        repeat(400) { if (!done) tick(STEP) }
+        // Only the plugin itself can take the core away: everybody else may not, and nobody has asked it here.
+        assertFalse(done)
+        assertEquals(down.steps.size - 1, job.done)
+        job.stop()
+        assertTrue(trips.isNotEmpty())
+        val worth = worthOf(old.blueprint!!.steps, old.blueprint!!) + (Material.DIRT to 36 * 64)
+        assertEquals(worth, worth.keys.associateWith { hands.count(it) + (inHut()[it] ?: 0) })
+        assertTrue(world.entities.filterIsInstance<Item>().isEmpty())
+        assertEquals(1, standing(old))
+    }
+
+    @Test
+    fun `nobody falls, and nothing of his loses its hold`() {
+        begin()
+        val old = building(design("guard_tower", 1), spot)
+        setDown(old)
+        val design = old.blueprint!!
+        val top = design.steps.last { step -> step.parts.size == 1 && step.cell.y > 3 && blockAt(old, step.cell).type.isSolid }
+        val down = TakingDown(old.site, design)
+        // Only this one is left, so it is its turn.
+        design.parts.keys.filter { it != top.cell }.forEach { blockAt(old, it).type = Material.AIR }
+        val block = blockAt(old, top.cell)
+        assertEquals(top, down.next(world))
+        player.teleport(block.location.clone().add(0.5, 1.0, 0.5))
+        assertNull(down.next(world))
+        assertTrue(down.waiting!!.startsWith("${player.name} is on "), down.waiting)
+        player.teleport(there.location)
+        assertEquals(top, down.next(world))
+        for ((face, type) in listOf(BlockFace.UP to Material.SAND, BlockFace.UP to Material.TORCH, BlockFace.UP to Material.OAK_PLANKS, BlockFace.EAST to Material.LAVA, BlockFace.NORTH to Material.FIRE)) {
+            block.getRelative(face).type = type
+            assertNull(down.next(world), "$type")
+            assertNull(down.waiting, "$type")
+            assertTrue((if (type == Material.LAVA || type == Material.FIRE) TakingDown.LIQUID else TakingDown.CARRIES) in down.whatStays()!!, "$type")
+            block.getRelative(face).type = Material.AIR
+        }
+        // Beside it a block of his stands by itself.
+        block.getRelative(BlockFace.EAST).type = Material.STONE
+        assertEquals(top, down.next(world))
+        // A torch on its wall does not.
+        val torch = server.createBlockData(Material.WALL_TORCH) as Directional
+        torch.facing = BlockFace.WEST
+        block.getRelative(BlockFace.WEST).setBlockData(torch, false)
+        assertNull(down.next(world))
+        assertTrue(TakingDown.CARRIES in down.whatStays()!!)
+        torch.facing = BlockFace.NORTH
+        block.getRelative(BlockFace.WEST).setBlockData(torch, false)
+        assertEquals(top, down.next(world))
     }
 
     @Test

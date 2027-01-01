@@ -13,6 +13,7 @@ import graycolonycraft.colony.StoreResult
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Features
+import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.home.HomeFeature
@@ -36,7 +37,7 @@ internal object MoveFeature : Feature {
  * [Building.replaces], so after a stop it goes on by itself. The building keeps its id, and so its workers, what they have learnt, its recipes and its settings.
  * Server thread only.
  */
-internal class Moves(private val shared: Shared) : Running {
+internal class Moves(private val shared: Shared, private val pages: MovePages = MovePages(shared)) : Running, PicksPlace by pages {
     private val plugin = shared.plugin
     private val server = plugin.server
     private val colonies = shared.colonies
@@ -236,6 +237,10 @@ internal class Moves(private val shared: Shared) : Running {
     private fun Blueprint.boxCorners() = listOf(Cell(0, 0, 0), Cell(width - 1, 0, depth - 1))
 
     // ---- For the owner
+
+    override fun menu(colony: Colony): List<MenuEntry> = pages.menu(colony)
+
+    override fun menuOf(building: Building): List<MenuEntry> = pages.menuOf(building)
 
     override fun callsOf(building: Building): List<Call> = listOfNotNull(
         waiting[building.id]?.takeIf { it.needsOwner }?.let { Call("${builds.title(building)}: cannot take over", "The ${builds.title(building)} cannot take over yet: ${it.reason}.", stops = false) },
