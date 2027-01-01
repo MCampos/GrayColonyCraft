@@ -10,6 +10,7 @@ import graycolonycraft.building.NobodyBuilds
 import graycolonycraft.building.PlacedGround
 import graycolonycraft.building.Site
 import graycolonycraft.building.Stores
+import graycolonycraft.building.Tool
 import graycolonycraft.building.WalkingBuilder
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.command.BuildCommand
@@ -32,6 +33,8 @@ import graycolonycraft.npc.Population
 import graycolonycraft.placing.CoreGuard
 import graycolonycraft.placing.Placing
 import graycolonycraft.protection.protectClaims
+import graycolonycraft.skill.ToolLimit
+import graycolonycraft.skill.toolLimitOf
 import graycolonycraft.storage.SqliteColonyStorage
 import org.bukkit.World
 import org.bukkit.plugin.IllegalPluginAccessException
@@ -143,7 +146,9 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         if (!citizensRuns() || people == null) return InstantBuilder
         val person = people.builderFor(site) ?: return NobodyBuilds
         val building = colonies?.run { all().flatMap(::buildingsOf).find { it.corner == site.corner } }
-        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true) { act ->
+        // His main skill goes for all his tools.
+        fun limit() = people.colonistOf(person)?.let { colonies?.skills?.toolLimitOf(it, Tool.PICKAXE) } ?: ToolLimit.NONE
+        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true, ::limit) { act ->
             people.colonistOf(person)?.let { colonies?.skills?.learns(it, act) }
         }
     }

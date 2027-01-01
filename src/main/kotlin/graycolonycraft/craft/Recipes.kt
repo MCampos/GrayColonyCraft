@@ -1,6 +1,8 @@
 package graycolonycraft.craft
 
 import graycolonycraft.building.Job
+import graycolonycraft.building.Tool
+import graycolonycraft.feature.Request
 import org.bukkit.Material
 
 // What the trades make. CraftRecipesTest holds each line against the recipes of the game.
@@ -44,7 +46,13 @@ private fun ofWood(wood: String): List<Recipe> {
     )
 }
 
-internal val SAWMILL = Trade(
+/** What somebody may lack to work with, and nobody else makes. */
+private val ofString = mapOf(
+    Tool.FISHING_ROD to make(1, "fishing_rod", of(3, "stick"), of(2, "string")),
+    Tool.BOW to make(1, "bow", of(3, "stick"), of(3, "string")),
+)
+
+internal object SAWMILL : Trade(
     "sawmill", Job.SAWYER, "crafting_table",
     listOf(
         make(4, "stick", planks(2)),
@@ -57,9 +65,14 @@ internal val SAWMILL = Trade(
         make(1, "loom", planks(2), of(2, "string")),
         make(1, "cartography_table", planks(4), of(2, "paper")),
         make(1, "fletching_table", planks(4), of(2, "flint")),
-    ) + woods.flatMap(::ofWood) +
+    ) + ofString.values + make(4, "arrow", of(1, "flint"), of(1, "stick"), of(1, "feather")) + woods.flatMap(::ofWood) +
         colours.map { make(1, "${it}_bed", of(3, "${it}_wool"), planks(3)) } + colours.map { make(3, "${it}_carpet", of(2, "${it}_wool")) },
-)
+) {
+    override fun recipesFor(request: Request): List<Recipe> = request.kind?.let { listOfNotNull(ofString[it]) } ?: super.recipesFor(request)
+
+    /** Without a rod nobody can fish at all, so what somebody works with comes before all other things. In each of the two the order stays. */
+    override fun inTurn(wanted: List<Request>): List<Request> = wanted.sortedBy { if (it.kind != null) 0 else 1 }
+}
 
 /**
  * A stone that can be cut: [block] itself [out] of others, the rawest first, and [shapes] out of it or of those. All that the stonecutter makes of a stone it

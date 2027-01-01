@@ -18,6 +18,9 @@ import graycolonycraft.life.Leaves
 import graycolonycraft.npc.ChunkHolds
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.LookOnly
+import graycolonycraft.skill.TOP_LEVEL
+import graycolonycraft.skill.hasLimit
+import graycolonycraft.skill.tierOf
 import org.bukkit.Material
 import org.bukkit.Server
 import org.bukkit.World
@@ -168,7 +171,8 @@ internal class MenuEntry(val picture: ItemStack, val click: ((Player) -> Unit)? 
 /**
  * [who], a building or a colonist, lacks [count] of [item], a name as in [Store.count]. [to] is where somebody can bring it; null: nowhere. With a
  * [kind] any tool of it will do, [item] is only the plainest one, and no courier brings it for this: who lacks a tool waits for that by himself. With
- * [usesUp] something else is made out of it, so that it gets only what nobody else needs, see [Goods.free].
+ * [usesUp] something else is made out of it, so that it gets only what nobody else needs, see [Goods.free]. Who asks for a tool may use those that are
+ * allowed at [level], see [graycolonycraft.skill.ToolLimit].
  */
 internal class Request(
     val item: String,
@@ -181,11 +185,16 @@ internal class Request(
     val isOfFeature: Boolean = true,
     /** It is for the building that the builder is at. */
     val isFirst: Boolean = false,
+    val level: Int = TOP_LEVEL,
 ) {
     /** What two requests have alike that one and the same thing can fulfil. */
-    val what: String get() = kind?.name ?: item
+    val what: String get() = when {
+        kind == null -> item
+        kind.hasLimit && tierOf(level) < tierOf(TOP_LEVEL) -> "${kind.name} for ${tierOf(level)}"
+        else -> kind.name
+    }
 
-    fun with(count: Int) = if (count == this.count) this else Request(item, count, who, to, kind, usesUp, isOfFeature, isFirst)
+    fun with(count: Int) = if (count == this.count) this else Request(item, count, who, to, kind, usesUp, isOfFeature, isFirst, level)
 }
 
 /** Why nobody makes what is missing although somebody could, in a whole sentence for the owner. [click] is what a click on it does. */
@@ -193,9 +202,16 @@ internal class Hint(val words: String, val click: ((Player) -> Unit)? = null)
 
 /**
  * What a worker does: its [state] as in "the farmer harvests", the [tool] in its hands, and what it needs from the owner. [brief] says a long state in
- * one line of a sign.
+ * one line of a sign. [kind] is what tool its work takes, and [tooGood] says of a better one that is there why it does not use that.
  */
-internal class WorkNow(val state: String, val tool: ItemStack? = null, val needs: Call? = null, val brief: String? = null)
+internal class WorkNow(
+    val state: String,
+    val tool: ItemStack? = null,
+    val needs: Call? = null,
+    val brief: String? = null,
+    val kind: Tool? = null,
+    val tooGood: String? = null,
+)
 
 /**
  * Something that the owner has to see to: [words] say in whole sentences what the matter is, [todo] what he should do about it, in a few words and

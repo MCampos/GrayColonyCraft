@@ -28,6 +28,9 @@ import graycolonycraft.npc.Population
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
+import graycolonycraft.skill.Skill
+import graycolonycraft.skill.Skills
+import graycolonycraft.skill.pointsAt
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Bukkit
 import org.bukkit.Location
@@ -607,6 +610,46 @@ internal class GuardTest {
         until("it has it") { bodyOf().held?.type == Material.STONE_SWORD }
         assertFalse(UNARMED in state, state)
         assertEquals(emptyList<Any>(), guards.requests(home))
+    }
+
+    @Test
+    fun `it takes only a sword that its level allows, and asks for one`() {
+        begin()
+        fun setLevel(level: Int) = service.skills.set(guard, Skills(mapOf(Skill.STRENGTH to pointsAt(level)), Skill.FOCUS, Skill.MANA))
+        setLevel(4)
+        put(ItemStack.of(Material.DIAMOND_SWORD))
+        seconds(20)
+        assertNull(bodyOf().held)
+        val request = guards.requests(home).single()
+        assertEquals(listOf("stone_sword", 1, 1), listOf(request.item, request.count, request.level))
+        assertTrue(request.who.endsWith("There is a diamond sword, but ${guard.name} needs Strength 20 for it and has 4"), request.who)
+        put(ItemStack.of(Material.STONE_SWORD))
+        assertEquals(emptyList<Any>(), guards.requests(home))
+        until("it has it") { bodyOf().held?.type == Material.STONE_SWORD }
+        setLevel(20)
+        until("it has the better one") { bodyOf().held?.type == Material.DIAMOND_SWORD }
+        setLevel(4)
+        seconds(60)
+        assertEquals(Material.DIAMOND_SWORD, bodyOf().held?.type)
+        assertEquals(1, chest().count(Material.STONE_SWORD))
+    }
+
+    @Test
+    fun `when its owner has chosen the bow it asks for one, which everybody may use`() {
+        begin()
+        service.skills.set(guard, Skills(emptyMap(), Skill.FOCUS, Skill.MANA))
+        repeat(2) {
+            guards.menu(home).single().click!!(player)
+            opened!!.at(0)!!(player)
+        }
+        assertEquals(Tool.BOW, Weapons.of(world, tower))
+        // No sword besides, or both would be made for it.
+        assertEquals(listOf("bow" to 1, "arrow" to 128), guards.requests(home).map { it.item to it.count })
+        assertEquals(Tool.BOW, guards.requests(home).first().kind)
+        put(ItemStack.of(Material.BOW), ItemStack.of(Material.ARROW, 64))
+        assertFalse(guards.requests(home).any { it.item == "bow" })
+        until("it has it") { bodyOf().held?.type == Material.BOW }
+        assertFalse(guards.requests(home).any { it.item == "bow" })
     }
 
     @Test

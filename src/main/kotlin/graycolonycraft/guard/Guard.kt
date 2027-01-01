@@ -25,6 +25,7 @@ import graycolonycraft.home.homeDesignOf
 import graycolonycraft.life.isFoe
 import graycolonycraft.life.withArticle
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.fits
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -171,6 +172,13 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         get() = hands.tool?.takeIf { it.isUsable }?.let { !isKind(it, Tool.BOW) || hands.count(Material.ARROW) > 0 } == true
 
     val lacksWeapon: Boolean get() = !isArmed
+
+    /** It may use swords that are allowed at this level. */
+    val swordLevel: Int get() = limitFor(Tool.SWORD).level
+
+    /** One of these [swords] that lie in its chest is for it: the best that it may use. */
+    fun choosesOf(swords: List<ItemStack>): ItemStack? = swords.filter { Tool.SWORD.fits(it, swordLevel) }.maxByOrNull { it.worth }
+
     val shoots: Boolean get() = isKind(hands.tool, Tool.BOW)
 
     /** There is a weapon of this [kind] in a chest. */
@@ -207,12 +215,13 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         kindFor = tick + CHOOSE_TICKS
         val arrows = hands.count(Material.ARROW) + store.count(ARROW)
         fun worthOf(kind: Tool): Double? {
-            val best = listOfNotNull(hands.tool?.takeIf { isKind(it, kind) && it.isUsable }, store.bestTool(kind)).maxOfOrNull { it.worth }
+            val best = listOfNotNull(hands.tool?.takeIf { isKind(it, kind) && it.isUsable }, store.bestTool(kind, limitFor(kind).level)).maxOfOrNull { it.worth }
             return if (kind == Tool.SWORD) best else best?.takeIf { arrows > 0 }?.let { BOW_WORTH }
         }
         val there = listOf(Tool.SWORD, Tool.BOW).filter { worthOf(it) != null }
         kind = Weapons.of(world, building)?.takeIf { it in there } ?: there.maxByOrNull { worthOf(it)!! } ?: Tool.SWORD
-        isThere = kind in there && store.bestTool(kind) != null
+        isThere = kind in there && store.bestTool(kind, limitFor(kind).level) != null
+        tooGood = limitFor(kind).tooGoodIn(store, kind, hands.tool?.takeIf { it.isUsable })
     }
 
     /** True: it is busy with getting its weapon ready. */
@@ -235,9 +244,10 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         }
         if (isArmed) {
             isTold = false
-        } else if (!isTold && store.bestTool(kind) == null) {
+        } else if (!isTold && store.bestTool(kind, limitFor(kind).level) == null) {
             isTold = true
-            val message = "Your guard has no weapon, and can only patrol and raise the alarm. Put a sword, or a bow with arrows, into the chest of the Guard Tower."
+            val why = tooGood?.let { " $it." }.orEmpty()
+            val message = "Your guard has no weapon, and can only patrol and raise the alarm.$why Put a sword, or a bow with arrows, into the chest of the Guard Tower."
             owner.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         return false
@@ -245,11 +255,11 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
     /** It puts [mine] away, and fetches the other one with its next steps. Where no chest has room the two change places. */
     private fun exchanges(world: World, store: Store, mine: ItemStack): Boolean {
-        val place = store.into.find { it.hasRoom() } ?: store.placeWith(kind) ?: return false
+        val place = store.into.find { it.hasRoom() } ?: store.placeWith(kind, limitFor(kind).level) ?: return false
         if (!isAt(world, place)) return true
         swingAt(world, place.chest)
         // Out first: that makes room for the other one.
-        val new = if (place.hasRoom()) null else place.takeTool(kind)
+        val new = if (place.hasRoom()) null else place.takeTool(kind, limitFor(kind).level)
         if (place.putTool(mine)) hands.tool = new
         else if (new != null && !place.putTool(new)) world.dropItem(at.personOf()?.body?.location ?: tower()!!.middle(world), new)
         // It is seen with the new one from the next step on.

@@ -6,6 +6,7 @@ import graycolonycraft.craft.Need
 import graycolonycraft.craft.Recipe
 import graycolonycraft.craft.Trade
 import graycolonycraft.feature.Request
+import graycolonycraft.skill.levelFor
 import org.bukkit.Material
 
 // What the smith makes. RecipesTest holds each line against the recipes of the game. No gold and no netherite.
@@ -62,9 +63,12 @@ private val things = listOf(
 internal const val DIAMOND_FROM = 4
 
 internal object BLACKSMITHS_HUT : Trade("blacksmiths_hut", Job.BLACKSMITH, "smithing_table", ofIron.values + things + ofStone.values + ofDiamond.values) {
-    /** A tool of any kind of iron, then of stone, then of diamond: nobody waits for iron with bare hands, and diamond is the last that is used up. */
+    /**
+     * A tool of any kind of iron, then of stone, then of diamond: nobody waits for iron with bare hands, and diamond is the last that is used up. Only what
+     * the one who asks may use.
+     */
     override fun recipesFor(request: Request): List<Recipe> =
-        request.kind?.let { listOfNotNull(ofIron[it], ofStone[it], ofDiamond[it]) } ?: super.recipesFor(request)
+        request.kind?.let { kind -> listOfNotNull(ofIron[kind], ofStone[kind], ofDiamond[kind]).filter { levelFor(it.product) <= request.level } } ?: super.recipesFor(request)
 
     /** Tools of those who have none come before all other things. In each of the two the order stays. */
     override fun inTurn(wanted: List<Request>): List<Request> = wanted.sortedBy { if (it.kind != null) 0 else 1 }

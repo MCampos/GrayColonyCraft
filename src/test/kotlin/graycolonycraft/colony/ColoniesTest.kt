@@ -112,11 +112,14 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     val skills = ConcurrentHashMap<UUID, Skills>()
     val hadWork = ConcurrentHashMap<UUID, String>()
 
-    /** Nobody suits anything better than the others, so that the first who came gets the first post. False: they get skills by chance, as on a server. */
+    /**
+     * Nobody suits anything better than the others, so that the first who came gets the first post. False: they get skills by chance, as on a server.
+     * Their tools have not been looked at yet, so they may use all of them. A test about that gives them [skills].
+     */
     protected open val allAlike = true
 
     override fun loadSkills() =
-        (if (allAlike) colonists.filterNot { hadWork.containsKey(it.id) }.associate { it.id to NOBODY_BETTER } else emptyMap()) + skills
+        (if (allAlike) colonists.filterNot { hadWork.containsKey(it.id) }.associate { it.id to NOBODY_BETTER.copy(hadWork = "something") } else emptyMap()) + skills
     override fun loadHadWork() = hadWork.filterKeys { !skills.containsKey(it) }
     override fun update(lives: Map<UUID, Life>, skills: Map<UUID, Skills>) {
         if (lives.isNotEmpty()) update(lives)

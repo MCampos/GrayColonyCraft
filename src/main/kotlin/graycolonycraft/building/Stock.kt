@@ -4,6 +4,8 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.repair.stepsLeft
+import graycolonycraft.skill.TOP_LEVEL
+import graycolonycraft.skill.fits
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.block.Barrel
@@ -108,12 +110,12 @@ internal interface Store : Payer, Counts {
 
     /**
      * The best usable tool of this [kind], a copy, with its enchantments and its wear: the one place where something counts that is not plain.
-     * Nothing is taken. Null: there is none.
+     * Nothing is taken. Null: there is none. Only those count that are allowed at [level], see [graycolonycraft.skill.ToolLimit].
      */
-    fun bestTool(kind: Tool): ItemStack?
+    fun bestTool(kind: Tool, level: Int = TOP_LEVEL): ItemStack?
 
     /** Takes out the one that [bestTool] shows. */
-    fun takeTool(kind: Tool): ItemStack?
+    fun takeTool(kind: Tool, level: Int = TOP_LEVEL): ItemStack?
 
     /** Puts a [tool] back as it is. False, and nothing has changed: there is no empty slot. */
     fun putTool(tool: ItemStack): Boolean
@@ -133,16 +135,16 @@ internal interface Carrier {
      */
     fun brings(building: Building, item: String, count: Int): Boolean = false
 
-    /** The same for a tool of this [kind] that is worth more than [worth]. False too when nobody has one. */
-    fun bringsTool(building: Building, kind: Tool, worth: Double): Boolean = false
+    /** The same for a tool of this [kind] that is worth more than [worth] and is allowed at [level]. False too when nobody has one. */
+    fun bringsTool(building: Building, kind: Tool, worth: Double, level: Int = TOP_LEVEL): Boolean = false
 }
 
 /** The container that [item] is taken out of. Null: there is none. */
 internal fun Store.placeWith(item: String): Store? = from.find { it.count(item) > 0 }
 
-/** The container with the best tool of this [kind]. Of several equally good ones the first. */
-internal fun Store.placeWith(kind: Tool): Store? =
-    from.mapNotNull { store -> store.bestTool(kind)?.let { store to it.worth } }.maxByOrNull { it.second }?.first
+/** The container with the best tool of this [kind] that is allowed at [level]. Of several equally good ones the first. */
+internal fun Store.placeWith(kind: Tool, level: Int = TOP_LEVEL): Store? =
+    from.mapNotNull { store -> store.bestTool(kind, level)?.let { store to it.worth } }.maxByOrNull { it.second }?.first
 
 /**
  * The chest, barrel or furnace at [chest]. It is looked up each time, because it may be gone; then nothing is in it. Looking loads its
@@ -207,14 +209,14 @@ internal class Stock(
     }
 
     /** The slot with the best one. Of several equally good ones the first. */
-    private fun slotOf(kind: Tool, inventory: Inventory): Int? = inventory.contents.withIndex()
-        .filter { (_, it) -> it != null && kind.all.isTagged(it.type) && it.isUsable }.maxByOrNull { (_, it) -> it!!.worth }?.index
+    private fun slotOf(kind: Tool, level: Int, inventory: Inventory): Int? = inventory.contents.withIndex()
+        .filter { (_, it) -> it != null && kind.fits(it, level) }.maxByOrNull { (_, it) -> it!!.worth }?.index
 
-    override fun bestTool(kind: Tool): ItemStack? = inventory()?.let { from -> slotOf(kind, from)?.let { from.getItem(it)?.asOne() } }
+    override fun bestTool(kind: Tool, level: Int): ItemStack? = inventory()?.let { from -> slotOf(kind, level, from)?.let { from.getItem(it)?.asOne() } }
 
-    override fun takeTool(kind: Tool): ItemStack? {
+    override fun takeTool(kind: Tool, level: Int): ItemStack? {
         val inventory = inventory() ?: return null
-        val slot = slotOf(kind, inventory) ?: return null
+        val slot = slotOf(kind, level, inventory) ?: return null
         val there = inventory.getItem(slot)!!.clone()
         inventory.setItem(slot, if (there.amount > 1) there.clone().apply { amount -= 1 } else null)
         return there.asOne()
@@ -311,9 +313,9 @@ internal class Several(
         return left == 0
     }
 
-    override fun bestTool(kind: Tool): ItemStack? = placeWith(kind)?.bestTool(kind)
+    override fun bestTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.bestTool(kind, level)
 
-    override fun takeTool(kind: Tool): ItemStack? = placeWith(kind)?.takeTool(kind)
+    override fun takeTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.takeTool(kind, level)
 
     override fun putTool(tool: ItemStack): Boolean = into.any { it.putTool(tool) }
 

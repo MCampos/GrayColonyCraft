@@ -37,6 +37,9 @@ internal open class Trade(val type: String, val job: Job, val table: String, val
     /** [wanted], the most urgent first, in the order in which material is spent on it. */
     open fun inTurn(wanted: List<Request>): List<Request> = wanted
 
+    /** The same for this trade: at the highest level one can know all its recipes. */
+    fun roomAt(level: Int): Int = if (level >= 5) maxOf(room(level), recipes.size) else room(level)
+
     companion object {
         /** How many recipes one can know at this [level]. */
         fun room(level: Int): Int = 10 shl (level.coerceIn(1, 5) - 1)

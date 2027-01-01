@@ -4,6 +4,10 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Tool
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.skill.anyOf
+import graycolonycraft.skill.hasLimit
+import graycolonycraft.skill.tierOf
+import graycolonycraft.skill.words
 
 /** Says of the workers of one feature which of them work by hand because they have no tool: under Requests, and beside them in the menu. */
 internal class ByHand(private val shared: Shared) {
@@ -19,24 +23,24 @@ internal class ByHand(private val shared: Shared) {
     /** [crew] with what is said here. */
     fun with(crew: Running): Running = object : Running by crew {
         override fun requests(colony: Colony): List<Request> = crew.requests(colony) + shared.colonies.buildingsOf(colony).flatMap { building ->
-            lackingIn(building).groupingBy { it }.eachCount()
-                .map { (tool, count) -> Request(plainest(tool), count, "the ${shared.builds.title(building)}. Any ${nameOf(tool)} will do", building, tool) }
+            // Those who may use the same tools ask together.
+            lackingIn(building).groupBy { it.lackingTool!! to tierOf(it.toolLevel) }.map { (which, all) ->
+                val (tool, level) = which
+                val why = all.mapNotNull { it.tooGood }.distinct().joinToString("") { ". $it" }
+                Request(plainest(tool), all.size, "the ${shared.builds.title(building)}. ${anyOf(tool, level)}$why", building, tool, level = level)
+            }
         }
 
         override fun about(colonist: Colonist): List<String> {
             val person = shared.people.personOf(colonist)
-            val tool = workers.find { (_, worker) -> worker.isDoneBy(person) }?.second?.lackingTool
-            return crew.about(colonist) + listOfNotNull(tool?.let { (if (it == Tool.FISHING_ROD) "Cannot work" else "By hand") + ": it has no ${nameOf(it)}" })
+            val worker = workers.find { (_, worker) -> worker.isDoneBy(person) }?.second
+            val tool = worker?.lackingTool ?: return crew.about(colonist)
+            return crew.about(colonist) + listOfNotNull((if (tool == Tool.FISHING_ROD) "Cannot work" else "By hand") + ": it has no ${tool.words}", worker.tooGood)
         }
     }
 
-    private fun lackingIn(building: Building): List<Tool> = workers.filter { (its, _) -> its.id == building.id }.mapNotNull { it.second.lackingTool }
-
-    private fun nameOf(tool: Tool) = tool.name.lowercase().replace('_', ' ')
+    private fun lackingIn(building: Building): List<Labourer> = workers.filter { (its, worker) -> its.id == building.id && worker.lackingTool != null }.map { it.second }
 
     /** The one that everybody can make. */
-    private fun plainest(tool: Tool) = when (tool) {
-        Tool.BOW, Tool.FISHING_ROD, Tool.SHEARS -> tool.name.lowercase()
-        else -> "wooden_${tool.name.lowercase()}"
-    }
+    private fun plainest(tool: Tool) = (if (tool.hasLimit) "wooden_" else "") + tool.name.lowercase()
 }

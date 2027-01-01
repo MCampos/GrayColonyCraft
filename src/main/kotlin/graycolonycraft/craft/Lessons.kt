@@ -26,7 +26,7 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
 
     private fun Building.title() = shared.builds.title(this)
 
-    private fun roomIn(hut: Building) = Trade.room(hut.workingLevel)
+    private fun roomIn(hut: Building) = trade.roomAt(hut.workingLevel)
 
     // ---- Its page
 
