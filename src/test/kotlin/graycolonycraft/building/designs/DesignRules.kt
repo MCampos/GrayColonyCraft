@@ -251,22 +251,28 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
         }
     }
 
+    /** How light it is at night in each cell that any light gets to. */
+    protected fun Blueprint.light(): Map<Cell, Int> {
+        val light = mutableMapOf<Cell, Int>()
+        for ((cell, part) in parts) SHINES[part.block]?.let { light[cell] = it }
+        val open = ArrayDeque(light.keys)
+        while (open.isNotEmpty()) {
+            val from = open.removeFirst()
+            val next = light.getValue(from) - 1
+            for (cell in directions.map { from + it }) {
+                if (!isNear(cell) || isShut(cell) || next <= (light[cell] ?: 0)) continue
+                light[cell] = next
+                open += cell
+            }
+        }
+        return light
+    }
+
     /** A monster needs a whole block below it, two free cells, and no light at all from a block. */
     @Test
     fun `under every roof there is light, so that no monster appears`() {
         for (one in levels) {
-            val light = mutableMapOf<Cell, Int>()
-            for ((cell, part) in one.parts) SHINES[part.block]?.let { light[cell] = it }
-            val open = ArrayDeque(light.keys)
-            while (open.isNotEmpty()) {
-                val from = open.removeFirst()
-                val next = light.getValue(from) - 1
-                for (cell in directions.map { from + it }) {
-                    if (!one.isNear(cell) || one.isShut(cell) || next <= (light[cell] ?: 0)) continue
-                    light[cell] = next
-                    open += cell
-                }
-            }
+            val light = one.light()
             for (cell in one.cells.filter { it.y > 0 && one.isOpen(it) && one.isOpen(it + Cell(0, 1, 0)) }) {
                 val floor = one.parts[cell + BELOW] ?: continue
                 val holds = isWhole(floor.block) || floor.states["type"] == "top" || floor.states["half"] == "top"

@@ -132,11 +132,10 @@ class NewDesignsTest : DesignRules(new.groupBy { it.name to it.style }.values.to
     @Test
     fun `the ground below a roof is lit too, and there is no earth for animals`() {
         for (one in new) {
-            val lamps = one.parts.filterValues { it.block == "lantern" || it.block == "wall_torch" }.keys
+            val light = one.light()
             for (cell in one.cells.filter { it.y == 0 && one.isOpen(it) && one.isOpen(it + Cell(0, 1, 0)) }) {
                 if ((1 until one.height).none { Cell(cell.x, it, cell.z) in one.parts }) continue
-                // Around a corner it is a little further, so less than a lamp reaches.
-                assertTrue(lamps.any { abs(it.x - cell.x) + abs(it.y - cell.y) + abs(it.z - cell.z) <= 10 }, "${one.label}: it is dark at $cell")
+                assertTrue(cell in light, "${one.label}: it is dark at $cell")
             }
             assertTrue(one.parts.values.none { it.block == "dirt" || it.block == "grass_block" }, one.label)
         }
