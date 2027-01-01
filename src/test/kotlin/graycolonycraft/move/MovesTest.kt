@@ -16,11 +16,16 @@ import graycolonycraft.building.BuildingItem
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Cell
 import graycolonycraft.building.Look
+import graycolonycraft.building.OtherLevel
+import graycolonycraft.building.Part
+import graycolonycraft.building.Piece
+import graycolonycraft.building.Side
 import graycolonycraft.building.Site
 import graycolonycraft.building.Step
 import graycolonycraft.building.Styles
 import graycolonycraft.building.TakingDown
 import graycolonycraft.building.isOf
+import graycolonycraft.building.itemOf
 import graycolonycraft.command.STEP
 import graycolonycraft.feature.Features
 import graycolonycraft.feature.Shared
@@ -37,6 +42,7 @@ import org.bukkit.event.block.Action
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.Chunk
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
@@ -870,6 +876,605 @@ class MovesTest : HallTest() {
         untilGone(row(new.id)!!)
         assertEquals(Material.BARREL, barrel.type)
         assertEquals(listOf(sword("Mine")), (barrel.getState(false) as Container).inventory.contents.filterNotNull().filterNot { it.isEmpty })
+    }
+
+    // ---- The server ends in the middle of the saving
+
+    private val numbers = listOf("carried", "copies", "emptied")
+
+    /** One chunk as it is on the disk: what is in its containers, and what the move has written into its data. */
+    private inner class Saved(private val chunk: Chunk, private val inventories: List<Inventory>, private val row: UUID) {
+        private val things = inventories.map { one -> one.contents.map { it?.clone() } }
+        private val marks = numbers.associateWith { read(it) }
+
+        private fun key(name: String) = NamespacedKey("graycolonycraft", "${name}_$row")
+
+        private fun read(name: String): Any? = chunk.persistentDataContainer.let {
+            if (name == "copies") it.get(key(name), PersistentDataType.INTEGER_ARRAY)?.toList() else it.get(key(name), PersistentDataType.INTEGER)
+        }
+
+        fun bringBack() {
+            inventories.forEachIndexed { i, one -> things[i].forEachIndexed { slot, stack -> one.setItem(slot, stack?.clone()) } }
+            for ((name, value) in marks) chunk.persistentDataContainer.run {
+                @Suppress("UNCHECKED_CAST")
+                when (value) {
+                    null -> remove(key(name))
+                    is Int -> set(key(name), PersistentDataType.INTEGER, value)
+                    else -> set(key(name), PersistentDataType.INTEGER_ARRAY, (value as List<Int>).toIntArray())
+                }
+            }
+        }
+    }
+
+    /** Every chunk in which one of the two has a container. */
+    private fun saved(row: UUID, vararg buildings: Building): List<Saved> = buildings.flatMap { at ->
+        at.blueprint!!.parts.keys.map { blockAt(at, it) }.mapNotNull { block -> (block.getState(false) as? Container)?.let { block.chunk to (if (it is Chest) it.blockInventory else it.inventory) } }
+    }.groupBy({ it.first.x to it.first.z }, { it }).values.map { all -> Saved(all.first().first, all.map { it.second }, row) }
+
+    /** What the disk was before the move, and what each saving would write. The flag says whether the server waited until it was there. */
+    private class Savings(val before: List<Any>, val after: List<Pair<Boolean, List<Any>>>)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun List<Any>.bringBack() = (this as List<Saved>).forEach { it.bringBack() }
+
+    private fun moveAndWatch(old: Building, new: Building): Savings {
+        // The plugin is off in between, so the containers are as they stay.
+        add(old, new)
+        val before = saved(new.id, old, new)
+        val after = mutableListOf<Pair<Boolean, List<Any>>>()
+        (world as SeeingWorld).onSave = { waits -> if (hasMoved(old)) after += waits to saved(new.id, old, new) }
+        until("moved") { hasMoved(old) && after.isNotEmpty() }
+        (world as SeeingWorld).onSave = {}
+        return Savings(before, after)
+    }
+
+    /** The next start, with the disk as [disk] leaves it. The database has the change-over in any case: it was written before. */
+    private fun startWith(rows: ByteArray, disk: () -> Unit) {
+        restart {
+            file.toFile().writeBytes(rows)
+            disk()
+        }
+        drain()
+        log.clear()
+        tick(2)
+    }
+
+    private fun rows(): ByteArray {
+        var bytes = ByteArray(0)
+        restart { bytes = file.toFile().readBytes() }
+        return bytes
+    }
+
+    /** Some are in the new chests already, so that stacks are put together. */
+    private fun fillSome(new: Building) = chests(new).forEachIndexed { i, chest -> chest.setItem(0, named(Material.DIAMOND, "Gem ${i % 7}", 5)) }
+
+    @ParameterizedTest
+    @ValueSource(strings = [HOUSE, "sawmill", "smeltery", "cookhouse"])
+    fun `wherever the server ends while it writes the chunks, each thing is there once after the next start`(type: String) {
+        begin()
+        val old = building(design(type, 1), spot)
+        val new = building(design(type, 1), there, old.id)
+        bothStand(old, new)
+        chests(old).first().run { for (slot in 0 until minOf(size, 14)) setItem(slot, null) }
+        fillSome(new)
+        val before = things(old, new)
+        val savings = moveAndWatch(old, new)
+        val rows = rows()
+        val wrong = mutableListOf<String>()
+        var last = savings.before
+        for ((i, saving) in savings.after.withIndex()) {
+            val (_, after) = saving
+            assertTrue(after.size in 2..6, "${after.size} chunks")
+            for (written in 0 until (1 shl after.size)) {
+                startWith(rows) {
+                    last.bringBack()
+                    after.filterIndexed { chunk, _ -> written shr chunk and 1 == 1 }.bringBack()
+                }
+                val now = things(old, new)
+                if (now.filterKeys(before::containsKey) != before) wrong += "saving $i, chunks ${written.toString(2)}: ${now.values.sum()} instead of ${before.values.sum()}"
+                tick(20)
+                if (things(old).isNotEmpty() && things(old, new).filterKeys(before::containsKey) != before) wrong += "later: saving $i, chunks ${written.toString(2)}"
+                if (drain().any { "broke off" in it }) wrong += "told: saving $i, chunks ${written.toString(2)}"
+            }
+            last = after
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    @Test
+    fun `wherever the server ends while it writes what was carried a second time, nothing is lost and nothing is there twice`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        bothStand(old, new)
+        chests(old).first().run { for (slot in 0 until 9) setItem(slot, null) }
+        val before = things(old)
+        add(old, new)
+        val savings = mutableListOf<Pair<Boolean, List<Saved>>>()
+        (world as SeeingWorld).onSave = { waits -> if (hasMoved(old)) savings += waits to saved(new.id, old, new) }
+        until("moved") { hasMoved(old) && savings.isNotEmpty() }
+        val first = savings.size
+        // One of them comes to a stack that has just been carried.
+        val late = listOf(named(Material.EMERALD, "Late", 5), named(Material.DIAMOND, "Gem 1", 2))
+        late.forEach { assertTrue(chests(row(new.id)!!).last().addItem(it).isEmpty()) }
+        until("carried again") { things(row(new.id)!!).isEmpty() }
+        (world as SeeingWorld).onSave = {}
+        val all = things(row(old.id)!!)
+        assertEquals(before.values.sum() + 7, all.values.sum())
+        val rows = rows()
+        val wrong = mutableListOf<String>()
+        for (i in first until savings.size) {
+            val after = savings[i].second
+            val last = savings[i - 1]
+            // When nobody has waited for it, each chunk may still be as it was before that.
+            for (from in listOfNotNull(last, if (last.first) null else savings[i - 2])) for (written in 0 until (1 shl after.size)) {
+                startWith(rows) {
+                    from.second.forEach { it.bringBack() }
+                    after.filterIndexed { chunk, _ -> written shr chunk and 1 == 1 }.forEach { it.bringBack() }
+                }
+                val now = things(old, new)
+                // As long as the first saving of the second time is not done, what he has just laid there may not be on the disk at all.
+                val isRight = now == all || i == first && all.keys.all { kind -> now.getOrDefault(kind, 0) in setOf(all.getValue(kind), before[kind] ?: 0) }
+                if (!isRight) wrong += "saving $i from ${savings.indexOf(from)}, chunks ${written.toString(2)}: ${now.values.sum()} instead of ${all.values.sum()}"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+        assertEquals(listOf(true, true, false), savings.drop(first).map { it.first })
+    }
+
+    @Test
+    fun `before anything is taken out of the old chests, the copies are on the disk, and both is in one tick`() {
+        val (old, new) = move()
+        val before = things(old)
+        add(old, new)
+        val seen = mutableListOf<Triple<Boolean, Int, Pair<Int, Int>>>()
+        (world as SeeingWorld).onSave = { waits -> if (hasMoved(old)) seen += Triple(waits, server.currentTick, things(old).values.sum() to things(row(old.id)!!).values.sum()) }
+        until("moved") { hasMoved(old) }
+        val all = before.values.sum()
+        assertEquals(listOf(true to (all to all), false to (0 to all)), seen.map { it.first to it.third })
+        assertEquals(1, seen.map { it.second }.distinct().size)
+    }
+
+    @Test
+    fun `a stack that was changed since is not touched at either place, and the owner reads how many may be there twice`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        bothStand(old, new)
+        val before = things(old)
+        val savings = moveAndWatch(old, new)
+        val rows = rows()
+        for (change in listOf<(ItemStack) -> ItemStack?>({ sword("Another") }, { null }, { it.clone().apply { editMeta { meta -> meta.lore(listOf(text("Old"))) } } })) {
+            startWith(rows) {
+                savings.after.first().second.bringBack()
+                val chest = chests(new).first { chest -> chest.contents.any { it?.type == Material.DIAMOND_SWORD } }
+                val slot = (0 until chest.size).first { chest.getItem(it)?.type == Material.DIAMOND_SWORD }
+                chest.setItem(slot, change(chest.getItem(slot)!!))
+            }
+            // All of the others are known, and the one sword is still at the old place.
+            assertEquals(1, things(old).values.sum())
+            val sword = things(old).keys.single()
+            tick(40)
+            assertEquals(before, things(row(old.id)!!).filterKeys(before::containsKey))
+            assertEquals(1, things(row(old.id)!!)[sword])
+            assertEquals(listOf("The server broke off while the Warehouse moved: 1 items may be there twice."), drain().filter { "broke off" in it })
+        }
+    }
+
+    @Test
+    fun `a stack of another count is not taken for the copy`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        setDown(old)
+        setDown(new)
+        chests(old).first().setItem(3, ItemStack.of(Material.IRON_INGOT, 40))
+        val savings = moveAndWatch(old, new)
+        val rows = rows()
+        startWith(rows) {
+            savings.after.first().second.bringBack()
+            chests(new).flatMap { it.contents.filterNotNull() }.single().amount
+            chests(new).first { !it.isEmpty }.run { setItem(first(Material.IRON_INGOT), ItemStack.of(Material.IRON_INGOT, 30)) }
+        }
+        assertEquals(70, things(old, new).values.sum())
+        assertEquals(40, things(old).values.sum())
+    }
+
+    @Test
+    fun `what he lays into an old chest after the move is no copy, also when it is the same`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        setDown(old)
+        setDown(new)
+        chests(old).first().setItem(3, ItemStack.of(Material.IRON_INGOT, 40))
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        restart { chests(old).first().setItem(3, ItemStack.of(Material.IRON_INGOT, 40)) }
+        tick(60)
+        assertEquals(80, things(old, new).values.sum())
+    }
+
+    @Test
+    fun `when the copies cannot be saved everything stays where it was, and it is tried again`() {
+        val (old, new) = move()
+        val before = things(old)
+        add(old, new)
+        var tries = 0
+        (world as SeeingWorld).onSave = { waits -> if (waits) { tries++; error("the disk is full") } }
+        until("moved") { hasMoved(old) }
+        tick(100)
+        assertEquals(1, tries)
+        assertEquals(before, things(old))
+        assertEquals(emptyMap<ItemStack, Int>(), things(row(old.id)!!))
+        (world as SeeingWorld).onSave = {}
+        tick(LATER_TICKS + 40L)
+        assertEquals(before, things(row(old.id)!!))
+        assertEquals(emptyMap<ItemStack, Int>(), things(old))
+    }
+
+    @Test
+    fun `who lays something into the old chests again and again does not stop the server each time, and nothing is carried unsaved`() {
+        val (old, new) = move()
+        chests(new).forEach { it.clear() }
+        chests(old).forEach { it.clear() }
+        chests(old).last().addItem(sword("First"))
+        add(old, new)
+        val waited = HashSet<Int>()
+        (world as SeeingWorld).onSave = { if (it) waited += server.currentTick }
+        until("moved") { hasMoved(old) }
+        var laid = 1
+        repeat(LATER_TICKS / 20 * 2) {
+            chests(old).lastOrNull()?.let { chest -> if (chest.addItem(named(Material.EMERALD, "More", 1)).isEmpty()) laid++ }
+            tick(20)
+            assertEquals(laid, things(old, new).values.sum())
+        }
+        assertTrue(waited.size in 3..4, "$waited")
+    }
+
+    // ---- Blocks of two levels
+
+    /** As a builder does it: first what has no place any more, and then the first [count] steps. */
+    private fun raise(at: Building, from: Blueprint, to: Blueprint, count: Int) {
+        from.parts.keys.filter { it !in to.parts }.forEach { blockAt(at, it).type = Material.AIR }
+        to.steps.filter { step -> step.parts.any { (cell, part) -> !blockAt(at, cell).isOf(part) } }.take(count).forEach { step ->
+            step.parts.forEach { (cell, part) -> blockAt(at, cell).setBlockData(server.createBlockData(at.site.blockString(part)), false) }
+        }
+    }
+
+    private fun blocksIn(at: Building, design: Blueprint) = design.cells.map { blockAt(at, it) }.filterNot { it.isEmpty }
+
+    /** What the blocks that stand there are worth, without the core. What may be of both levels is of [high]: a bed stands where a slab may be one too. */
+    private fun worthAt(at: Building, high: Blueprint, low: Blueprint): Map<Material, Int> {
+        fun standing(design: Blueprint) = design.steps.filter { it !== design.core && it.item != "water_bucket" && blockAt(at, it.cell).isOf(it.parts.getValue(it.cell)) }
+        return (standing(high) + standing(low).filterNot { blockAt(at, it.cell).isOf(high.parts[it.cell]) }).groupingBy { Material.matchMaterial(it.item)!! }.eachCount()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [10, 50, 90])
+    fun `called off while blocks of the next level stand, those of both are taken down, and each comes back once`(percent: Int) {
+        begin()
+        val (low, high) = design("sawmill", 2) to design("sawmill", 3)
+        val old = building(high, spot)
+        val new = building(low, there, old.id)
+        bothStand(old, new)
+        hutChest().clear()
+        add(old, new)
+        until("ordered") { row(new.id)!!.level == 3 }
+        // In many cells both have a block, and not the same one.
+        assertTrue(high.parts.count { (cell, part) -> low.parts[cell].let { it != null && it.block != part.block } } > 10)
+        val changes = high.steps.count { step -> step.parts.any { (cell, part) -> low.parts[cell]?.block != part.block } }
+        raise(new, low, high, changes * percent / 100)
+        val worth = worthAt(new, high, low)
+        hutChest().clear()
+        assertNull(builds.callOff(row(new.id)!!))
+        until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        untilGone(new)
+        assertEquals(emptyList<Block>(), blocksIn(new, high))
+        assertEquals(worth, inHut())
+        assertTrue(drain().any { "is taken down." in it && "because" !in it })
+    }
+
+    /** The walls are of the next level by then, and some of the roof is of the old one. */
+    @Test
+    fun `a Sawmill that is called off at step 136 of 212 of level 3 goes as a whole, and nobody reads that something of it is not his`() {
+        begin()
+        val (low, high) = design("sawmill", 2) to design("sawmill", 3)
+        val old = building(high, spot)
+        val new = building(low, there, old.id)
+        bothStand(old, new)
+        hutChest().clear()
+        add(old, new)
+        until("ordered") { row(new.id)!!.level == 3 }
+        fun stand() = high.steps.count { step -> step.parts.all { (cell, part) -> blockAt(new, cell).isOf(part) } }
+        raise(new, low, high, 0)
+        raise(new, low, high, 136 - stand())
+        assertEquals(136 to 212, stand() to high.steps.size)
+        val roof = low.parts.count { (cell, part) -> blockAt(new, cell).isOf(part) && high.parts[cell].let { it != null && it.block != part.block } }
+        assertEquals(14, roof)
+        val worth = worthAt(new, high, low)
+        hutChest().clear()
+        drain()
+        assertNull(builds.callOff(row(new.id)!!))
+        until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        untilGone(new)
+        assertEquals(emptyList<Block>(), blocksIn(new, high))
+        assertEquals(worth, inHut())
+        val said = drain()
+        assertTrue("What stood at the other place of the Sawmill is taken down." in said, "$said")
+        assertTrue(said.none { TakingDown.CARRIES in it }, "$said")
+    }
+
+    private fun put(block: Block, data: String) = block.setBlockData(server.createBlockData("minecraft:$data"), false)
+
+    /** A bed of the first versions lies where the design has two pieces of furniture by now. */
+    @Test
+    fun `an old bed comes back as one bed, and not as the furniture that the design has there`() {
+        begin()
+        val design = design("residence", 1)
+        // The design turns with the building, and so does the bed in it.
+        val feet = listOf(Cell(1, 1, 4), Cell(5, 1, 4)).filter { foot -> listOf(foot, foot + Cell(0, 0, 1)).all { "white_bed" in design.parts.getValue(it).alsoFine } }
+        val later = design("residence", 4)
+        val (level, all) = if (feet.isNotEmpty()) design to feet else later to later.parts.keys.filter { foot -> "white_bed" in later.parts.getValue(foot).alsoFine && later.parts[foot + Cell(0, 0, 1)]?.let { "white_bed" in it.alsoFine } == true }
+        assertTrue(all.isNotEmpty())
+        val old = building(level, spot)
+        val new = building(level, there, old.id)
+        bothStand(old, new)
+        chests(old).forEach { it.clear() }
+        val worth = worthOf(level.steps, level).toMutableMap()
+        for (foot in all) {
+            for ((cell, half) in listOf(foot to "foot", foot + Cell(0, 0, 1) to "head")) {
+                put(blockAt(old, cell), "white_bed[facing=south,part=$half]")
+                worth.merge(Material.matchMaterial(level.steps.single { it.cell == cell }.item)!!, -1, Int::plus)
+            }
+            worth.merge(Material.WHITE_BED, 1, Int::plus)
+        }
+        hutChest().clear()
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        val left = row(new.id)!!
+        untilGone(left)
+        assertEquals(emptyList<Block>(), blocksIn(left, level))
+        assertEquals(worth.filterValues { it > 0 }, inHut())
+        assertTrue(world.entities.filterIsInstance<Item>().isEmpty())
+    }
+
+    @Test
+    fun `both halves of a bed in cells of two steps go at once, whichever comes first`() {
+        begin()
+        val level = design("residence", 4)
+        val foot = level.parts.keys.first { foot -> "white_bed" in level.parts.getValue(foot).alsoFine && level.parts[foot + Cell(0, 0, 1)]?.let { "white_bed" in it.alsoFine } == true }
+        for (first in listOf(foot, foot + Cell(0, 0, 1))) {
+            val at = building(level, spot)
+            setDown(at)
+            put(blockAt(at, foot), "white_bed[facing=south,part=foot]")
+            put(blockAt(at, foot + Cell(0, 0, 1)), "white_bed[facing=south,part=head]")
+            val down = TakingDown(at.site, level)
+            val step = level.steps.single { it.cell == first }
+            assertEquals("white_bed", step.itemOf(blockAt(at, first)))
+            assertNull(down.take(world, step, player))
+            assertTrue(blockAt(at, foot).isEmpty && blockAt(at, foot + Cell(0, 0, 1)).isEmpty)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["anvil", "chipped_anvil", "damaged_anvil"])
+    fun `an anvil comes back as used as it is`(type: String) {
+        begin()
+        val level = Features.designs.getValue("blacksmiths_hut").first { design -> design.style == Blueprint.STYLE && design.parts.values.any { it.block == "anvil" } }
+        val old = building(level, spot)
+        val new = building(level, there, old.id)
+        bothStand(old, new)
+        chests(old).forEach { it.clear() }
+        put(blockAt(old, level.parts.entries.single { it.value.block == "anvil" }.key), type)
+        hutChest().clear()
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        untilGone(row(new.id)!!)
+        val anvils = listOf(Material.ANVIL, Material.CHIPPED_ANVIL, Material.DAMAGED_ANVIL).associateWith { inHut()[it] ?: 0 }
+        assertEquals(mapOf(Material.matchMaterial(type)!! to 1), anvils.filterValues { it > 0 })
+    }
+
+    private fun small(level: Int, vararg rows: String) = Blueprint(
+        "shop", listOf(rows.toList()),
+        mapOf(
+            'C' to Piece(Part("chest")), 'd' to Piece(Part("dirt", alsoFine = setOf("grass_block", "farmland"))), 's' to Piece(Part("stone")),
+            'B' to Piece(mapOf(Cell(0, 0, 0) to Part("white_bed", mapOf("part" to "foot"), Side.AWAY), Cell(0, 0, 1) to Part("white_bed", mapOf("part" to "head"), Side.AWAY))),
+            'Z' to Piece(Part("anvil", alsoFine = setOf("chipped_anvil", "damaged_anvil"))), 'S' to Piece(Part("oak_slab", alsoFine = setOf("white_bed"))),
+        ),
+        core = 'C', level = level,
+    )
+
+    /** What a job brings back that goes from [from] to [to], or takes [from] away without one. */
+    private fun bringsBack(from: Blueprint, to: Blueprint?, vararg there: Pair<Cell, String>): Map<Material, Int> {
+        begin()
+        val site = Site(position(spot), Look.SOUTH)
+        fun at(cell: Cell) = site.at(cell).let { world.getBlockAt(it.x, it.y, it.z) }
+        from.parts.forEach { (cell, part) -> at(cell).setBlockData(server.createBlockData(site.blockString(part)), false) }
+        there.forEach { (cell, data) -> put(at(cell), data) }
+        hutChest().clear()
+        hutChest().addItem(ItemStack.of(Material.STONE, 10))
+        val store = Stores(colonies).of(world, colonies.buildingsOf(colony).single { it.type == "builders_hut" })!!
+        var done = false
+        val down = if (to == null) TakingDown(site, from) else null
+        val job = BuildJob(plugin, player.uniqueId, to ?: from, site, { Supply.From(store) }, { _, _, _ -> InstantBuilder }, {}, { done = true }, old = if (to == null) null else from, down = down)
+        job.start()
+        repeat(40) { if (!done) tick(STEP) }
+        job.stop()
+        assertTrue(world.entities.filterIsInstance<Item>().isEmpty())
+        return inHut() - Material.STONE
+    }
+
+    /** One row where the next level has something else, one where it has nothing. */
+    @ParameterizedTest
+    @ValueSource(strings = ["replaced", "left over", "taken down"])
+    fun `a used anvil and earth come back right at an upgrade and at a move`(how: String) {
+        val low = small(1, "CdddZZ")
+        val high = when (how) { "replaced" -> small(2, "Csssss"); "left over" -> small(2, "C....."); else -> null }
+        val back = bringsBack(low, high, Cell(1, 0, 0) to "grass_block", Cell(2, 0, 0) to "farmland", Cell(4, 0, 0) to "chipped_anvil", Cell(5, 0, 0) to "damaged_anvil")
+        assertEquals(mapOf(Material.DIRT to 3, Material.CHIPPED_ANVIL to 1, Material.DAMAGED_ANVIL to 1), back)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["replaced", "left over", "taken down"])
+    fun `a bed in two cells comes back once at an upgrade and at a move`(how: String) {
+        val back = bringsBack(
+            small(1, "C.S", "..S"), when (how) { "replaced" -> small(2, "C.s", "..s"); "left over" -> small(2, "C..", "..."); else -> null },
+            Cell(2, 0, 0) to "white_bed[facing=south,part=foot]", Cell(2, 0, 1) to "white_bed[facing=south,part=head]",
+        )
+        assertEquals(mapOf(Material.WHITE_BED to 1), back)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["s..", "..s"])
+    fun `a bed of the design comes back once when the next level needs one half of its place`(rows: String) {
+        val (foot, head) = rows.map { it.toString() }.let { it.first() to it.last() }
+        assertEquals(mapOf(Material.WHITE_BED to 1), bringsBack(small(1, "C.B", "..."), small(2, "C.$foot", "..$head")))
+    }
+
+    /** Somebody has put it there. One half cannot stay without the other. */
+    @ParameterizedTest
+    @ValueSource(strings = ["replaced", "left over", "taken down"])
+    fun `a bed that reaches out of the building stays whole`(how: String) {
+        val halves = listOf(Cell(2, 0, 0) to "white_bed[facing=south,part=foot]", Cell(2, 0, 1) to "white_bed[facing=south,part=head]")
+        val back = bringsBack(
+            small(1, "C.S"), when (how) { "replaced" -> small(2, "C.s"); "left over" -> small(2, "C.."); else -> null }, *halves.toTypedArray(),
+        )
+        assertEquals(emptyMap<Material, Int>(), back)
+        for ((cell, data) in halves) assertEquals("minecraft:$data", Site(position(spot), Look.SOUTH).at(cell).let { world.getBlockAt(it.x, it.y, it.z) }.blockData.asString.replace("occupied=false,", ""))
+    }
+
+    /** In the designs there is no such upgrade, or this would say where. */
+    @Test
+    fun `no upgrade takes the place of an anvil or of an old bed`() {
+        val taken = Features.designs.values.flatten().groupBy { it.name to it.style }.values.flatMap { all ->
+            all.sortedBy { it.level }.zipWithNext().flatMap { (low, high) ->
+                low.parts.filter { (cell, part) -> part.alsoFine.isNotEmpty() && part.block != "dirt" && high.parts[cell].let { next -> next == null || (part.alsoFine + part.block).any { it != next.block && it !in next.alsoFine } } }
+                    .filterNot { (cell, _) -> high.parts[cell]?.block == "white_bed" }.map { (cell, part) -> "${high.name}, ${high.style}, ${high.level}: ${part.block} at $cell" }
+            }
+        }
+        assertEquals(emptyList<String>(), taken)
+    }
+
+    @Test
+    fun `in the middle of each level of each kind that moves, in every style, all that stands is taken down`() {
+        begin()
+        val fractions = listOf(0.5, 0.1, 0.9, 0.3, 0.7)
+        var i = 0
+        for (type in movableTypes().sorted()) for (high in Features.designs.getValue(type).filter { it.level > 1 }) {
+            val low = design(type, high.level - 1, high.style)
+            // Chests keep their place and their kind, or what lies in them would not be found.
+            low.parts.filterValues { it.block in setOf("chest", "barrel") }.forEach { (cell, part) -> assertEquals(part.block, high.parts[cell]?.block, "$type ${high.style} ${high.level} $cell") }
+            val at = building(high, there)
+            high.cells.forEach { blockAt(at, it).type = Material.AIR }
+            low.steps.forEach { step -> step.parts.forEach { (cell, part) -> blockAt(at, cell).setBlockData(server.createBlockData(at.site.blockString(part)), false) } }
+            val what = "$type, ${high.style}, to level ${high.level}"
+            raise(at, low, high, (high.steps.count { step -> step.parts.any { (cell, part) -> low.parts[cell]?.block != part.block } } * fractions[i++ % fractions.size]).toInt())
+            val down = TakingDown(at.site, high, listOf(OtherLevel(low)))
+            // Each block that stands belongs to one step, and to no other.
+            val theirs = down.steps.flatMap { step -> down.cellsOf(world, step) }
+            assertEquals(theirs.size, theirs.toSet().size, what)
+            assertEquals(blocksIn(at, high).size, theirs.size, what)
+            val worth = worthAt(at, high, low)
+            assertEquals(worth, down.steps.filter { it !== high.core && it.item != "water_bucket" && it.cell in down.cellsOf(world, it) }.groupingBy { Material.matchMaterial(it.item)!! }.eachCount(), what)
+        }
+        assertTrue(i >= 12 * 3, "$i")
+    }
+
+    @Test
+    fun `what the builder has set of a cancelled upgrade goes too when the building moves, and what the owner has put there stays`() {
+        begin()
+        val (low, high) = design("sawmill", 1) to design("sawmill", 2)
+        val old = building(low, spot)
+        setDown(old)
+        add(old)
+        until("nothing is ordered") { builds.inTurn(colony).isEmpty() }
+        hutChest().clear()
+        builds.upgrade(world, row(old.id)!!, { error(it) }) {}
+        until("ordered") { row(old.id)!!.level == 2 }
+        val changes = high.steps.count { step -> step.parts.any { (cell, part) -> low.parts[cell]?.block != part.block } }
+        raise(old, low, high, changes / 2)
+        hutChest().clear()
+        assertNull(builds.cancel(colony))
+        assertEquals(1, row(old.id)!!.level)
+        // The cancelling gives nothing back.
+        assertEquals(emptyMap<Material, Int>(), inHut())
+        until("written") { builds.isWritten(row(old.id)!!) }
+        // One more of the next level, but by himself: the highest one, which lies on nothing of his.
+        val own = high.steps.filter { step -> step.parts.size == 1 && step.cell !in low.parts && blockAt(old, step.cell).isEmpty && Material.matchMaterial(step.item)!!.isSolid }.maxBy { it.cell.y }
+        val worth = worthAt(old, high, low)
+        blockAt(old, own.cell).setBlockData(server.createBlockData(old.site.blockString(own.parts.getValue(own.cell))), false)
+        val new = building(low, there, old.id)
+        setDown(new)
+        add(new)
+        hutChest().clear()
+        until("moved") { hasMoved(old) }
+        untilGone(row(new.id)!!)
+        assertEquals(listOf(blockAt(old, own.cell)), blocksIn(old, high))
+        assertEquals(worth, inHut())
+        assertTrue(world.persistentDataContainer.keys.none { it.key.startsWith("cancelled_") })
+    }
+
+    @Test
+    fun `after a cancelled upgrade that was done later, nothing of it is remembered`() {
+        begin()
+        val (low, high) = design("sawmill", 1) to design("sawmill", 2)
+        val old = building(low, spot)
+        setDown(old)
+        add(old)
+        until("nothing is ordered") { builds.inTurn(colony).isEmpty() }
+        fun isRemembered() = world.persistentDataContainer.keys.any { it.key.startsWith("cancelled_") }
+        fun upgrade() {
+            builds.upgrade(world, row(old.id)!!, { error(it) }) {}
+            until("ordered") { row(old.id)!!.level == 2 }
+        }
+        hutChest().clear()
+        upgrade()
+        raise(old, low, high, 20)
+        assertNull(builds.cancel(colony))
+        assertTrue(isRemembered())
+        upgrade()
+        raise(old, low, high, high.steps.size)
+        until("finished") { row(old.id)!!.state == BuildingState.FINISHED }
+        assertFalse(isRemembered())
+    }
+
+    @Test
+    fun `a mark of a calling off that never was does nothing, and goes when the level is finished`() {
+        begin()
+        val (low, high) = design("sawmill", 1) to design("sawmill", 2)
+        val old = building(high, spot)
+        val new = building(low, there, old.id)
+        bothStand(old, new)
+        chests(old).forEach { it.clear() }
+        add(old, new)
+        until("ordered") { row(new.id)!!.level == 2 }
+        val key = NamespacedKey("graycolonycraft", "called_off_${new.id}")
+        // The server ended after it was saved, and before the database heard of it.
+        restart { world.persistentDataContainer.set(key, PersistentDataType.BYTE, 1) }
+        tick(40)
+        assertEquals(BuildingState.UNDER_CONSTRUCTION, row(new.id)!!.state)
+        assertTrue(blocksIn(new, low).size >= low.parts.size - low.parts.keys.count { it !in high.parts })
+        raise(new, low, high, high.steps.size)
+        until("finished") { row(new.id)!!.state == BuildingState.FINISHED }
+        assertFalse(world.persistentDataContainer.has(key))
+    }
+
+    @Test
+    fun `the calling off is marked on the disk before the database knows of it, and it goes on after a crash right then`() {
+        begin()
+        val (low, high) = design("sawmill", 1) to design("sawmill", 2)
+        val old = building(high, spot)
+        val new = building(low, there, old.id)
+        bothStand(old, new)
+        hutChest().clear()
+        add(old, new)
+        until("ordered") { row(new.id)!!.level == 2 }
+        val key = NamespacedKey("graycolonycraft", "called_off_${new.id}")
+        val marked = mutableListOf<Pair<Boolean, BuildingState>>()
+        (world as SeeingWorld).onSave = { waits -> if (waits) marked += world.persistentDataContainer.has(key) to row(new.id)!!.state }
+        assertNull(builds.callOff(row(new.id)!!))
+        assertEquals(listOf(true to BuildingState.UNDER_CONSTRUCTION), marked)
     }
 
     @Test

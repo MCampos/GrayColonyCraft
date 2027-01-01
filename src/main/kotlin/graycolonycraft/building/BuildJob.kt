@@ -9,6 +9,7 @@ import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.Container
+import org.bukkit.block.data.type.Bed
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
@@ -235,7 +236,7 @@ class BuildJob internal constructor(
             return
         }
         looks = 0
-        if (down != null && !hasRoomFor(step!!, from as? Supply.From)) return
+        if (down != null && !hasRoomFor(world, step!!, from as? Supply.From)) return
         if (piece != null) return ground!!.work(this, piece, from as Supply.From)
         step!!
         val request = ++requests
@@ -327,17 +328,20 @@ class BuildJob internal constructor(
             return waitFor("$who in the way at $at")
         }
         val from = supplyFor(world, step) ?: return
+        oldBedIn(world, step, replaced)?.let { return takeOldBed(world, player, from, it) }
+        val places = step.parts.keys.map { world.blockAt(site.at(it)) }
         if (replaced.isNotEmpty()) {
             // Who may build here may not always take away.
-            val refused = whyNotTakeAway(replaced.map { world.blockAt(site.at(it)) }, player, step.parts.keys.map { world.blockAt(site.at(it)) })
+            val refused = whyNotTakeAway(replaced.map { world.blockAt(site.at(it)) }, player, places)
             // A listener may have stopped the job.
             if (over) return
             if (refused != null) return waitFor(refused, SLOW_TICKS)
         }
+        val worth = replaced.map { itemAt(world, it, old?.steps.orEmpty()) }
         val failure = world.place(site, step, player, (from as? Supply.From)?.let { builder?.hands ?: it.store })
         if (failure == null) {
             done = done?.plus(1)
-            replaced.forEach { giveBack(world, from, it) }
+            worth.forEach { giveBack(world, from, it) }
             // A crash had lost it, or a command has taken it away.
             if (step === blueprint.core) BuildingItem.markBlock(world.blockAt(site.at(step.cell)), blueprint)
         }
@@ -366,12 +370,14 @@ class BuildJob internal constructor(
         val from = supplyFor(world, step) ?: return
         if (down == null) step.parts.keys.map { world.blockAt(site.at(it)) }.find { it.getState(false) is Container }
             ?.let { return waitFor("${it.describe()} is in the way") }
-        if (down != null && !hasRoomFor(step, from as? Supply.From)) return
-        val there = step.parts.filter { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) }.keys
+        if (down != null && !hasRoomFor(world, step, from as? Supply.From)) return
+        val there = down?.cellsOf(world, step) ?: step.parts.filter { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) }.keys
+        if (down == null) oldBedIn(world, step, there)?.let { return takeOldBed(world, player, from, it) }
+        val worth = there.associateWith { itemAt(world, it, if (down != null) listOf(step) else old?.steps.orEmpty()) }
         val failure = if (down != null) down.take(world, step, player) else takeDown(there.map { world.blockAt(site.at(it)) }, player)
         val back = there.find { world.blockAt(site.at(it)).isOf(step.parts[it]) }
         // The core was worth a building item, and the other place has got its core for that.
-        if (failure == null && (down == null || step !== blueprint.core)) there.forEach { if (it != back) giveBack(world, from, it) }
+        if (failure == null && (down == null || step !== blueprint.core)) there.forEach { if (it != back) giveBack(world, from, worth[it]) }
         if (over) return
         if (failure != null) return waitFor(failure, SLOW_TICKS)
         if (back != null) return waitFor("the block at ${world.blockAt(site.at(back)).place()} did not go away", SLOW_TICKS)
@@ -380,12 +386,37 @@ class BuildJob internal constructor(
         nextTryIn(untilNextStep(builder?.diggingSpeed))
     }
 
+    /** Which of [cells] has a bed that one step did not put there, or that is not in the places of [step] as a whole. Without one half the other breaks off and drops. */
+    private fun oldBedIn(world: World, step: Step, cells: Collection<Cell>): Cell? {
+        val places = step.parts.keys.map { world.blockAt(site.at(it)) }
+        return cells.find { cell ->
+            val block = world.blockAt(site.at(cell))
+            block.blockData is Bed && (block.type.key.key != old?.parts?.get(cell)?.block || listOf(block).withWholeBeds().any { it !in places })
+        }
+    }
+
+    /** It goes as a whole and comes back once. What is to be in its place comes with the next try. */
+    private fun takeOldBed(world: World, player: Player, from: Supply, cell: Cell) {
+        val blocks = listOf(world.blockAt(site.at(cell))).withWholeBeds()
+        val ours = old?.parts.orEmpty().filter { (one, part) -> world.blockAt(site.at(one)).isOf(part) }.keys.map { world.blockAt(site.at(it)) }
+        blocks.find { it !in ours }?.let { return waitFor("${it.describe()} reaches out of the building") }
+        val worth = blocks.first().type.key.key
+        val failure = takeDown(blocks, player)
+        if (failure == null) giveBack(world, from, worth)
+        if (over) return
+        if (failure != null) waitFor(failure, SLOW_TICKS) else nextTryIn(untilNextStep(builder?.diggingSpeed))
+    }
+
+    /** What comes back for the block at [cell] when one of [steps] has put it there. Null: nothing, as for the upper half of a door, and for water. */
+    private fun itemAt(world: World, cell: Cell, steps: List<Step>): String? =
+        steps.find { it.cell == cell }?.itemOf(world.blockAt(site.at(cell)))?.takeIf { it != "water_bucket" }
+
     /**
-     * What stood at [cell] of the [old] design is gone. Its item goes into the hands of the builder, who brings it to the chest later or uses it
-     * again. When they are full or there are none it goes to who pays, and drops at the core when it does not fit. Of water nothing is left.
+     * What was worth [name] is gone. That goes into the hands of the builder, who brings it to the chest later or uses it
+     * again. When they are full or there are none it goes to who pays, and drops at the core when it does not fit.
      */
-    private fun giveBack(world: World, to: Supply, cell: Cell) {
-        val item = (down?.steps ?: old?.steps)?.find { it.cell == cell }?.item?.takeIf { it != "water_bucket" }?.let(::plain) ?: return
+    private fun giveBack(world: World, to: Supply, name: String?) {
+        val item = name?.let(::plain) ?: return
         // A listener of the event may have stopped the job. Then there is no builder any more.
         builder?.hands?.takeIf { it.hasRoom(item.type) }?.let { return it.addKnown(item.type, 1) }
         val left = if (to is Supply.From) to.store.put(item.type, 1) else 1
@@ -393,9 +424,9 @@ class BuildJob internal constructor(
     }
 
     /** Whether the item of [step] has somewhere to go, so that nothing drops. False: the builder empties his hands first, or waits for room. */
-    private fun hasRoomFor(step: Step, from: Supply.From?): Boolean {
+    private fun hasRoomFor(world: World, step: Step, from: Supply.From?): Boolean {
         if (from == null || step === blueprint.core || step.item == "water_bucket") return true
-        val type = plain(step.item).type
+        val type = plain(step.itemOf(world.blockAt(site.at(step.cell)))).type
         val hands = builder?.hands
         if (hands?.hasRoom(type) ?: from.store.hasRoom(type)) return true
         val chest = hands?.let { from.store.into.find { one -> hands.contents.keys.any(one::hasRoom) } }?.let { from.store.at(it.chest) }
