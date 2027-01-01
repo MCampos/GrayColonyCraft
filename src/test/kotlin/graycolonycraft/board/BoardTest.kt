@@ -51,6 +51,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /** The Status Board through the whole plugin. Its shelf comes to 100, 70, -30, in chunk 6, -2. */
@@ -236,7 +237,12 @@ internal class BoardTest : HallTest() {
         found()
         finishHut()
         val hut = other("builders_hut")
-        val houses = listOf(60, 75, 90).map { other("residence").run { copy(corner = corner.copy(x = it, z = -50)) } }
+        // A millisecond between them, as between all orders of a player. Within the same one their numbers would go by chance.
+        val first = Instant.now().truncatedTo(ChronoUnit.MILLIS)
+        val houses = listOf(60, 75, 90).mapIndexed { i, x ->
+            val at = first.plusMillis(i.toLong())
+            other("residence").run { copy(corner = corner.copy(x = x, z = -50), createdAt = at, orderedAt = at) }
+        }
         stand(1, hut, *houses.toTypedArray())
         restart { sql { it.execute("UPDATE building SET state = 'UNDER_CONSTRUCTION' WHERE type = 'residence'") } }
         look()
