@@ -277,7 +277,7 @@ class BuildingBlockTest : PlacingTest() {
         tick(1)
         player.simulateInventoryClick(view, ClickType.LEFT, BUTTON_CONFIRM)
         tick(1)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         supply()
         tick(STEP)
         assertNull(said())
@@ -298,7 +298,7 @@ class BuildingBlockTest : PlacingTest() {
         press(BUTTON_CONFIRM)
         assertEquals(listOf("none"), known)
         assertEquals(listOf(0), seeing.saved)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         // Nobody has to be there any more when it is stored.
         assertEquals(listOf(0), seeing.saved)
     }
@@ -321,7 +321,7 @@ class BuildingBlockTest : PlacingTest() {
         }
         press(BUTTON_CONFIRM)
         if (what == "moved" || what == "creative") {
-            assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+            assertTrue(next(player).startsWith("The Builder's Hut is being built"))
             assertEquals(Material.CHEST, spot.type)
         } else {
             assertEquals("You have no Builder's Hut with you.", said())
@@ -378,7 +378,7 @@ class BuildingBlockTest : PlacingTest() {
         take()
         use()
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         supply()
         tick(STEP * 71)
         assertEquals("Your Builder's Hut is finished.", said())

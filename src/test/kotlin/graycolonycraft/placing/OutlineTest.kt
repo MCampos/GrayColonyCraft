@@ -204,7 +204,7 @@ class OutlineTest : PlacingTest() {
         player.inventory.setItemInOffHand(BuildingItem.of(hut))
         use(hand = EquipmentSlot.OFF_HAND)
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         assertEquals(0, carried())
     }
 

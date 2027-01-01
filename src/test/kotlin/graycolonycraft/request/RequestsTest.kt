@@ -66,7 +66,7 @@ internal class RequestsTest : HallTest() {
     private fun orderWarehouse() {
         confirm(warehouse, barrelSpot)
         val answer = answer()
-        assertTrue(answer.startsWith("The Warehouse goes up"), answer)
+        assertTrue(answer.startsWith("The Warehouse is being built"), answer)
     }
 
     private fun finishWarehouse() {
@@ -101,7 +101,7 @@ internal class RequestsTest : HallTest() {
         finishWarehouse()
         assertTrue("81 of 81 slots are empty" in reply("colony info"))
         confirm()
-        assertTrue(answer().startsWith("The Town Hall goes up"))
+        assertTrue(answer().startsWith("The Town Hall is being built"))
         HALL_MATERIAL.forEach { (type, count) -> assertTrue(barrel().addItem(ItemStack.of(type, count)).isEmpty()) }
         // The chest of the hut goes first.
         hutChest().addItem(ItemStack.of(Material.COBBLESTONE_STAIRS, 1))
@@ -140,7 +140,7 @@ internal class RequestsTest : HallTest() {
         found()
         finishHut()
         confirm()
-        assertTrue(answer().startsWith("The Town Hall goes up"))
+        assertTrue(answer().startsWith("The Town Hall is being built"))
         // What the Town Hall lacks is another matter.
         fun shown() = page().filter { "Town Hall" !in it }
         var taught = 0
@@ -164,7 +164,7 @@ internal class RequestsTest : HallTest() {
         found()
         finishHut()
         confirm()
-        assertTrue(answer().startsWith("The Town Hall goes up"))
+        assertTrue(answer().startsWith("The Town Hall is being built"))
         assertEquals(lines(HALL_MATERIAL, "Town Hall"), page().toSet())
         val hands = builds.handsAt(world, Site(BlockPosition(world.key.toString(), spot.x, spot.y, spot.z), Look.SOUTH))!!
         HALL_MATERIAL.forEach { (type, count) -> hands.add(type, count) }

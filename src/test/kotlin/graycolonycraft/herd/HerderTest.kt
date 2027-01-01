@@ -387,7 +387,7 @@ internal class HerderTest {
         begin(Kind.PIGS, bread = 1)
         val two = listOf(animal(-2, 3), animal(2, 6))
         seconds(60)
-        assertTrue("less to eat than for a day" in state, state)
+        assertTrue("less than a day of food" in state, state)
         assertEquals(16, inBarrel(Material.CARROT))
         assertEquals(emptyMap<Material, Int>(), running.runsShortOf(hut) { 0 })
         put(home, Material.BREAD, 640)
@@ -441,7 +441,7 @@ internal class HerderTest {
         other.loveModeTicks = 100_000
         seconds(60)
         assertTrue(two.none { it.isLoveMode })
-        assertTrue("not its own" in state, state)
+        assertTrue("not part of the herd" in state, state)
         other.loveModeTicks = 0
         until("they are fed") { two.all { it.isLoveMode } }
     }
@@ -997,7 +997,7 @@ internal class HerderTest {
         until("it is in the pen") { body?.at?.let(::isInPen) == true }
         two.first { !it.isLoveMode }.teleport(place(0, -6))
         seconds(60)
-        assertTrue("not two cows" in state, state)
+        assertTrue("fewer than two cows" in state, state)
         assertTrue(two.count { it.isLoveMode } <= 1)
         until("no feed is lost") { inBarrel(Material.WHEAT) == 16 - two.count { it.isLoveMode } }
     }

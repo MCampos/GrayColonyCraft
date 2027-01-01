@@ -684,7 +684,7 @@ internal class LumberjackTest {
         begin()
         val roots = world.growRecorded(8, 8)
         val logs = (8..22).flatMap { x -> (GROUND + 1..GROUND + 17).flatMap { y -> (8..22).map { z -> world.getBlockAt(x, y, z) } } }.standing()
-        until("some of it is home", 900) { wood() >= 40 && state.startsWith("the lumberjack fells") && broken_.size > 45 }
+        until("some of it is home", 900) { wood() >= 40 && state.startsWith("the lumberjack cuts down") && broken_.size > 45 }
         restart()
         until("all the wood is home", 2400) { wood() == logs.size }
         assertEquals(emptyList<Block>(), logs.standing())
@@ -910,7 +910,7 @@ internal class LumberjackTest {
     fun `a tree that is changed on the way there stays`() {
         begin()
         val logs = world.growTree(25, 3)
-        until("it is on its way") { state.startsWith("the lumberjack fells") }
+        until("it is on its way") { state.startsWith("the lumberjack cuts down") }
         world.getBlockAt(26, 72, 3).type = Material.WALL_TORCH
         seconds(60)
         assertEquals(5, logs.standing().size)
@@ -1006,7 +1006,7 @@ internal class LumberjackTest {
         val logs = world.growTree(9, 3)
         until("one has begun") {
             // Nobody sets out for the tree of the other one either.
-            assertTrue(states().count { "fells" in it } < 2, "${states()}")
+            assertTrue(states().count { "cuts down" in it } < 2, "${states()}")
             broken_.isNotEmpty()
         }
         // Whoever asks for one of them hears of that one.
@@ -1014,7 +1014,7 @@ internal class LumberjackTest {
         // The other one has not said that there are no trees.
         assertTrue(states().any { it == "the lumberjack looks for a tree" }, "${states()}")
         world.growTree(9, 16)
-        until("both fell") { states().all { "fells" in it } }
+        until("both fell") { states().all { "cuts down" in it } }
         until("both are home") { wood() == 5 && wood(x = 23) == 5 }
         assertEquals(10, broken_.toSet().size)
         assertEquals(10, broken_.size)
@@ -1027,7 +1027,7 @@ internal class LumberjackTest {
         begin()
         world.growTree(12, 3)
         world.growTree(12, 14)
-        until("both have wood") { listOf(state, lumberjacks.stateOf(second)!!).all { "fells" in it } && broken_.size in 4..7 }
+        until("both have wood") { listOf(state, lumberjacks.stateOf(second)!!).all { "cuts down" in it } && broken_.size in 4..7 }
         restart()
         until("both are home") { wood() == 5 && wood(x = 23) == 5 }
         seconds(20)
@@ -1079,7 +1079,7 @@ internal class LumberjackTest {
     fun `with only wood in its hands too, and a tree that is not begun is not kept`() {
         begin()
         val logs = world.growTree(12, 3)
-        until("it is on its way") { state.startsWith("the lumberjack fells") }
+        until("it is on its way") { state.startsWith("the lumberjack cuts down") }
         lumberjacks.close()
         assertTrue(world.persistentDataContainer.isEmpty)
         restart()
@@ -1215,7 +1215,7 @@ internal class LumberjackTest {
         assertEquals(2, bodies.size)
         // Its name changes on the way: it stops, and sets off again.
         world.growTree(25, 3)
-        until("it is on its way") { bodies[1].walking && state.startsWith("the lumberjack fells") }
+        until("it is on its way") { bodies[1].walking && state.startsWith("the lumberjack cuts down") }
         people.values.single().body!!.rename("Woodman")
         until("that one is home") { wood() == 10 }
         assertEquals(0, puts)
@@ -1280,7 +1280,7 @@ internal class LumberjackTest {
     fun `when it is sent elsewhere its logs go into the chest, and the next one fells the rest of the tree`() {
         begin()
         val logs = world.growTree(12, 3)
-        until("it has some logs") { "fells" in state && people.values.any { it.atWork } && logs.standing().size in 1..3 }
+        until("it has some logs") { "cuts down" in state && people.values.any { it.atWork } && logs.standing().size in 1..3 }
         val felled = 5 - logs.standing().size
         somebody = false
         lumberjacks.handsOver(service.workerOf(hut)!!)
@@ -1858,7 +1858,7 @@ internal class LumberjackTest {
         val secondHut = hutOf(second, 400)
         begin(home to hut, second to secondHut)
         world.growTree(412, 3)
-        until("the second has a tree") { "fells a tree" in lumberjacks.stateOf(secondHut)!! }
+        until("the second has a tree") { "cuts down a tree" in lumberjacks.stateOf(secondHut)!! }
         assertFalse(state == NO_TREE)
         until("the first has looked everywhere") { state == NO_TREE }
     }

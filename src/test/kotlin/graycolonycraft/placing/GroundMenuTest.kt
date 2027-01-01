@@ -44,7 +44,7 @@ class GroundMenuTest : HallTest() {
         assertTrue("Will be filled with dirt: 1 blocks." in confirmSays(), confirmSays())
         assertEquals(Material.DIRT to 1, needed().first())
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         tick(STEP * 5)
         assertTrue(planks.isEmpty)
         assertEquals(1, chest().contents.filterNotNull().filter { it.type == Material.OAK_PLANKS }.sumOf { it.amount })
@@ -71,7 +71,7 @@ class GroundMenuTest : HallTest() {
         use()
         assertTrue(ASKS in confirmSays(), confirmSays())
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         tick(STEP * 5)
         assertTrue(planks.isEmpty)
     }

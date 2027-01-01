@@ -69,13 +69,13 @@ abstract class HallTest : PlacingTest() {
         confirm()
         assertTrue(next(player).startsWith("Your colony \"Colony of Player0\" is founded."))
         makeAlike(colonies.all().single())
-        assertTrue(next(player).startsWith("The Town Hall goes up"))
+        assertTrue(next(player).startsWith("The Town Hall is being built"))
     }
 
     protected fun orderHut2() {
         confirm(hut, hutSpot)
         val answer = answer()
-        assertTrue(answer.startsWith("The Builder's Hut goes up"), answer)
+        assertTrue(answer.startsWith("The Builder's Hut is being built"), answer)
     }
 
     /** As a database from before can have it. */

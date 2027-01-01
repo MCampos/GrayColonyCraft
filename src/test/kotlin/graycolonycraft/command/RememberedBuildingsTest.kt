@@ -261,8 +261,8 @@ class RememberedBuildingsTest : HutTest() {
         tick(STEP * 4)
         whileLocked {
             assertEquals(
-                "Building the hut stopped after 4 of 74 steps, but that could not be saved: it goes on after the next start of " +
-                    "the server. Cancel it again to end it for good. $KEPT",
+                "Building the hut stopped after 4 of 74 steps, but that could not be saved: it goes on after the next server " +
+                    "restart. Cancel it again to end it for good. $KEPT",
                 reply("colony build cancel"),
             )
         }

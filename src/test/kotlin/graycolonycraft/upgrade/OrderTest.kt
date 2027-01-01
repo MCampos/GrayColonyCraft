@@ -23,7 +23,7 @@ class OrderTest : UpgradeTest() {
     private fun orderTownHall() {
         confirm()
         val answer = answer()
-        assertTrue(answer.startsWith("The Town Hall goes up"), answer)
+        assertTrue(answer.startsWith("The Town Hall is being built"), answer)
     }
 
     /** The Builder's Hut, the Depot and the Town Hall, from the oldest to the newest, and all are finished. The Town Hall is so only in the database. */

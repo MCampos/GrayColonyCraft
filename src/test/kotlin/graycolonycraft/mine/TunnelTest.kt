@@ -362,7 +362,7 @@ internal class TunnelTest {
         seconds(60)
         // Not one block for which there is no support.
         assertEquals(cellsOf(all.first { it.told.length == 4 }, 4).toSet(), broken)
-        assertTrue(state.contains("lacks 4 oak fences"))
+        assertTrue(state.contains("needs 4 oak fences"))
         assertEquals(emptyList<String>(), messages())
     }
 
@@ -433,7 +433,7 @@ internal class TunnelTest {
         begin()
         only(Side.LEFT)
         give(6)
-        assertEndsBecause(Side.LEFT, "oak planks at 22, 48, 4 is near")
+        assertEndsBecause(Side.LEFT, "oak planks at 22, 48, 4 is nearby")
         val told = tunnel(Side.LEFT).told
         assertTrue(told.length - 3 + 10 < 22, "$told")
         assertTrue(tunnel(Side.LEFT).cells(told.length + 1).all { it.type == Material.COBBLESTONE && it in OwnStones })
@@ -561,7 +561,7 @@ internal class TunnelTest {
         opened = { menu -> page = (menu as ClickMenu).let { shown -> (0 until 4).map { MenuEntry(shown.inventory.getItem(it)!!, shown.at(it)) } } }
         running.menu(service.all().single()).single().click!!(player)
         val lines = page.map { entry -> entry.picture.itemMeta.lore()!!.joinToString(" ") { PlainTextComponentSerializer.plainText().serialize(it) } }
-        val ended = lines.indexOfFirst { "oak planks at 22, 48, 4 is near" in it }
+        val ended = lines.indexOfFirst { "oak planks at 22, 48, 4 is nearby" in it }
         assertTrue("$length of 24 blocks long" in lines[ended], lines[ended])
         page[ended].click!!(player)
         until("it is dug out") { tunnel(Side.LEFT).told.length == 24 }

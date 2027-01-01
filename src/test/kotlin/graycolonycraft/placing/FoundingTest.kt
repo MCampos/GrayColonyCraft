@@ -187,7 +187,7 @@ class FoundingTest : HallTest() {
         // Later, a bit further on. The centre stays.
         player.location = home.add(0.0, 0.0, -10.0)
         confirm(at = spot.getRelative(0, 0, -10))
-        assertTrue(next(player).startsWith("The Town Hall goes up"))
+        assertTrue(next(player).startsWith("The Town Hall is being built"))
         val info = reply("colony info")
         assertTrue("\nCenter: 100, 70, -19 in " in info && "- Town Hall, level 1, at 98, 70, -26" in info, info)
     }
@@ -207,7 +207,7 @@ class FoundingTest : HallTest() {
         drain()
         assertTrue("\nTown Hall: none yet. Craft one, a lectern with eight planks around it, and use it in your claim.\n" in reply("colony info"))
         confirm()
-        assertTrue(next(player).startsWith("The Town Hall goes up"))
+        assertTrue(next(player).startsWith("The Town Hall is being built"))
     }
 
     @Test
@@ -248,7 +248,7 @@ class FoundingTest : HallTest() {
         val said = generateSequence { next(player) }.take(3).toList()
         assertEquals(1, said.count { it == "Your colony is being founded. Please wait a moment." })
         assertEquals(1, said.count { "is founded" in it })
-        assertEquals(1, said.count { it.startsWith("The Town Hall goes up") })
+        assertEquals(1, said.count { it.startsWith("The Town Hall is being built") })
         assertEquals(1, carries(hall))
         // Waiting for the storage may have taken so many ticks that the outline has gone.
         use()
@@ -300,7 +300,7 @@ class FoundingTest : HallTest() {
         server.pluginManager.enablePlugin(plugin)
         confirm()
         if (!stored) assertTrue(next(player).startsWith("Your colony"))
-        assertTrue(next(player).startsWith("The Town Hall goes up"))
+        assertTrue(next(player).startsWith("The Town Hall is being built"))
         assertEquals(0, carries(hall))
     }
 
@@ -315,7 +315,7 @@ class FoundingTest : HallTest() {
         assertEquals("This uses up one Town Hall. Below is what it costs, paid from the chest of your Builder's Hut.", confirmSays())
         val lectern = shown().single { it.block.material == Material.LECTERN }
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Town Hall goes up"))
+        assertTrue(next(player).startsWith("The Town Hall is being built"))
         assertEquals(lectern.location, at.location)
         assertEquals(lectern.block, at.blockData)
         assertTrue("Colony \"Alpha\"\nLevel: 1\nCenter: 100, 70, -21 in" in reply("colony info"))

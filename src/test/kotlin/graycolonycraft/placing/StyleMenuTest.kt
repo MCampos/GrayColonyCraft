@@ -222,7 +222,7 @@ class StyleMenuTest : HallTest() {
         show(residence)
         press(NORDIC)
         press(BUTTON_CONFIRM)
-        assertTrue(answer().startsWith("The Residence goes up"))
+        assertTrue(answer().startsWith("The Residence is being built"))
         assertTrue("Building the Residence stopped" in reply("colony build cancel"))
         val item = breakCore()
         assertEquals(BuildingItem.of(residence), item)
@@ -361,7 +361,7 @@ class StyleMenuTest : HallTest() {
         player.isSneaking = false
         use(null)
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Residence goes up"))
+        assertTrue(next(player).startsWith("The Residence is being built"))
     }
 
     @Test
@@ -396,7 +396,7 @@ class StyleMenuTest : HallTest() {
         assertEquals(large.parts.size, countShown())
         assertEquals("This uses up one Farm. Below is what it costs, paid from the chest of your Builder's Hut.", confirmSays())
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Farm goes up"))
+        assertTrue(next(player).startsWith("The Farm is being built"))
         assertEquals(listOf(Styles.SMALL, Blueprint.STYLE), colonies.buildingsOf(colony).map { it.style })
         assertEquals(BuildingState.FINISHED, colonies.buildingsOf(colony).first().state)
         // Another large one may stand beside it: there may be 8, see NumbersTest.

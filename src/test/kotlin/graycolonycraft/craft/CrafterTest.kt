@@ -265,7 +265,7 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_FENCE to 12)
         rests()
         assertEquals(20, all(Material.OAK_FENCE))
-        assertEquals("the sawyer waits: nothing to make: the Warehouse has enough oak fence", state)
+        assertEquals("the sawyer waits: there is nothing to make: the Warehouse has enough oak fence", state)
     }
 
     @Test
@@ -450,7 +450,7 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_PLANKS to 4)
         rests()
         assertEquals(5 to 0, all(Material.OAK_LOG) to all(Material.OAK_PLANKS))
-        assertEquals("the sawyer waits: it needs oak log, and nobody can spare any", state)
+        assertEquals("the sawyer waits: the work needs oak log, and nobody can spare any", state)
     }
 
     @Test
@@ -810,7 +810,7 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_PLANKS to 16)
         until("it waits") { "courier brings it oak log" in state }
         service.unlearn(mill, "minecraft:oak_planks") {}
-        until("it says what is wrong") { state.startsWith("the sawyer waits: it knows no recipe") || "nobody has taught" in state }
+        until("it says what is wrong") { state.startsWith("the sawyer waits: no recipes have been taught") || "have not been taught" in state }
         assertEquals(emptyList<Any>(), shared.wanted.missing(colony).made)
         assertEquals(emptyList<Any>(), sawmill.requests(colony))
         assertEquals(4, all(Material.OAK_LOG))
