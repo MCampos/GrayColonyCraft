@@ -153,7 +153,8 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
 
     override fun putAt(place: Location) {
         npc.navigator.cancelNavigation()
-        brokenOff = null
+        // On a ladder it is put back while it attends, and still has its way to go.
+        if (!attends) brokenOff = null
         lies = false
         wading.forget()
         moved = Bukkit.getCurrentTick()
