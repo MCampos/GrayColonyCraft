@@ -12,6 +12,7 @@ import graycolonycraft.building.InstantBuilder
 import graycolonycraft.building.Job
 import graycolonycraft.building.Look
 import graycolonycraft.building.Stores
+import graycolonycraft.building.Tool
 import graycolonycraft.building.designs.BLACKSMITHS_HUT_LEVELS
 import graycolonycraft.building.designs.SMELTERY_LEVELS
 import graycolonycraft.building.designs.STONEMASONS_HUT_LEVELS
@@ -113,6 +114,9 @@ internal class CrafterTest {
     /** What somebody at the Builder's Hut asks for, less what lies there. */
     private var asked: List<Pair<Material, Int>> = emptyList()
 
+    /** Which tools somebody there has none of. */
+    private var tools: List<Tool> = emptyList()
+
     @BeforeEach
     fun start() {
         server = MockBukkit.mock()
@@ -158,7 +162,8 @@ internal class CrafterTest {
                 if (from?.className?.endsWith("Wanted") == true) reckoned += server.currentTick
                 // Goods asks for the requests only when it works out what is spoken for.
                 else if (from != null) counted += server.currentTick
-            }.mapNotNull { (type, count) -> (count - inventoryOf(hut).count(type)).takeIf { it > 0 }?.let { Request(type.item, it, "somebody", hut) } }
+            }.mapNotNull { (type, count) -> (count - inventoryOf(hut).count(type)).takeIf { it > 0 }?.let { Request(type.item, it, "somebody", hut) } } +
+                tools.filter { kind -> inventoryOf(hut).contents.none { it != null && kind.all.isTagged(it.type) } }.map { Request(it.name.lowercase(), 1, "somebody", hut, it) }
         })
         stores.instead = Warehouses(server, service, stores, shared.goods::othersFor, shared.goods::bringsItself)::storeFor
         people.start()
@@ -247,6 +252,33 @@ internal class CrafterTest {
         assertTrue(Material.CRAFTING_TABLE in workedAt, "$workedAt")
         assertEquals("the sawyer waits: nobody needs anything that can be made here", state)
         assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `who has no rod and no bow gets one of each, and arrows are made in fours`() {
+        begin("fishing_rod", "bow", "arrow")
+        with(inventoryOf(house)) { put(Material.STICK, 20); put(Material.STRING, 9); put(Material.FLINT, 3); put(Material.FEATHER, 3) }
+        tools = listOf(Tool.FISHING_ROD, Tool.BOW)
+        asked = listOf(Material.ARROW to 5)
+        until("all are made") { listOf(Material.FISHING_ROD, Material.BOW).all { all(it) == 1 } && all(Material.ARROW) == 8 }
+        rests()
+        assertEquals(listOf(1, 1, 8), listOf(Material.FISHING_ROD, Material.BOW, Material.ARROW).map(::all))
+        assertEquals(listOf(20 - 3 - 3 - 2, 4, 1, 1), listOf(Material.STICK, Material.STRING, Material.FLINT, Material.FEATHER).map(::all))
+        // They leave the hut, as one with a name would not.
+        assertTrue(sawmill.givesTool(mill, ItemStack.of(Material.BOW)) && sawmill.givesTool(mill, ItemStack.of(Material.FISHING_ROD)))
+        val named = ItemStack.of(Material.BOW).apply { editMeta { it.displayName(Component.text("Old friend")) } }
+        assertTrue(!sawmill.givesTool(mill, named) && !sawmill.givesTool(house, ItemStack.of(Material.BOW)))
+    }
+
+    @Test
+    fun `it asks for the string that a rod lacks, and says where that comes from`() {
+        begin("fishing_rod")
+        inventoryOf(house).put(Material.STICK, 9)
+        tools = listOf(Tool.FISHING_ROD)
+        until("it asks") { sawmill.requests(colony).any { it.item == "string" } }
+        val request = sawmill.requests(colony).single { it.item == "string" }
+        assertEquals(2, request.count)
+        assertEquals("String comes from spiders. Bring some.", sawmill.hintFor(colony, request)!!.words)
     }
 
     @Test

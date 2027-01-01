@@ -52,9 +52,9 @@ internal class Spare(private val whole: Store, private val all: List<Store>, pri
 
     override fun takeWhole(item: String, count: Int): Boolean = count <= count(item) && whole.takeWhole(item, count)
 
-    override fun bestTool(kind: Tool): ItemStack? = null
+    override fun bestTool(kind: Tool, level: Int): ItemStack? = null
 
-    override fun takeTool(kind: Tool): ItemStack? = null
+    override fun takeTool(kind: Tool, level: Int): ItemStack? = null
 
     override fun putTool(tool: ItemStack): Boolean = false
 

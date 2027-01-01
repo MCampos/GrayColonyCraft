@@ -53,8 +53,8 @@ where the same kind was brought from within a day, nor by what it only puts away
 
 ## What the owner sees
 
-- "People" at the Town Hall shows everybody, and a click opens a page for one of them, see `PeoplePages.kt`. The place for the next better tool on it is
-  `PeoplePages.tool`; until something limits the tools it stays empty.
+- "People" at the Town Hall shows everybody, and a click opens a page for one of them, see `PeoplePages.kt`. `PeoplePages.tool` shows
+  which tool somebody uses, and from which level on the next better kind.
 - `NewLevels.kt` shows a new level at the colonist. In the chat the owner reads of each tenth one, at most once a minute.
 - `/colony info` names the best at each trade. On the Status Board they have a star, and a click on the sign of a worker names the best one.
 
@@ -62,3 +62,16 @@ where the same kind was brought from within a day, nor by what it only puts away
 
 Who had a job when the skills came begins at level 20 in its main skill and 10 in the second. Who worked with netherite begins at 35: its tool, or the
 armour of a guard, is looked at once, as soon as its hut is loaded; with empty hands the best tool in its store counts. Until then `Skills.hadWork` is set, and the database keeps it.
+
+## Which tools somebody may use
+
+The main skill of the job decides, for a guard that of the weapon: from level 1 wood, gold, stone and copper, from 8 iron, from 20 diamond, from 35 netherite.
+Rods, bows and shears are for everybody. The levels are in `Numbers.kt` (`levelFor` knows armour too), everything else in `Equipment.kt`.
+
+- `Tool.fits(tool, level)` is the one question that everybody asks: who fetches a tool, the courier, the smith, and what counts how many are missing.
+  `Learning.toolLimitOf` gives the level of somebody, `Request.level` that of whoever asks for a tool.
+- A tool in the hand is used until it breaks or a better one is allowed, also when the skill falls. One that somebody else has left at the post and that is
+  too good is used until there is one that will do.
+- When only better tools are there, the smith makes one that will do, and `ToolLimit.tooGoodIn` says why the better one stays where it is.
+- The builder may use any pickaxe for a block that only a better one can take away. Else a building could never be finished.
+- Who had work before there were skills has no limit until its tool has been looked at.

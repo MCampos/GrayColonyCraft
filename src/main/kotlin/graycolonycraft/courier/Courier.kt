@@ -15,6 +15,7 @@ import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.mine.workingLevel
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.fits
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -60,7 +61,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
     /** All of it, and it goes to [to]. */
     fun loadFor(to: Building) = Goods.Load(to, hands.contents.toMap(), hands.tool)
 
-    fun carries(kind: Tool): Boolean = hands.tool?.let { kind.all.isTagged(it.type) } == true
+    fun carries(kind: Tool, level: Int): Boolean = hands.tool?.let { kind.fits(it, level) } == true
 
     val hasTool: Boolean get() = hands.tool != null
 

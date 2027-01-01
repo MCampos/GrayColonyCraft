@@ -3,6 +3,8 @@ package graycolonycraft.building
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.lumber.isLoadedAround
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.TOP_LEVEL
+import graycolonycraft.skill.ToolLimit
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -187,14 +189,16 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         whyNotTake(block, confirmed)?.let { return job.goOnOrWait(it) }
         val hands = job.builder?.hands
         val kind = kindFor(block.type)
-        if (hands != null && changesTool(job, hands, kind, store)) return
+        // Even with a pickaxe of iron nothing would be left of it.
+        val isHard = kind == Tool.PICKAXE && dropsOf(block, null, kind).isEmpty() && block.getDrops(ItemStack.of(Material.NETHERITE_PICKAXE)).any { !it.isEmpty }
+        if (hands != null && changesTool(job, hands, kind, store, block.takeIf { isHard })) return
         // One that leaves nothing of the block is no help.
         val tool = hands?.tool?.takeIf { it.isUsable && kind?.all?.isTagged(it.type) == true }
             ?.takeUnless { kind == Tool.PICKAXE && dropsOf(block, it, kind).isEmpty() && dropsOf(block, null, kind).isNotEmpty() }
-        if (tool == null && kind != null) saysByHand(job, kind)
+        if (tool == null && kind != null) saysByHand(job, kind, store)
         val drops = dropsOf(block, tool, kind)
         // Leaves drop something now and then only.
-        if (kind == Tool.PICKAXE && drops.isEmpty() && block.getDrops(ItemStack.of(Material.NETHERITE_PICKAXE)).any { !it.isEmpty }) {
+        if (isHard && drops.isEmpty()) {
             return job.waitFor("it needs a better pickaxe for the ${block.describe()}, or nothing is left of that")
         }
         if (drops.any { if (hands != null) !hands.hasRoom(it.type) else !store.hasRoom(it.type) }) {
@@ -270,13 +274,20 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
 
     // ---- His tool, and the chests
 
-    /** Goes for the best tool of this [kind] when he has another one, or none. True: he is busy with that. */
-    private fun changesTool(job: BuildJob, hands: Hands, kind: Tool?, store: Store): Boolean {
+    /**
+     * Goes for the best tool of this [kind] that he may use when he has another one, or none. For a [hard] block, which only a better one can take away, he
+     * may use any: else the building would wait for years. True: he is busy with that.
+     */
+    private fun changesTool(job: BuildJob, hands: Hands, kind: Tool?, store: Store, hard: Block?): Boolean {
         val mine = hands.tool
-        if (kind == null || mine != null && mine.isUsable && kind.all.isTagged(mine.type)) return false
-        val place = store.placeWith(kind) ?: return false
+        val fits = kind != null && mine != null && mine.isUsable && kind.all.isTagged(mine.type)
+        if (kind == null || fits && (hard == null || dropsOf(hard, mine, kind).isNotEmpty())) return false
+        val level = if (hard != null) TOP_LEVEL else limitOf(job).level
+        val place = store.placeWith(kind, level) ?: return false
+        // Another one that is no better would only be carried to and fro.
+        if (fits && dropsOf(hard!!, place.bestTool(kind, level), kind).isEmpty()) return false
         goTo(job, place, store) { world ->
-            val best = place.takeTool(kind)
+            val best = place.takeTool(kind, level)
             if (best != null) {
                 hands.tool = best
                 // There is room: that one has just left its slot.
@@ -289,10 +300,13 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         return true
     }
 
-    private fun saysByHand(job: BuildJob, kind: Tool) {
+    private fun limitOf(job: BuildJob): ToolLimit = job.builder?.toolLimit ?: ToolLimit.NONE
+
+    private fun saysByHand(job: BuildJob, kind: Tool, store: Store) {
         if (job.builder?.hands == null || !lacks.add(kind)) return
         val name = kind.name.lowercase()
-        job.tellOwner(text("The builder has no $name and digs by hand, which is slow. Put one into the chest of the Builder's Hut.", NamedTextColor.YELLOW))
+        val why = limitOf(job).tooGoodIn(store, kind, null)?.let { " $it." }.orEmpty()
+        job.tellOwner(text("The builder has no $name and digs by hand, which is slow.$why Put ${limitOf(job).one} into the chest of the Builder's Hut.", NamedTextColor.YELLOW))
     }
 
     /** What he has of the dirt that is needed here. The rest he does not carry about. */

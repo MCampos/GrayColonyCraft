@@ -9,7 +9,7 @@ A trade is one kind of building with one worker who makes things when somebody a
    `Recipe(product, makes, needs, atOnce)`: each `Need` is a number and the kinds that will do, the one to be asked for first in front.
    One product has one recipe, over all trades. `from` is the level at which it can be taught. `precious` names what the owner would miss, as diamonds:
    nobody proposes such a recipe, its material is not asked for, and its page says what it uses up.
-   A trade that makes tools of any kind overrides `recipesFor` (which recipes will do, the first in front), and `inTurn` when something goes before the rest.
+   A trade that makes tools of any kind (the smith, and the Sawmill with rods and bows) overrides `recipesFor` (which recipes will do, the first in front), and `inTurn` when something goes before the rest.
 2. A feature: `object XFeature : TradeFeature(X, X_LEVELS, Material.Y)`. The last one is what the block of the building is made with, eight of it.
 3. Its line in `Features.standard`, only when somebody can work there.
 4. In `RecipesTest`: the trade in the list `trades`, its rows in `src/test/resources/game_recipes.tsv`, and what it makes out of the list `NOBODY`.

@@ -4,10 +4,11 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.Stock
 import graycolonycraft.building.Tool
-import graycolonycraft.building.isUsable
 import graycolonycraft.building.worth
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Shared
+import graycolonycraft.skill.TOP_LEVEL
+import graycolonycraft.skill.fits
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
@@ -68,9 +69,9 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
     /** See [graycolonycraft.feature.Goods.isForWarehouse]. */
     fun isForWarehouse(hut: Place, tool: ItemStack): Boolean = shared.goods.isForWarehouse(hut.building, tool)
 
-    /** Each tool of this [kind] that is worth more than [worth] and may be brought to [to], the best one first, with where it is. See [graycolonycraft.feature.Goods.isBrought]. */
-    fun toolsFor(to: Building, kind: Tool, worth: Double): List<Pair<Place, ItemStack>> = all.filter { it.building.id != to.id }.flatMap { place ->
-        place.tools.filter { kind.all.isTagged(it.type) && it.isUsable && it.worth > worth }
+    /** Each tool of this [kind] that is worth more than [worth], is allowed at [level] and may be brought to [to], the best one first, with where it is. See [graycolonycraft.feature.Goods.isBrought]. */
+    fun toolsFor(to: Building, kind: Tool, worth: Double, level: Int = TOP_LEVEL): List<Pair<Place, ItemStack>> = all.filter { it.building.id != to.id }.flatMap { place ->
+        place.tools.filter { kind.fits(it, level) && it.worth > worth }
             .filter { shared.goods.isBrought(place.building, it) }.map { place to it }
     }.sortedByDescending { it.second.worth }
 }
