@@ -5,8 +5,10 @@ import graycolonycraft.lumber.isLoadedAround
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.TOP_LEVEL
 import graycolonycraft.skill.ToolLimit
+import graycolonycraft.skill.fits
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.Tag
@@ -23,6 +25,9 @@ private const val FILL_TICKS = 10
 
 /** So much dirt he keeps in his hands at most: 16 stacks. */
 private const val MOST_DIRT = 1024
+
+/** So often he looks what tools he lacks. */
+private const val TOOL_TICKS = 100
 
 private const val DIRT = "dirt"
 private val dirtStep = Step(mapOf(Cell(0, 0, 0) to Part(DIRT)), DIRT, BELOW)
@@ -58,6 +63,12 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
 
     /** What kinds of tools the owner knows that he lacks. */
     private val lacks = mutableSetOf<Tool>()
+
+    /** What the builder has no tool for in the rest of the ground, up to which level he may use one, and what is to be said of those that are there. */
+    var lacking: Map<Tool, Pair<Int, String>> = emptyMap()
+        private set
+        get() = if (left?.clear.isNullOrEmpty()) emptyMap() else field
+    private var lookedFor: Int? = null
 
     /** The world has the list: it is read once. Null: there is none, or it is done. */
     fun read(world: World): Groundwork? {
@@ -172,10 +183,35 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         else -> null
     }
 
+    /** What of the tool in [hands] is of use for [block]. Null: he takes that away by hand. */
+    private fun toolFor(block: Block, hands: Hands?): ItemStack? {
+        val kind = kindFor(block.type) ?: return null
+        // One that leaves nothing of the block is no help.
+        return hands?.tool?.takeIf { it.isUsable && kind.all.isTagged(it.type) }
+            ?.takeUnless { kind == Tool.PICKAXE && dropsOf(block, it, kind).isEmpty() && dropsOf(block, null, kind).isNotEmpty() }
+    }
+
+    /** Before he stands there, for all that is still to be cleared. His own tool may be worn out, and somebody may bring one, so he looks again and again. */
+    private fun looksForTools(job: BuildJob, store: Store) {
+        val now = Bukkit.getCurrentTick()
+        if (lookedFor?.let { now - it < TOOL_TICKS } == true) return
+        lookedFor = now
+        val hands = job.builder?.hands
+        val limit = limitOf(job)
+        lacking = if (hands == null) emptyMap() else left?.clear?.values.orEmpty().mapNotNullTo(LinkedHashSet()) { kindFor(it.type) }
+            .filter { kind -> hands.tool?.let { kind.fits(it, TOP_LEVEL) } != true && store.bestTool(kind, limit.level) == null }
+            .associateWith { kind -> limit.level to whyNone(limit, kind, store) }
+    }
+
+    /** What is to be said of the tools of this [kind] that are there, each a sentence with a space before it. */
+    private fun whyNone(limit: ToolLimit, kind: Tool, store: Store): String =
+        listOfNotNull(limit.tooGoodIn(store, kind, null), store.keptTool(kind)?.whyKept).joinToString("") { " $it." }
+
     /** One [piece]. [job] has a builder who is free, and the store of [from] pays and takes. */
     fun work(job: BuildJob, piece: Piece, from: Supply.From) {
         val store = from.store
-        job.builder?.run { hold(hands?.tool) }
+        looksForTools(job, store)
+        job.builder?.run { hold(if (piece is Piece.Clear) toolFor(piece.block, hands) else null) }
         when (piece) {
             is Piece.Clear -> clear(job, piece.block, store)
             is Piece.Fill -> fill(job, piece.block, from)
@@ -195,9 +231,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         // Even with a pickaxe of iron nothing would be left of it.
         val isHard = kind == Tool.PICKAXE && dropsOf(block, null, kind).isEmpty() && block.getDrops(ItemStack.of(Material.NETHERITE_PICKAXE)).any { !it.isEmpty }
         if (hands != null && changesTool(job, hands, kind, store, block.takeIf { isHard })) return
-        // One that leaves nothing of the block is no help.
-        val tool = hands?.tool?.takeIf { it.isUsable && kind?.all?.isTagged(it.type) == true }
-            ?.takeUnless { kind == Tool.PICKAXE && dropsOf(block, it, kind).isEmpty() && dropsOf(block, null, kind).isNotEmpty() }
+        val tool = toolFor(block, hands)
         if (tool == null && kind != null) saysByHand(job, kind, store)
         val drops = dropsOf(block, tool, kind)
         // Leaves drop something now and then only.
@@ -308,7 +342,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     private fun saysByHand(job: BuildJob, kind: Tool, store: Store) {
         if (job.builder?.hands == null || !lacks.add(kind)) return
         val name = kind.name.lowercase()
-        val why = limitOf(job).tooGoodIn(store, kind, null)?.let { " $it." }.orEmpty()
+        val why = whyNone(limitOf(job), kind, store)
         job.tellOwner(text("The builder has no $name and digs by hand, which is slow.$why Put ${limitOf(job).one} into the chest of the Builder's Hut.", NamedTextColor.YELLOW))
     }
 

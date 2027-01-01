@@ -114,6 +114,9 @@ internal interface Store : Payer, Counts {
      */
     fun bestTool(kind: Tool, level: Int = TOP_LEVEL): ItemStack?
 
+    /** The best of this [kind] that nobody uses because it is precious and nearly broken, a copy. Null: there is none. */
+    fun keptTool(kind: Tool): ItemStack? = null
+
     /** Takes out the one that [bestTool] shows. */
     fun takeTool(kind: Tool, level: Int = TOP_LEVEL): ItemStack?
 
@@ -216,6 +219,9 @@ internal class Stock(
         .filter { (_, it) -> it != null && kind.fits(it, level) }.maxByOrNull { (_, it) -> it!!.worth }?.index
 
     override fun bestTool(kind: Tool, level: Int): ItemStack? = inventory()?.let { from -> slotOf(kind, level, from)?.let { from.getItem(it)?.asOne() } }
+
+    override fun keptTool(kind: Tool): ItemStack? =
+        inventory().stacks().filter { kind.all.isTagged(it.type) && it.isPrecious && !it.isUsable }.maxByOrNull { it.worth }?.asOne()
 
     override fun takeTool(kind: Tool, level: Int): ItemStack? {
         val inventory = inventory() ?: return null
@@ -321,6 +327,8 @@ internal class Several(
     }
 
     override fun bestTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.bestTool(kind, level)
+
+    override fun keptTool(kind: Tool): ItemStack? = from.mapNotNull { it.keptTool(kind) }.maxByOrNull { it.worth }
 
     override fun takeTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.takeTool(kind, level)
 

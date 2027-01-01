@@ -201,6 +201,9 @@ class BuildJob internal constructor(
         if (task != null) nextTryIn(STEP_TICKS)
     }
 
+    /** See [GroundJob.lacking]. */
+    internal fun lackingTools() = ground?.lacking.orEmpty()
+
     /** Whether there is work at the ground that costs nothing. */
     internal fun clearsGround(world: World): Boolean = ground?.clears(world) == true
 

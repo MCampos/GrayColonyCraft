@@ -58,6 +58,8 @@ internal class Spare(private val whole: Store, private val all: List<Store>, pri
 
     override fun bestTool(kind: Tool, level: Int): ItemStack? = null
 
+    override fun keptTool(kind: Tool): ItemStack? = null
+
     override fun takeTool(kind: Tool, level: Int): ItemStack? = null
 
     override fun putTool(tool: ItemStack): Boolean = false

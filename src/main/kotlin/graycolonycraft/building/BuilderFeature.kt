@@ -2,13 +2,18 @@ package graycolonycraft.building
 
 import graycolonycraft.building.designs.styledLevelsOf
 import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Carried
 import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Feature
+import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.WorkNow
+import graycolonycraft.feature.plainest
+import graycolonycraft.skill.anyOf
+import graycolonycraft.skill.tierOf
 import org.bukkit.Tag
 import org.bukkit.inventory.RecipeChoice
 
@@ -29,6 +34,10 @@ internal object BuilderFeature : Feature {
             return if (shared.colonies.buildingsOf(colony).isEmpty()) null else shared.builds.handsOf(who)?.let(::Carried)
         }
 
+        override fun requests(colony: Colony): List<Request> = shared.builds.lackingTools(colony).map { (hut, kind, level, why) ->
+            Request(plainest(kind), 1, "the ${shared.builds.title(hut)}, to clear the ground. ${anyOf(kind, level)}.$why".removeSuffix("."), hut, kind, level = tierOf(level))
+        }
+
         override fun handsOver(who: Colonist) = shared.builds.handsOver(who)
 
         override fun workOf(who: Colonist): WorkNow? {
@@ -42,6 +51,9 @@ internal object BuilderFeature : Feature {
         }
     }
 }
+
+/** In [hut] there is no tool of this [kind] that the builder may use, who is at [level]. [why] he does not use those that are there, in whole sentences. */
+internal data class LackingTool(val hut: Building, val kind: Tool, val level: Int, val why: String)
 
 /** What the owner has to do so that the building of [now] goes on. Null: nothing. */
 internal fun Builds.callFor(now: Progress): Call? {

@@ -238,6 +238,29 @@ internal class SeveralBuildersTest {
         until("all is back") { huts.all { handsOf(it).isBare } }
     }
 
+    /** There is stone in the place of each order. */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `no builder takes the tool of another one`(hasOwn: Boolean) {
+        val huts = List(2, ::hut)
+        val orders = List(2) { order(it) }
+        val stones = orders.map { order -> large.cells.filter { it.y == 1 }.take(4).map { world.blockAt(order.site.at(it)).also { block -> block.type = Material.STONE } } }
+        orders.zip(stones).forEach { (order, its) -> Groundwork(its.associateTo(LinkedHashMap()) { it.at() to Taken(Material.STONE, yours = true) }).writeTo(world, order.id) }
+        val own = listOf(Material.DIAMOND_PICKAXE, if (hasOwn) Material.IRON_PICKAXE else null)
+        huts.zip(own).forEach { (hut, tool) -> tool?.let { chestOf(hut).addItem(ItemStack.of(it)) } }
+        begin(huts, orders)
+        val seen = List(2) { HashSet<Material?>() }
+        var ticks = 0
+        while (ticks++ < 20000 && !stones.flatten().all { it.type.isAir }) {
+            server.scheduler.performOneTick()
+            huts.forEachIndexed { i, hut -> seen[i] += handsOf(hut).tool?.type }
+        }
+        assertTrue(stones.flatten().all { it.type.isAir }) { "${orders.map(builds::state)}" }
+        assertEquals(own.map { setOf(null, it) }, seen)
+        repeat(400) { server.scheduler.performOneTick() }
+        assertEquals(own.map { setOfNotNull(it) }, huts.map { hut -> chestOf(hut).contents.filterNotNull().map { it.type }.filter { it.maxDurability > 0 }.toSet() })
+    }
+
     @Test
     fun `an order that waits for material holds up nobody, and is finished when that comes`() {
         val huts = List(2, ::hut)

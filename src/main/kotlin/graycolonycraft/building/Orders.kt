@@ -6,6 +6,7 @@ import graycolonycraft.colony.ColonyService
 import graycolonycraft.feature.Spare
 import org.bukkit.Material
 import org.bukkit.Server
+import org.bukkit.inventory.ItemStack
 import java.util.UUID
 
 /** A place for one builder: a [hut] in use, or none while the colony has no such hut. [worker] is null while nobody has it. */
@@ -226,15 +227,20 @@ internal class DealtOut(loads: List<Pair<UUID?, Hands>>) {
 }
 
 /**
- * [whole], as a builder sees it who leaves there what others need, see [Orders.keptFrom]. Tools are for everybody, and so is the room in it. What is [kept]
+ * [whole], as a builder sees it who leaves there what others need, see [Orders.keptFrom]. The room in it is for everybody. What is [kept]
  * lies in the last containers, and is asked anew each time.
  */
-internal class SharedStore(private val whole: Store, private val kept: () -> Map<Material, Int>) : Store by whole, CountsAtOnce {
+internal class SharedStore(
+    private val whole: Store,
+    /** Whether the tools in this container are for somebody else. */
+    private val isOthers: (Store) -> Boolean = { false },
+    private val kept: () -> Map<Material, Int>,
+) : Store by whole, CountsAtOnce {
     override val from: List<Store>
         get() {
             val all = whole.from
             val stays = kept()
-            return all.map { one -> Part(one, Spare(one, all) { stays[it] ?: 0 }) }
+            return all.map { one -> Part(one, Spare(one, all) { stays[it] ?: 0 }, isOthers(one)) }
         }
     override val into: List<Store> get() = whole.into
 
@@ -247,8 +253,16 @@ internal class SharedStore(private val whole: Store, private val kept: () -> Map
     override fun take(item: String, count: Int): Boolean = count <= count(item) && whole.take(item, count)
     override fun takeWhole(item: String, count: Int): Boolean = count <= count(item) && whole.takeWhole(item, count)
 
-    /** One container: plain things as [seen], all else as it is. */
-    private class Part(private val whole: Store, private val seen: Spare) : Store by whole, CountsAtOnce {
+    override fun bestTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.bestTool(kind, level)
+    override fun takeTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.takeTool(kind, level)
+
+    override fun keptTool(kind: Tool): ItemStack? = from.mapNotNull { it.keptTool(kind) }.maxByOrNull { it.worth }
+
+    /** One container: plain things as [seen], all else as it is, but without the tools when they are [others]. */
+    private class Part(private val whole: Store, private val seen: Spare, private val others: Boolean) : Store by whole, CountsAtOnce {
+        override fun bestTool(kind: Tool, level: Int): ItemStack? = if (others) null else whole.bestTool(kind, level)
+        override fun takeTool(kind: Tool, level: Int): ItemStack? = if (others) null else whole.takeTool(kind, level)
+        override fun keptTool(kind: Tool): ItemStack? = if (others) null else whole.keptTool(kind)
         override val from: List<Store> get() = listOf(this)
         override val into: List<Store> get() = listOf(this)
         override fun count(item: String): Int = seen.count(item)

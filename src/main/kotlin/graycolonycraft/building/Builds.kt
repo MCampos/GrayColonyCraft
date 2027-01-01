@@ -238,6 +238,15 @@ class Builds internal constructor(
     /** What the builder of [post] does while he builds nothing: he brings back what is left. Null: he does nothing. */
     internal fun bringsBack(post: BuildPost): String? = loads.stateOf(post)
 
+    /** Whether somebody builds from that hut: then the tools in it are his. */
+    internal fun hasBuilder(hut: Building) = isBuildersHut(hut) && colonies.workerOf(hut) != null
+
+    /** What tools the builders of [colony] lack for the ground that they are at, and work without. */
+    internal fun lackingTools(colony: Colony): List<LackingTool> = orders.of(colony).flatMap { (building, post) ->
+        val hut = (post ?: return@flatMap emptyList()).hut ?: return@flatMap emptyList()
+        jobs[building.id]?.lackingTools().orEmpty().map { (kind, why) -> LackingTool(hut, kind, why.first, why.second) }
+    }
+
     /** A Builder's Hut that is not in use yet while there is no other one. It pays for itself, and goes before all else. */
     internal fun isFirstHut(building: Building) = isBuildersHut(building) && !building.isInUse && payingHut(colonyOf(building)) == null
 
@@ -853,7 +862,7 @@ class Builds internal constructor(
      * builder fetches himself. What orders before this one need stays there, see [Orders.keptFrom].
      */
     private fun from(hut: Building, store: Store, building: Building, post: BuildPost): Supply.From {
-        val shared = SharedStore(store) { orders.keptFrom(post, building) }
+        val shared = SharedStore(store, { it.building.id != hut.id && hasBuilder(it.building) }) { orders.keptFrom(post, building) }
         return Supply.From(shared, isKept = { store.count(it) > 0 }, givesUp = { orders.givenUpBy(post, building) }) { place, item ->
             if (place == null) store.count(item) == 0 && stores.carrier.brings(hut, item, 1)
             else !isBuildersHut(place.building) && stores.carrier.brings(hut, item, 1)

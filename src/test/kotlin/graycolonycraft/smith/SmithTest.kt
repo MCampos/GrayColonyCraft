@@ -109,12 +109,13 @@ internal class SmithTest {
             for ((cell, part) in new.blueprint!!.parts.filterValues { it.block in setOf("chest", "barrel", "smithing_table") }) block(new.site.at(cell)).type = Material.matchMaterial(part.block)!!
         }
 
-    private fun begin(vararg taught: String, level: Int = 1, cooks: Building? = null) {
+    private fun begin(vararg taught: String, level: Int = 1, cooks: Building? = null, builds: Building? = null) {
         forge = building(BLACKSMITHS_HUT.type, -10, level)
         val people = (1..2).map { Colonist(UUID.randomUUID(), colony.id, "Name$it", Instant.ofEpochMilli(it.toLong())) }
         storage.colonists += people
         storage.lives[people.first().id] = Life(Job.BLACKSMITH.id, forge.id)
         cooks?.let { storage.lives[people.last().id] = Life("cook", it.id) }
+        builds?.let { storage.lives[people.last().id] = Life(Job.BUILDER.id, it.id) }
         storage.taught[forge.id] = taught.map { "minecraft:$it" }.toCollection(LinkedHashSet())
         service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
         stores = Stores(service)
@@ -178,6 +179,23 @@ internal class SmithTest {
     private val tables = arrayOf("iron_pickaxe", "stone_pickaxe", "diamond_pickaxe")
 
     private fun pickaxes() = listOf(Material.IRON_PICKAXE, Material.STONE_PICKAXE, Material.DIAMOND_PICKAXE).map(::all)
+
+    @Test
+    fun `a builder gets one also when another builder has his, and when the only other one is nearly broken`() {
+        val second = building(Blueprints.BUILDERS_HUT.name, 35)
+        begin("iron_pickaxe", builds = second)
+        inventoryOf(second).put(Material.DIAMOND_PICKAXE, 1)
+        inventoryOf(house).addItem(ItemStack.of(Material.STONE_PICKAXE).apply {
+            editMeta { it.customName(net.kyori.adventure.text.Component.text("Old Friend")) }
+            editMeta { (it as org.bukkit.inventory.meta.Damageable).damage = type.maxDurability - 1 }
+        })
+        inventoryOf(house).put(Material.IRON_INGOT, 9)
+        inventoryOf(house).put(Material.STICK, 9)
+        tools = listOf(Tool.PICKAXE)
+        until("it is made") { all(Material.IRON_PICKAXE) == 1 }
+        rests()
+        assertEquals(1, all(Material.IRON_PICKAXE))
+    }
 
     @Test
     fun `who has no pickaxe gets one of iron, and only one`() {

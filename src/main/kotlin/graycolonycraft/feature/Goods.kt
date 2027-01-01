@@ -317,7 +317,7 @@ internal class Goods(private val shared: Shared) {
             val thing = request.what
             fun usedAs(ready: Ready, what: String) = used[Triple(request.isOfFeature, ready.key, what)] ?: 0
             fun sees() = seen.getOrPut(to.id) { seenBy(world, to) }
-            fun toolsAt(kind: Tool, level: Int) = toolsReady(isCarried(colony), tools, kind, level, sees().filter { shows(it, kind, level) }) +
+            fun toolsAt(kind: Tool, level: Int) = toolsReady(isCarried(colony), tools.filterNot { (place, _) -> isOthers(place, to) }, kind, level, sees().filter { shows(it, kind, level) }) +
                 onTheWayFor(to, ways) { if (it.tool?.let { tool -> kind.fits(tool, level) } == true) 1 else 0 }
             // Who may use better tools leaves the others to those who may not. So for this one and for all who may use more there have to be enough.
             val tier = tierOf(request.level)
@@ -396,6 +396,9 @@ internal class Goods(private val shared: Shared) {
             })
         }
     }
+
+    /** One builder does not take the tools of another one. */
+    private fun isOthers(place: Building, to: Building) = isBuildersHut(to) && place.id != to.id && shared.builds.hasBuilder(place)
 
     private fun isInHut(place: Building) = place.type in Features.workplaces && !isCommon(place)
 
