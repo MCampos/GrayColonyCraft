@@ -21,6 +21,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.feature.WorkNow
 import graycolonycraft.food.FoodFeature
 import graycolonycraft.food.speedOf
+import graycolonycraft.guard.KnowsWeapons
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.Clickable
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -80,7 +81,9 @@ internal class SkillFeatureTest {
     /** By the id of the colonist. Who is not in here has not begun to work. */
     private val hands = HashMap<UUID, ItemStack?>()
 
-    private val working = object : Running {
+    private val working = object : Running, KnowsWeapons {
+        override fun isArcher(who: Colonist) = hands[who.id]?.type == Material.BOW
+        override fun isForArchers(tower: Building) = false
         override fun keepsTool(building: Building, tool: ItemStack) = building.type == "mine" && tool.type.key.key.endsWith("_pickaxe")
         override fun workOf(who: Colonist): WorkNow? = if (who.id in hands) WorkNow("works", hands[who.id], kind = kind) else null
     }

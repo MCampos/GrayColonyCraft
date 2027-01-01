@@ -513,7 +513,7 @@ internal class FoodTest {
         )
         service.change(people.first()) { it.copy(food = 20.0, lived = 100, meals = mapOf("cooked_beef" to 90, "carrot" to 100, "bread" to 50)) }
         assertEquals(
-            listOf("Eaten in the last day: carrot, cooked beef", "Thanks to this food: works 15% faster, gets hungry 25% slower, works 5% faster for eating 3 kinds of food in 3 days"),
+            listOf("Eaten in the last day: carrots, cooked beef", "Thanks to this food: works 15% faster, gets hungry 25% slower, works 5% faster for eating 3 kinds of food in 3 days"),
             food.about(people.first()).takeLast(2),
         )
         chest.clear()

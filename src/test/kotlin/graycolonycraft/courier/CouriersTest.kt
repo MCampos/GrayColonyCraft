@@ -403,7 +403,7 @@ internal class CouriersTest {
         give(forge, Material.STRING, 20)
         counted()
         until("it brings something") { stateOf(hut).startsWith("the courier brings ") }
-        assertTrue(stateOf(hut) in setOf("the courier brings 200 oak log to the Warehouse", "the courier brings 16 string to the Warehouse"), stateOf(hut))
+        assertTrue(stateOf(hut) in setOf("the courier brings 200 oak logs to the Warehouse", "the courier brings 16 string to the Warehouse"), stateOf(hut))
         val line = running[1].about(service.workerOf(hut)!!)
         assertTrue(line.any { it == stateOf(hut).removePrefix("the courier ").replaceFirstChar(Char::uppercase) }, "$line")
         until("all is there") { counts(warehouse, Material.OAK_LOG) == 200 && counts(warehouse, Material.STRING) == 16 }

@@ -4,10 +4,10 @@ package graycolonycraft.building
 
 /** What is not counted: "4 cobblestone" and "the work needs sand". By the last word of the name. */
 private val uncounted = (
-    "air andesite armor bamboo basalt bedrock beef blackstone bread breath calcite charcoal chicken cinnabar clay coal cobblestone cod concrete copper cream " +
+    "air andesite armor bamboo basalt bedrock beef blackstone bread breath calcite charcoal chicken cinnabar clay coal cobblestone cocoa cod concrete copper cream " +
         "debris deepslate diorite dirt dripstone dust farmland fire fish flesh flint frogspawn glass glowstone gold granite grass gravel gunpowder hyphae ice iron " +
         "kelp lava lazuli leather lichen light litter meal moss mud mutton mycelium netherrack nylium obsidian paper podzol powder prismarine pufferfish quartz " +
-        "rabbit redstone salmon sand sandstone scaffolding sculk seagrass snow soil stone string sugar sulfur terracotta tnt tuff void water wheat wire wood wool"
+        "rabbit redstone salmon sand sandstone scaffolding sculk seagrass snow soil steel stone string sugar sulfur terracotta tnt tuff void water wheat wire wood wool"
     ).split(' ').toSet()
 
 /** Two that belong together. */

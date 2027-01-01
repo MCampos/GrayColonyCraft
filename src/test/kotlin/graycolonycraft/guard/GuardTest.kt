@@ -31,6 +31,7 @@ import graycolonycraft.skill.Learnt
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import graycolonycraft.skill.isArmour
+import graycolonycraft.skill.neededNowBy
 import graycolonycraft.skill.pointsAt
 import net.kyori.adventure.text.Component.text
 import org.bukkit.Bukkit
@@ -695,7 +696,7 @@ internal class GuardTest {
         building("guard_tower", 1, 40, 0)
         begin()
         assertTrue(asksFor().isNotEmpty())
-        assertTrue(asksFor().all { it.who == "the ${shared.builds.title(tower)}" || it.to?.id != tower.id }, "${asksFor()}")
+        assertTrue(asksFor().filter { it.to?.id == tower.id }.all { it.who.startsWith("the ${shared.builds.title(tower)}.") }, "${asksFor().map { it.who }}")
         assertTrue('#' in shared.builds.title(tower))
     }
 

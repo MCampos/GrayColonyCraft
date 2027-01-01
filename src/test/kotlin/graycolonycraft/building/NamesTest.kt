@@ -65,7 +65,6 @@ internal class NamesTest {
     fun `no name of the game comes out odd`() {
         for (item in Material.entries.filter { !it.name.startsWith("LEGACY_") }.map { it.key.key }) {
             val names = listOf(singleOf(item), manyOf(item))
-            java.io.File("build/names.txt").appendText("$item | ${names[0]} | ${namesFor(2, item)}\n")
             assertTrue(names.all { it.isNotBlank() && '_' !in it && "sses" !in it.removeSuffix("es") }, "$item: $names")
         }
     }
