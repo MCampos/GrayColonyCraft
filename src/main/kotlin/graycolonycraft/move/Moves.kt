@@ -276,7 +276,7 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
             carryOver(world.heldBy(left, left.blueprint!!, alsoOvens = true), world.heldBy(now, now.blueprint!!), left.id) { waits ->
                 val start = System.nanoTime()
                 if (waits) world.save(true) else saveSoon(world)
-                took[if (waits) 0 else 1] = (System.nanoTime() - start) / 1_000_000
+                took[if (waits) 0 else 1] += (System.nanoTime() - start) / 1_000_000
             }
         } catch (e: Exception) {
             saves[left.id] = Saves(MOST_SAVES, server.currentTick)

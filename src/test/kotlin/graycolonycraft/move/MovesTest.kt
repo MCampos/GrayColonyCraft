@@ -978,6 +978,47 @@ class MovesTest : HallTest() {
     }
 
     @Test
+    fun `wherever the server ends while it writes what was carried a second time, nothing is lost and nothing is there twice`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        bothStand(old, new)
+        chests(old).first().run { for (slot in 0 until 9) setItem(slot, null) }
+        val before = things(old)
+        add(old, new)
+        val savings = mutableListOf<Pair<Boolean, List<Saved>>>()
+        (world as SeeingWorld).onSave = { waits -> if (hasMoved(old)) savings += waits to saved(new.id, old, new) }
+        until("moved") { hasMoved(old) && savings.isNotEmpty() }
+        val first = savings.size
+        // One of them comes to a stack that has just been carried.
+        val late = listOf(named(Material.EMERALD, "Late", 5), named(Material.DIAMOND, "Gem 1", 2))
+        late.forEach { assertTrue(chests(row(new.id)!!).last().addItem(it).isEmpty()) }
+        until("carried again") { things(row(new.id)!!).isEmpty() }
+        (world as SeeingWorld).onSave = {}
+        val all = things(row(old.id)!!)
+        assertEquals(before.values.sum() + 7, all.values.sum())
+        val rows = rows()
+        val wrong = mutableListOf<String>()
+        for (i in first until savings.size) {
+            val after = savings[i].second
+            val last = savings[i - 1]
+            // When nobody has waited for it, each chunk may still be as it was before that.
+            for (from in listOfNotNull(last, if (last.first) null else savings[i - 2])) for (written in 0 until (1 shl after.size)) {
+                startWith(rows) {
+                    from.second.forEach { it.bringBack() }
+                    after.filterIndexed { chunk, _ -> written shr chunk and 1 == 1 }.forEach { it.bringBack() }
+                }
+                val now = things(old, new)
+                // As long as the first saving of the second time is not done, what he has just laid there may not be on the disk at all.
+                val isRight = now == all || i == first && all.keys.all { kind -> now.getOrDefault(kind, 0) in setOf(all.getValue(kind), before[kind] ?: 0) }
+                if (!isRight) wrong += "saving $i from ${savings.indexOf(from)}, chunks ${written.toString(2)}: ${now.values.sum()} instead of ${all.values.sum()}"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+        assertEquals(listOf(true, true, false), savings.drop(first).map { it.first })
+    }
+
+    @Test
     fun `before anything is taken out of the old chests, the copies are on the disk, and both is in one tick`() {
         val (old, new) = move()
         val before = things(old)
@@ -1075,8 +1116,8 @@ class MovesTest : HallTest() {
         chests(old).forEach { it.clear() }
         chests(old).last().addItem(sword("First"))
         add(old, new)
-        var waited = 0
-        (world as SeeingWorld).onSave = { if (it) waited++ }
+        val waited = HashSet<Int>()
+        (world as SeeingWorld).onSave = { if (it) waited += server.currentTick }
         until("moved") { hasMoved(old) }
         var laid = 1
         repeat(LATER_TICKS / 20 * 2) {
@@ -1084,7 +1125,7 @@ class MovesTest : HallTest() {
             tick(20)
             assertEquals(laid, things(old, new).values.sum())
         }
-        assertTrue(waited in 3..4, "$waited")
+        assertTrue(waited.size in 3..4, "$waited")
     }
 
     // ---- Blocks of two levels

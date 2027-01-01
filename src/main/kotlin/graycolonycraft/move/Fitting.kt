@@ -104,8 +104,8 @@ private class Way(val from: Held, val slot: Int, val before: Int, val to: Placed
  *
  * The old and the new containers lie in several chunks, and nobody knows in which order the server writes those. So at first everything is at both places, and [save]
  * is called with true: it comes back when all of it is on the disk. Only then the old containers are emptied, and [save] is called with false, which need not wait.
- * Whenever the server ends, each thing is on the disk, and after the next start [takeBackCopies] sees which are there twice. When the first [save] throws,
- * everything is as it was before, and this throws too.
+ * Whenever the server ends, each thing is on the disk, and after the next start [takeBackCopies] sees which are there twice. When a [save] that
+ * waits throws, everything is as it was before, and this throws too.
  */
 internal fun carryOver(from: List<Held>, into: List<Held>, whose: UUID, save: (waits: Boolean) -> Unit): Int {
     if (from.all { it.stacks.isEmpty() }) return 0
@@ -135,6 +135,8 @@ internal fun carryOver(from: List<Held>, into: List<Held>, whose: UUID, save: (w
 
     val before = into.map { it.copies() }
     val known = targets.map { Copies.of(it, whose) }
+    // What is known of the last time is written over. By then the old containers have to be empty on the disk too, or nobody would see that it is there twice.
+    if (known.any { it.isNotEmpty() }) save(true)
     plan.write()
     for (chunk in targets) {
         val here = arriving.getValue(chunk.place())
