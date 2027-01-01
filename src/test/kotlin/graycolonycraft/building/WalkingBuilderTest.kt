@@ -347,7 +347,7 @@ class WalkingBuilderTest {
     @Test
     fun `who hardly moves is moved after a while, and is not asked again before`() {
         speed = 0.001
-        tick(STEP + 598)
+        tick(STEP + 370)
         assertEquals(0, built())
         assertEquals(0, body.puts.size)
         tick(300)

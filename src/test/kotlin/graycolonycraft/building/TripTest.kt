@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.MockBukkit
+import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 
 /** Ways over a plain. The feet are at y = 70. */
@@ -56,6 +57,7 @@ class TripTest {
         }
     }
 
+    private lateinit var server: ServerMock
     private lateinit var world: WorldMock
     private var finds: (Location, Location) -> Boolean = { _, _ -> true }
     private var speed = 0.2
@@ -65,7 +67,7 @@ class TripTest {
 
     @BeforeEach
     fun start() {
-        MockBukkit.mock()
+        server = MockBukkit.mock()
         world = WorldMock(Material.GRASS_BLOCK, 69)
         for (x in -5..18) for (z in -5..5) world.loadChunk(x, z)
     }
@@ -76,6 +78,7 @@ class TripTest {
     /** What came of it, and after how many ticks. */
     private fun walk(way: Way, atMost: Int): Pair<Arrival, Int> {
         for (tick in 1..atMost) {
+            server.scheduler.performOneTick()
             body.tick()
             if (tick % 2 != 0) continue
             val now = way.look(body, 2)
@@ -91,7 +94,7 @@ class TripTest {
         assertEquals(Arrival.THERE, end)
         assertEquals(0, body.puts.size)
         assertTrue(ticks < 270 * 5 * 1.1, "$ticks")
-        assertTrue(body.walks.size in 8..20, "${body.walks.size}")
+        assertTrue(body.walks.size in 8..25, "${body.walks.size}")
     }
 
     @Test
@@ -135,13 +138,52 @@ class TripTest {
         assertTrue(ticks < 1800, "$ticks")
     }
 
+    /** A wall of stone with its top 5 blocks above the ground. */
+    private fun wall(xs: IntRange, zs: IntRange) {
+        for (x in xs) for (z in zs) for (y in 70..74) world.getBlockAt(x, y, z).type = Material.STONE
+    }
+
+    /** As the pathfinder: no way through the walls, and none to what is farther than 30 blocks. */
+    private fun sees(from: Location, to: Location): Boolean {
+        val way = to.toVector().subtract(from.toVector())
+        return way.length() <= 30 && (0..100).all { !world.getBlockAt(from.clone().add(way.clone().multiply(it / 100.0))).type.isSolid }
+    }
+
+    @Test
+    fun `around a long wall it goes the way that leads around it, and does not pace up and down before it`() {
+        wall(30..30, -80..40)
+        // It finds the way around the corner too, when it is near.
+        val corner = place(30, 43)
+        finds = { from, to -> sees(from, to) || from.distance(corner) + corner.distance(to) <= 40 && sees(from, corner) && sees(corner, to) }
+        val (end, ticks) = walk(Way(place(70, -20)), 3000)
+        assertEquals(Arrival.THERE, end)
+        assertEquals(0, body.puts.size)
+        // There and back to the end of the wall it is about 140 blocks.
+        assertTrue(ticks < 140 * 5 * 1.3, "$ticks")
+    }
+
+    @Test
+    fun `who makes no headway is put there soon, however much it walks`() {
+        // It is shut in, in a yard that is large enough to walk to and fro in.
+        wall(-40..40, -40..-40)
+        wall(-40..40, 40..40)
+        wall(-40..-40, -40..40)
+        wall(40..40, -40..40)
+        finds = ::sees
+        val (end, ticks) = walk(Way(place(120, 0)), 3000)
+        assertEquals(Arrival.THERE, end)
+        assertEquals(1, body.puts.size)
+        // The way to the wall, and 400 ticks.
+        assertTrue(ticks <= 40 * 5 + 400 + 50, "$ticks")
+    }
+
     @Test
     fun `who walks on the spot is put there`() {
         speed = 0.0
         val (end, ticks) = walk(Way(place(30, 0)), 3000)
         assertEquals(Arrival.THERE, end)
         assertEquals(1, body.puts.size)
-        assertTrue(ticks <= 600 + 30 * 20 + 10, "$ticks")
+        assertTrue(ticks <= 410, "$ticks")
     }
 
     @Test

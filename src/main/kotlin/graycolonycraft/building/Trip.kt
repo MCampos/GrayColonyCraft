@@ -3,6 +3,7 @@ package graycolonycraft.building
 import graycolonycraft.colony.BlockPosition
 import org.bukkit.HeightMap
 import org.bukkit.Location
+import org.bukkit.Material
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -23,9 +24,10 @@ private fun Location.cell(): Triple<Int, Int, Int> = cellOf(blockX, blockY, bloc
  * The way of a body to [goal] on foot, however long it is. The rule: who comes to ground where it has not been on this trip goes on, and only a walk
  * that ends without that has failed.
  *
- * The pathfinder looks at a certain number of blocks only, and finds no way at all to a place beyond them. So a long way goes in stages: to a place
- * somewhat nearer to the goal, or to the side when nothing leads there. It is stuck when nothing leads on from where it is, after [DETOURS] stages in
- * a row that have brought it no nearer, or when it takes far too long for so long a way.
+ * The pathfinder looks at a certain number of blocks only, and finds no way at all to a place beyond them. So a long way goes in stages, along the
+ * way that [Overland] has found. Where that does not help, a stage leads somewhat nearer to the goal, or to the side when nothing leads there. It is
+ * stuck when nothing leads on from where it is, after [DETOURS] stages in a row or [NO_HEADWAY] that have brought it no further, or when it takes far too
+ * long for so long a way.
  *
  * Who is [hurried] walks straight to the goal and is soon stuck: for a few steps, and for who is in danger.
  */
@@ -33,6 +35,11 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
     /** It can move. What has failed so far does not count for the new one, but the time does. */
     var goal: Location = goal
         set(value) {
+            if (value.world != field.world || value.distance(field) > SAME) {
+                route = null
+                search = null
+                searches = 0
+            }
             field = value
             target = null
             tries = 0
@@ -57,12 +64,29 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
     private var nearest = Double.MAX_VALUE
     private var detours = 0
 
+    /** When it was last nearer to the goal than ever before, or further on its way overland, in [ticks]. */
+    private var headway = 0
+
+    /** The way overland, how far it has come on it, and how many walks to its next point have failed. */
+    private var route: List<Location>? = null
+    private var passed = 0
+    private var failed = 0
+    private var search: OverlandSearch? = null
+    private var searches = 0
+    private val shut = HashSet<Column>()
+
     /** Call it again and again, until it is there. [body] is at [here], and [since] is how many ticks the last call is ago. False: it is stuck. */
     fun goesOn(body: Body, here: Location, since: Int): Boolean {
         ticks += since
         val away = if (here.world == goal.world) here.distance(goal) else 0.0
         if (limit == 0) limit = if (hurried) HURRY else SHORTEST + (away * TICKS_FOR_A_BLOCK).toInt()
-        if (ticks > limit) return false
+        if (away < nearest - 1) {
+            headway = ticks
+            detours = 0
+            nearest = away
+        }
+        follow(here)
+        if (ticks > limit || !hurried && ticks - headway > NO_HEADWAY) return false
         if (seen.add(here.cell())) {
             isNew = true
             oldFor = 0
@@ -76,13 +100,17 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
         if (last != null && !hurried) {
             if (isNew || isPassing) {
                 tries = 0
-                if (away < nearest - 1) detours = 0 else if (++detours > DETOURS) return false
+                failed = 0
+                if (route == null && ++detours > DETOURS) return false
             } else if (rested < REST) {
                 rested += since
                 return true
             }
         }
-        nearest = min(nearest, away)
+        if (wantsToSearch(here, away) && isSearching(here)) {
+            headway += since
+            return true
+        }
         val next = nextFrom(here, away) ?: return false
         target = next
         isNew = false
@@ -94,6 +122,7 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
 
     /** Null: everything was tried. */
     private fun nextFrom(here: Location, away: Double): Location? {
+        nextAlong(here)?.let { return it }
         // A second walk to the same place goes through water sooner.
         val turns = when {
             hurried || away < NEAR || here.world != goal.world -> STRAIGHT
@@ -107,6 +136,56 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
             stage(here, turn.angle, length)?.let { return it }
         }
     }
+
+    /** Far away at once, and nearer after the walks straight to the goal. */
+    private fun wantsToSearch(here: Location, away: Double) = !hurried && here.world == goal.world && searches < SEARCHES &&
+        (route == null || failed >= WALKS) && (away >= FAR || away >= SOME_WAY && tries >= STRAIGHT.size - 1)
+
+    /** How far it has come on its way overland, also when it has left that in between. */
+    private fun follow(here: Location) {
+        val way = route ?: return
+        val at = (passed..min(passed + POINT * 2, way.lastIndex)).minBy { way[it].distanceSquared(here) }
+        if (at == passed || way[at].distance(here) > PASSING) return
+        passed = at
+        // Each way anew would be no end.
+        if (searches < SEARCHES) headway = ticks
+    }
+
+    /** Looks for the way overland, which takes some ticks. Where no walk has led on along the last one, the next goes around that. */
+    private fun isSearching(here: Location): Boolean {
+        route?.let { way ->
+            for (i in passed + BLOCKED until min(passed + POINT, way.size)) way[i].run {
+                for (x in -1..1) for (z in -1..1) shut += Column(blockX + x, blockZ + z)
+            }
+        }
+        route = null
+        val now = search ?: Overland.search(here, goal, shut).also { search = it }
+        if (now.goesOn()) return true
+        search = null
+        searches = if (now.way == null) SEARCHES else searches + 1
+        route = now.way
+        passed = 0
+        failed = 0
+        return false
+    }
+
+    /** The next point of the way overland. Null: it ends here, or there is none. */
+    private fun nextAlong(here: Location): Location? {
+        if (failed >= WALKS) route = null
+        val way = route ?: return null
+        if (way.last().distance(here) < PASSING) {
+            route = null
+            searches = SEARCHES
+            return null
+        }
+        failed++
+        // Not in the middle of water or of a field.
+        return (passed + POINT..way.lastIndex).firstOrNull { isGood(way[it]) }?.let(way::get) ?: way.last().takeIf { it.isLoaded() }
+    }
+
+    private fun Location.isLoaded() = world.isChunkLoaded(blockX shr 4, blockZ shr 4)
+
+    private fun isGood(at: Location) = at.isLoaded() && !at.block.isLiquid && at.clone().subtract(0.0, 1.0, 0.0).block.type != Material.FARMLAND && at.harmBeside() == null
 
     /** Where somebody can stand about [length] blocks from [here], [angle] off the straight line: not where it has been, and preferably in the open. */
     private fun stage(here: Location, angle: Double, length: Double): Location? {
@@ -144,12 +223,29 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
 
         const val DETOURS = 8
 
+        /** So long it goes on without any headway. */
+        const val NO_HEADWAY = 400
+
+        /** So often it looks for a way overland, and sets off to one point of it. The second walk goes through water sooner. */
+        const val SEARCHES = 3
+        const val WALKS = 2
+
         // In blocks.
         const val PASSING = 3.0
 
         /** Nearer than this there are no stages, and farther than [FAR] the goal itself is tried last. */
         const val NEAR = 4.0
         const val FAR = 48.0
+
+        /** From here on it looks for a way overland when none leads straight to the goal. */
+        const val SOME_WAY = 16.0
+
+        /** A goal so near to the last one is at the end of the same way. */
+        const val SAME = 8.0
+
+        // In steps of the way overland: from one point to the next, and where it is blocked when no walk leads to that.
+        const val POINT = 16
+        const val BLOCKED = 3
 
         /** A stage is at most so much of the whole way. */
         const val MOST = 0.75
