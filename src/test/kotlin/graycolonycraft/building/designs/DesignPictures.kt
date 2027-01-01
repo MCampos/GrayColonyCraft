@@ -27,7 +27,7 @@ class DesignPictures {
     private val folder = File(System.getenv("DESIGN_PICTURES"))
 
     /** The levels of each type in each style. */
-    private val all = (Designs.all.values.flatten() + STYLED_LEVELS + COURIERS_HUT_LEVELS + FISHERS_HUT_LEVELS + COOKHOUSE_LEVELS + GUARD_TOWER_LEVELS + STATUS_BOARD_LEVELS +
+    private val all = (Designs.all.values.flatten() + STYLED_LEVELS + LARGE_WAREHOUSE_LEVELS + COURIERS_HUT_LEVELS + FISHERS_HUT_LEVELS + COOKHOUSE_LEVELS + GUARD_TOWER_LEVELS + STATUS_BOARD_LEVELS +
         SAWMILL_LEVELS + STONEMASONS_HUT_LEVELS + SMELTERY_LEVELS + BLACKSMITHS_HUT_LEVELS +
         COWHANDS_HUT_LEVELS + SHEPHERDS_HUT_LEVELS + CHICKEN_HUT_LEVELS + PIG_HUT_LEVELS)
         .groupBy { it.name to it.style }.values + listOf(FARM_LEVELS)
@@ -40,11 +40,15 @@ class DesignPictures {
         folder.mkdirs()
         val list = StringBuilder()
         for (levels in all) {
-            for (one in levels) {
+            for ((i, one) in levels.withIndex()) {
                 ImageIO.write(sheet(one), "png", File(folder, "${one.file}-${one.level}.png"))
-                val cost = one.steps.filter { it !== one.core }.groupingBy { it.item }.eachCount().toSortedMap()
+                // Of a level above the first only what the one below does not have.
+                val lower = levels.getOrNull(i - 1)
+                val new = one.steps.filter { step -> step !== one.core && step.parts.any { (cell, part) -> lower?.parts?.get(cell)?.block != part.block } }
+                val away = lower?.steps.orEmpty().count { step -> step.parts.keys.any { it !in one.parts } }
+                val cost = new.groupingBy { it.item }.eachCount().toSortedMap()
                 val box = "${one.width} x ${one.depth} x ${one.height}"
-                list.append("| ${one.title} | ${one.style} | ${one.level} | $box | ${one.steps.size} | ")
+                list.append("| ${one.title} | ${one.style} | ${one.level} | $box | ${one.steps.size} blocks, ${new.size} new, $away taken down | ")
                 list.append(cost.entries.joinToString(", ") { "${it.value} ${it.key}" }).append(" |\n")
             }
         }
@@ -111,7 +115,17 @@ class DesignPictures {
             part.block == "grindstone" -> listOf(intArrayOf(4, 4, 2, 12, 16, 14), intArrayOf(2, 0, 6, 14, 12, 10))
             // Its long side to the front, as it is drawn everywhere.
             part.block == "anvil" -> listOf(intArrayOf(2, 0, 2, 14, 4, 14), intArrayOf(4, 4, 4, 12, 10, 12), intArrayOf(0, 10, 2, 16, 16, 14))
-            part.block == "chest" -> listOf(intArrayOf(1, 0, 1, 15, 14, 15))
+            part.block == "chest" -> {
+                // To the other half, if it has one. The left half has it on the right of who looks the way the chest does.
+                val other = when (part.states["type"]) {
+                    "left" -> Side.entries[(part.facing!!.ordinal + 1) % 4]
+                    "right" -> Side.entries[(part.facing!!.ordinal + 3) % 4]
+                    else -> null
+                }
+                listOf(
+                    intArrayOf(if (other == Side.LEFT) 0 else 2, 0, if (other == Side.TOWARDS) 0 else 2, if (other == Side.RIGHT) 16 else 14, 14, if (other == Side.AWAY) 16 else 14),
+                )
+            }
             else -> listOf(intArrayOf(0, 0, 0, 16, 16, 16))
         }
     }

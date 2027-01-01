@@ -84,8 +84,8 @@ internal class Outline(
 
     /** Shows the building in another [style]. It has the same ground and the same core, so its place stays. */
     fun pick(style: Style) {
-        if (style.id == blueprint.style) return
-        blueprint = Blueprints.of(blueprint.name, 1, style.id) ?: return
+        if (style.id == Styles.lookOf(blueprint.style)) return
+        blueprint = Blueprints.newest(blueprint.name, style.id) ?: return
         draw()
     }
 
@@ -161,7 +161,7 @@ internal class Outline(
             style.id == default -> "The style of your colony."
             else -> ""
         }
-        val state = if (style.id == blueprint.style) line("Picked", NamedTextColor.GREEN) else line("Click to pick it", NamedTextColor.YELLOW)
+        val state = if (style.id == Styles.lookOf(blueprint.style)) line("Picked", NamedTextColor.GREEN) else line("Click to pick it", NamedTextColor.YELLOW)
         return picture(Material.matchMaterial(style.block)!!, style.title, about.inLines() + state)
     }
 
@@ -178,7 +178,7 @@ internal class Outline(
         const val STYLES = 9
         const val NEEDS = 18
 
-        private fun stylesOf(blueprint: Blueprint) = Styles.of(blueprint.name).mapNotNull { Blueprints.of(blueprint.name, 1, it.id) }
+        private fun stylesOf(blueprint: Blueprint) = Styles.of(blueprint.name).mapNotNull { Blueprints.newest(blueprint.name, it.id) }
         private fun kindsOf(blueprint: Blueprint) = blueprint.steps.filter { it !== blueprint.core }.distinctBy { it.item }.size
     }
 }

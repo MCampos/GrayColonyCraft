@@ -251,8 +251,8 @@ internal class CouriersTest {
 
     private fun at(x: Int, z: Int) = BlockPosition(world.key.toString(), x, 70, z)
 
-    private fun building(type: String, x: Int, z: Int, state: BuildingState = BuildingState.FINISHED, level: Int = 1) =
-        Building(UUID.randomUUID(), colony.id, type, level, at(x, z), Look.SOUTH, state, Instant.EPOCH).also { building ->
+    private fun building(type: String, x: Int, z: Int, state: BuildingState = BuildingState.FINISHED, level: Int = 1, style: String = Blueprint.STYLE) =
+        Building(UUID.randomUUID(), colony.id, type, level, at(x, z), Look.SOUTH, state, Instant.EPOCH, style).also { building ->
             storage.buildings += building
             if (state == BuildingState.FINISHED) for (place in places(building)) world.blockAt(place).type =
                 Material.matchMaterial(building.blueprint!!.parts.getValue(building.blueprint!!.parts.keys.first { building.site.at(it) == place }).block)!!
@@ -338,13 +338,16 @@ internal class CouriersTest {
         total = all()
     }
 
+    /** Everybody stands beside the building, at most two blocks away from it. To the middle of a large one that is further. */
+    private var reach = 2.0
+
     private fun look() {
         val now = inBoxes()
         for ((place, inside) in now) {
             if (inside == before[place]) continue
             // A guard puts on what he finds elsewhere: then it lies in the chest of his tower at once.
             if (guardsGo && place in places(keep)) continue
-            val who = bodies.filter { body -> body.at?.let { max(abs(it.x - place.x - 0.5), abs(it.z - place.z - 0.5)) <= 2.0 } == true }
+            val who = bodies.filter { body -> body.at?.let { max(abs(it.x - place.x - 0.5), abs(it.z - place.z - 0.5)) <= reach } == true }
             assertTrue(who.isNotEmpty(), "somebody reached into $place from afar: ${bodies.map { it.name to it.at }}")
             visits += (who.singleOrNull()?.name ?: "several") to place
         }
@@ -412,6 +415,24 @@ internal class CouriersTest {
         assertEquals(4, visits.size, "$visits")
         assertEquals("the courier waits: there is nothing to carry", stateOf(hut))
         assertEquals(emptyList<String>(), messages())
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [1, 5])
+    fun `it brings things to the large Warehouse, and fetches what lies in any half of its chests`(level: Int) {
+        Features.use(Features.standard - CourierFeature + Sheds + SmallHut)
+        val large = building(WAREHOUSE, 0, 30, level = level, style = "large_medieval")
+        reach = 10.0
+        begin(mill, forge, large, hut)
+        give(mill, Material.OAK_LOG, 200)
+        counted()
+        until("all is there") { counts(large, Material.OAK_LOG) == 200 }
+        // The last half of the last chest, in the middle of the house or on its upper floor.
+        boxes(large).last().addItem(ItemStack.of(Material.IRON_INGOT, 5))
+        counted()
+        Sheds.asked = listOf(Request("iron_ingot", 5, "the Forge", forge))
+        until("the forge has it") { counts(forge, Material.IRON_INGOT) == 5 }
+        assertEquals(0, counts(large, Material.IRON_INGOT))
     }
 
     @Test
@@ -811,6 +832,33 @@ internal class CouriersTest {
             val room = took { look().all.first { it.building.type == WAREHOUSE }.let { place -> assertEquals(0, types.count(place::hasRoom)) } }
             val fetched = took { assertEquals(count / 40 * 27 * 64, shared.goods.toFetch(world, large).sumOf { it.count(types[3].key.key) }) }
             println("COST $count full chests: survey $looks ms, with the question for 40 kinds $room ms, to fetch one kind $fetched ms")
+        }
+    }
+
+    @Test
+    fun `a look at the large Warehouse with each of its 120 double chests full counts each half once`() {
+        Features.use(Features.standard - CourierFeature + Sheds + SmallHut)
+        begin(mill, warehouse, hut)
+        for (level in listOf(1, 5)) {
+            val large = warehouse.copy(level = level, style = "large_standard")
+            val design = large.blueprint!!
+            for ((cell, part) in design.parts) if (part.block == "chest" || part.block == "barrel") {
+                world.blockAt(large.site.at(cell)).type = Material.matchMaterial(part.block)!!
+                world.blockAt(large.site.at(cell)).blockData = server.createBlockData(large.site.blockString(part))
+            }
+            stored { service.replace(large, it) }
+            val types = Material.entries.filter { type -> !type.name.startsWith("LEGACY_") && listOf("_WOOL", "_TERRACOTTA").any(type.name::endsWith) }.take(20)
+            places(large).forEachIndexed { i, place -> inside(place)!!.fill(types[i % types.size]) }
+            val containers = 48 * level + 1
+            assertEquals(containers, places(large).toSet().size)
+            fun look() = Survey(shared, world, colony, listOf(large), 0).all.first { it.building.type == WAREHOUSE }
+            val house = look()
+            assertEquals(containers * 27 * 64, house.spare.values.sum())
+            assertEquals(0, house.empty)
+            repeat(20) { look() }
+            val at = System.nanoTime()
+            repeat(20) { look() }
+            println("COST ${containers - 1} halves of the large Warehouse: survey ${"%.2f".format(java.util.Locale.ROOT, (System.nanoTime() - at) / 20e6)} ms")
         }
     }
 
