@@ -41,6 +41,9 @@ private const val SLACK = 20L
 /** So many times the time between two saves a copy may be older than the world. */
 private const val SAVES_APART = 3L
 
+/** Set for as long as the server runs: the plugin has run in it already, so a world that is there may have changed since its last save. */
+internal const val HAS_RUN = "graycolonycraft.has_run"
+
 internal const val TOLD_PUT_BACK = "The server broke off while it saved the world, and what it had noted about your colony could not be read. It was put " +
     "back from a copy of the save before: what your people had in their hands, their news, and building work that was going on. What was moved in the " +
     "last minutes before that may be there twice, or be missing."
@@ -81,21 +84,26 @@ internal class WorldCopies(
     private var colonies: ColonyService? = null
 
     /** Before anything reads the data of the worlds that are there already. */
-    fun start() = plugin.server.worlds.forEach(::open)
+    fun start() {
+        // After a /reload the files on the disk do not say what is in the world now.
+        val isFromDisk = System.getProperty(HAS_RUN) == null
+        System.setProperty(HAS_RUN, "true")
+        plugin.server.worlds.forEach { open(it, isFromDisk) }
+    }
 
     @EventHandler(priority = EventPriority.LOWEST)
-    fun on(event: WorldInitEvent) = open(event.world)
+    fun on(event: WorldInitEvent) = open(event.world, isFromDisk = true)
 
     /** After everybody who still changes something for this save. */
     @EventHandler(priority = EventPriority.MONITOR)
     fun on(event: WorldSaveEvent) = saved(event.world)
 
-    private fun open(world: World) {
+    private fun open(world: World, isFromDisk: Boolean) {
         // It was unloaded and comes again: nobody else may write its files from now on.
         kept.remove(world.uid)?.let { synchronized(it) { it.awaited.clear() } }
         try {
             val one = Kept(CopyFiles(folderOf(world)), world.name)
-            synchronized(one) { look(world, one) }
+            synchronized(one) { if (isFromDisk) look(world, one) else goOn(world, one) }
             kept[world.uid] = one
         } catch (e: Exception) {
             plugin.logger.info("There is no copy of what the plugin keeps in the data of the world ${world.name}: $e")
@@ -125,20 +133,23 @@ internal class WorldCopies(
         lost(world, "$why. The copy is set aside in ${one.files.setAside()}")
     }
 
+    /** The last copy stays until the server has written the next save. */
+    private fun goOn(world: World, one: Kept) {
+        val mark = world.persistentDataContainer.get(SAVE_MARK, PersistentDataType.LONG)
+        one.files.read().firstOrNull()?.takeIf { it.mark == mark }?.let { one.entries = it.entries }
+    }
+
     /** The server could read its file. What is in there counts, and the copy is made to follow it. */
     private fun follow(world: World, one: Kept, copies: List<Copy>) {
         val data = world.persistentDataContainer
         val mark = data.get(SAVE_MARK, PersistentDataType.LONG)
-        val copy = copies.firstOrNull()
-        if (copy != null && copy.mark == mark) {
-            one.entries = copy.entries
-            return
-        }
-        // Older ones are usual: the last save of a server that stops comes after us. Newer ones are of a world that was put back.
+        one.entries = Entries.of(data)
+        if (copies.firstOrNull()?.let { it.mark == mark && it.entries.contentEquals(one.entries) } == true) return
+        // Others are usual: the last save of a server that stops comes after us, with the mark of the one before. Newer ones are of a world that
+        // was put back.
         if (copies.any { mark == null || it.mark > mark }) {
             plugin.logger.info("The copy of the data of the world ${world.name} is of a later time than the world. It is not used, and set aside in ${one.files.setAside()}")
         }
-        one.entries = Entries.of(data)
         val now = mark ?: nextMark(world).also { data.set(SAVE_MARK, PersistentDataType.LONG, it) }
         one.files.write(Copy(now, world.gameTime, one.entries), alone = true)
     }
@@ -146,7 +157,7 @@ internal class WorldCopies(
     private fun putBack(world: World, one: Kept, copy: Copy, isAgeKnown: Boolean) {
         val data = world.persistentDataContainer
         // From here on the world is young again, and the copy has to fit to it when the next save breaks off too.
-        if (!isAgeKnown) one.files.write(Copy(copy.mark, world.gameTime, copy.entries))
+        if (!isAgeKnown) one.files.write(Copy(copy.mark, world.gameTime, copy.entries), alone = true)
         val keys = Entries.putInto(data, copy.entries)
         data.set(SAVE_MARK, PersistentDataType.LONG, copy.mark)
         data.set(PUT_BACK, PersistentDataType.LONG, System.currentTimeMillis())

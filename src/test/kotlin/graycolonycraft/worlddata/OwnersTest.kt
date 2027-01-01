@@ -26,7 +26,8 @@ class OwnersTest : PlacingTest() {
         val paper = Files.createDirectories(folder.resolve("data/paper"))
         for (name in listOf("persistent_data_container", "level_overrides")) Files.write(paper.resolve("$name.dat"), ByteArray(3))
         data.keys.toList().forEach(data::remove)
-        copy?.let(CopyFiles(folder)::write)
+        copy?.let { CopyFiles(folder).write(it) }
+        System.clearProperty(HAS_RUN)
         (world as SeeingWorld).folder = folder
     }
 

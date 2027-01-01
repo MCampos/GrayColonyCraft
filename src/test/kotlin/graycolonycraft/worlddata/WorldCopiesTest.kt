@@ -2,6 +2,7 @@ package graycolonycraft.worlddata
 
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
+import org.bukkit.event.HandlerList
 import org.bukkit.event.world.WorldInitEvent
 import org.bukkit.event.world.WorldSaveEvent
 import org.bukkit.persistence.PersistentDataContainer
@@ -244,12 +245,15 @@ class WorldCopiesTest {
     @Test
     fun `it comes back also when the age of the world is broken too, twice in a row`() {
         load().apply {
+            saveAll(500, "none")
             saveAll(1000, "one")
             breakData()
             breakAge()
         }
         restart().apply {
             assertEquals(0, ticks)
+            // Only one that fits to the new age, or a crash now would leave none.
+            assertEquals(listOf(0L), CopyFiles(folder).read().map { it.time })
             assertEquals("one", persistentDataContainer.diary)
             // The save at once writes the new age, and breaks off in the data.
             ticks = 1
@@ -263,19 +267,39 @@ class WorldCopiesTest {
     fun `a file that can be read counts, whatever the copy says`() {
         load().apply {
             saveAll(1000, "one")
-            // A stop of the server: the last save comes after the plugin.
+            // A stop of the server: the last save comes after the plugin, which does not hear of it.
             copies.close()
             persistentDataContainer.diary = "two"
             ticks = 2000
-            save()
+            write()
         }
         val world = restart()
         assertEquals("two", world.persistentDataContainer.diary)
         assertFalse(world.persistentDataContainer.has(PUT_BACK))
         // And from now on the copy says the same.
         assertEquals(world.mark, world.copyOnDisk()!!.mark)
+        assertEquals(2000, world.copyOnDisk()!!.time)
         world.breakData()
         assertEquals("two", restart().persistentDataContainer.diary)
+    }
+
+    @Test
+    fun `after a reload of the plugins what is not saved yet is in no copy`() {
+        val world = load()
+        world.saveAll(1000, "one")
+        copies.close()
+        HandlerList.unregisterAll(plugin)
+        world.persistentDataContainer.diary = "two"
+        System.setProperty(HAS_RUN, "true")
+        copies = WorldCopies(plugin, { AUTOSAVE }) { (it as DiskWorld).folder }.also { it.start() }
+        server.pluginManager.registerEvents(copies, plugin)
+        assertEquals(listOf(1000L), CopyFiles(world.folder).read().map { it.time })
+        world.ticks = 1200
+        WorldSaveEvent(world).callEvent()
+        world.breakData()
+        assertEquals("one", restart().persistentDataContainer.diary)
+        // And with the next save that is whole it goes on as before.
+        load("other").saveAll(1000, "three")
     }
 
     @Test

@@ -46,7 +46,7 @@ internal class CopyFiles(folder: Path) {
     /** Whether there is a file that should be a copy. */
     fun hasAny(): Boolean = Files.exists(newest) || Files.exists(before)
 
-    /** However this breaks off, one whole copy stays. With [alone] the one before goes: it is not of the same past. */
+    /** However this breaks off, one whole copy stays. With [alone] the newest is replaced in one step, and then the one before goes: it does not fit any more. */
     fun write(copy: Copy, alone: Boolean = false) {
         Files.createDirectories(own)
         FileChannel.open(beside, CREATE, WRITE, TRUNCATE_EXISTING).use {
