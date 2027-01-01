@@ -301,18 +301,17 @@ class BorderTest {
 
     @Test
     fun `a new colony is seen at once`() {
-        colony(player.uniqueId)
         begin()
         borders.toggle(player)
-        val before = bars().size
+        assertEquals(0, bars().size)
         service.create(colony(UUID.randomUUID(), chunkZ = -6).also { storage.stored -= it }) { }
         val until = System.nanoTime() + 10_000_000_000
-        while (service.all().size < 2 && System.nanoTime() < until) {
+        while (service.all().isEmpty() && System.nanoTime() < until) {
             ticks(1)
             Thread.sleep(1)
         }
         ticks(10)
-        assertTrue(bars().size > before)
+        assertTrue(bars().isNotEmpty())
     }
 
     @Test

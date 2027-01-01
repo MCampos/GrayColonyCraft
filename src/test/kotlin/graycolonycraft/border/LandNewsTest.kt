@@ -65,10 +65,8 @@ class LandNewsTest : HutTest() {
     fun `land that a neighbour stops, and the owner is told once`() {
         found()
         val other = newPlayer("Other")
-        other.location = player.location.add(5000.0, 0.0, 0.0)
-        found(other, "Beta")
-        // From before, right beside it.
-        restart { sql { it.execute("UPDATE colony SET center_x = ${100 + 176} WHERE name = 'Beta'") } }
+        other.location = player.location
+        foundNear(other, "Beta", 100 + 176)
         addHall(2)
         val why = "the land of the colony \"Beta\" is in the way"
         assertEquals(listOf("The land of your colony stays at 176 x 176 blocks. There is no room for more, because $why."), aboutLand())
