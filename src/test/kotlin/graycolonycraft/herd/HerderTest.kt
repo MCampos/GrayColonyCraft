@@ -342,7 +342,7 @@ internal class HerderTest {
         seconds(60)
         assertFalse(own.isLoveMode || other.isLoveMode, state)
         assertEquals(16, inBarrel(Material.WHEAT))
-        val asks = "there are not two cows in its pen" in state
+        val asks = "there are fewer than two cows in the pen" in state
         assertEquals(why != "young", asks, state)
         assertEquals(asks, running.workOf(service.workerOf(hut)!!)?.needs?.todo == "Bring two cows into the pen")
     }
@@ -387,7 +387,7 @@ internal class HerderTest {
         begin(Kind.PIGS, bread = 1)
         val two = listOf(animal(-2, 3), animal(2, 6))
         seconds(60)
-        assertTrue("less to eat than for a day" in state, state)
+        assertTrue("less than a day of food" in state, state)
         assertEquals(16, inBarrel(Material.CARROT))
         assertEquals(emptyMap<Material, Int>(), running.runsShortOf(hut) { 0 })
         put(home, Material.BREAD, 640)
@@ -441,7 +441,7 @@ internal class HerderTest {
         other.loveModeTicks = 100_000
         seconds(60)
         assertTrue(two.none { it.isLoveMode })
-        assertTrue("not its own" in state, state)
+        assertTrue("not part of the herd" in state, state)
         other.loveModeTicks = 0
         until("they are fed") { two.all { it.isLoveMode } }
     }
@@ -668,7 +668,7 @@ internal class HerderTest {
         // The open page follows what is stored.
         entry().at(0)!!(player)
         entry()
-        assertTrue("is being switched on" in words(), words())
+        assertTrue("being switched on" in words(), words())
         eventually("it is stored") { service.maySlaughterIn(hut) }
         assertTrue("Slaughter: ON" in words(), words())
         entry().at(0)!!(player)
@@ -677,11 +677,11 @@ internal class HerderTest {
         storage.failsToSwitch = true
         entry().at(0)!!(player)
         entry()
-        assertTrue("is being switched on" in words(), words())
+        assertTrue("being switched on" in words(), words())
         assertTrue(service.slaughtersIn(hut))
         assertFalse(service.maySlaughterIn(hut))
         eventually("it is taken back") { !service.slaughtersIn(hut) }
-        assertTrue("could not be stored" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
+        assertTrue("could not be saved" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
         assertTrue("Slaughter: OFF" in words(), words())
         assertFalse(service.maySlaughterIn(hut))
         assertEquals(1, errors.count { "planned" in it }, "$errors")
@@ -691,19 +691,19 @@ internal class HerderTest {
         val old = entry()
         val other = server.addPlayer()
         old.at(0)!!(other)
-        assertTrue("not your colony" in PlainTextComponentSerializer.plainText().serialize(other.nextComponentMessage()!!))
+        assertTrue("no longer your colony" in PlainTextComponentSerializer.plainText().serialize(other.nextComponentMessage()!!))
         assertFalse(service.slaughtersIn(hut))
         service.remove(hut) {}
         eventually("the hut is gone") { service.buildingsOf(colony).none { it.id == hut.id } }
         old.at(0)!!(player)
-        assertTrue("not there any more" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
+        assertTrue("no longer there" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
         assertEquals(emptyList<Any>(), running.menu(colony))
     }
 
     @Test
     fun `nobody dies while something lies in the pen that it cannot get to`() {
         begin(Kind.COWS, feed = 0)
-        until("it waits") { "there are not two cows" in state }
+        until("it waits") { "there are fewer than two cows" in state }
         val beef = world.dropItem(place(2, 5), ItemStack.of(Material.BEEF))
         beef.persistentDataContainer.set(NamespacedKey("graycolonycraft", "loose"), PersistentDataType.INTEGER, 0)
         until("it is in the pen") { body?.at?.let(::isInPen) == true }
@@ -954,7 +954,7 @@ internal class HerderTest {
             assertFalse(isInPen(body!!.at!!))
         }
         assertTrue((gate.blockData as Gate).isOpen)
-        assertTrue("the gate of its pen is open" in state, state)
+        assertTrue("the gate of the pen is open" in state, state)
         assertTrue(two.none { it.isLoveMode })
         val calf = animal(0, 0)
         player.location = place(0, -12)
@@ -970,10 +970,10 @@ internal class HerderTest {
     fun `in a pen that is open or that hurts it breeds nothing, and the owner reads why`(what: String) {
         begin(Kind.COWS)
         val (where, type, says) = when (what) {
-            "a gap" -> Triple(place(-4, 3), Material.AIR, "the fence of its pen is open")
-            "a gap above" -> Triple(place(-4, 3).add(0.0, 1.0, 0.0), Material.AIR, "the fence of its pen is open")
-            "another gate" -> Triple(place(-4, 3), Material.OAK_FENCE_GATE, "the fence of its pen is open")
-            "no gate" -> Triple(place(0, 0), Material.AIR, "the fence of its pen is open")
+            "a gap" -> Triple(place(-4, 3), Material.AIR, "the fence of the pen is open")
+            "a gap above" -> Triple(place(-4, 3).add(0.0, 1.0, 0.0), Material.AIR, "the fence of the pen is open")
+            "another gate" -> Triple(place(-4, 3), Material.OAK_FENCE_GATE, "the fence of the pen is open")
+            "no gate" -> Triple(place(0, 0), Material.AIR, "the fence of the pen is open")
             "fire" -> Triple(place(1, 5), Material.FIRE, "fire at")
             "magma" -> Triple(place(1, 5).subtract(0.0, 1.0, 0.0), Material.MAGMA_BLOCK, "magma block at")
             else -> Triple(place(0, 1), Material.STONE, "right behind the gate")
@@ -997,7 +997,7 @@ internal class HerderTest {
         until("it is in the pen") { body?.at?.let(::isInPen) == true }
         two.first { !it.isLoveMode }.teleport(place(0, -6))
         seconds(60)
-        assertTrue("not two cows" in state, state)
+        assertTrue("fewer than two cows" in state, state)
         assertTrue(two.count { it.isLoveMode } <= 1)
         until("no feed is lost") { inBarrel(Material.WHEAT) == 16 - two.count { it.isLoveMode } }
     }

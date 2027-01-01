@@ -50,7 +50,7 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
     )
 
     private var errand: Errand? = null
-    override var doing = "the cook looks at its kitchen"
+    override var doing = "the cook checks the kitchen"
         private set
 
     /** It has something for the oven and nothing to burn. */
@@ -58,9 +58,9 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
         private set
 
     override fun work(world: World, owner: Player) {
-        val design = at.building.design ?: throw Waits("this version of the plugin does not know its building", ticks = Waits.SLOW)
+        val design = at.building.design ?: throw Waits("this version of the plugin does not know the building", ticks = Waits.SLOW)
         val own = at.stores.containersOf(world, at.building)
-        if (own.isEmpty()) throw Waits("the barrel of the Cookhouse is gone. Put one there again", told = true)
+        if (own.isEmpty()) throw Waits("the barrel of the Cookhouse is gone. Put a new one there", told = true)
         errand?.let { return run(world, design, it) { Rules(world, design, own) } }
         if (!hands.isEmpty) return putAway(world, own)
         errand = next(world, design, own, Rules(world, design, own))
@@ -137,10 +137,10 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
     }
 
     private fun putAway(world: World, own: List<Store>) {
-        doing = "the cook puts its things away"
+        doing = "the cook puts things away"
         val types = hands.contents.keys.toList()
         val all = store(world)
-        val store = all.into.find { types.any(it::hasRoom) } ?: throw full(all, "the barrel of the Cookhouse is full", brief = "its barrel is full")
+        val store = all.into.find { types.any(it::hasRoom) } ?: throw full(all, "the barrel of the Cookhouse is full", brief = "the barrel is full")
         if (!isAt(world, store)) return
         swingAt(world, store.chest)
         types.forEach { hands.putInto(store, it) }
@@ -165,11 +165,11 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
             val product = Dish.ofRaw.getValue(raw.type).product
             if (!rules.mayMake(product, listOf(raw.type))) return takeOut(world, oven.place)
             val fuel = fuelFor(raw.amount, there, rules) ?: continue
-            return Errand("makes a fire", mapOf(fuel), oven.place, product, fuel.first, raw.type) {
+            return Errand("lights a fire", mapOf(fuel), oven.place, product, fuel.first, raw.type) {
                 ovenAt(world, oven.place)?.takeIf { it.raw?.type == raw.type }?.let { addFuel(it, fuel) }
             }
         }
-        if (rules.areEnough) throw Waits("there are meals for $DAYS days", ticks = AGAIN)
+        if (rules.areEnough) throw Waits("there are enough meals for $DAYS days", ticks = AGAIN)
 
         fun foodOf(kind: Kind) = listOf(there, cooking).sumOf { all -> foodIn(all.filterKeys { kind in FOODS[it]?.kinds.orEmpty() }, kept) }
         val least = Kind.entries.associateWith(::foodOf)
@@ -189,16 +189,16 @@ internal class Cook(at: Workshop, private val shared: Shared) : Labourer(at) {
             if (!rules.mayMake(dish.product, things.keys)) continue
             return if (dish.inOven) cook(world, free!!, dish, things, there, rules) ?: continue else make(design, dish, times, things)
         }
-        if (ovens.any { it.isIts && it.raw != null && it.burns }) throw Waits("its ovens cook", ticks = AGAIN)
+        if (ovens.any { it.isIts && it.raw != null && it.burns }) throw Waits("the ovens are cooking", ticks = AGAIN)
         val stand = design.parts.keys.count { world.blockAt(at.building.site.at(it)).getState(false) is Furnace }
         if (ovens.isEmpty() && stand > 0 && there.keys.any { it in Dish.ofRaw }) {
-            throw Waits("somebody else has things in its ovens", told = true, ticks = AGAIN, advice = ". It cooks as soon as one is empty", brief = "ovens in use", todo = "Empty an oven")
+            throw Waits("somebody else is using the ovens", told = true, ticks = AGAIN, advice = ". Cooking starts again as soon as one is empty", brief = "ovens in use", todo = "Empty an oven")
         }
         if (lacksFuel && FIRE.any { at.stores.carrier.brings(at.building, it.item, 1) }) throw awaits("coal")
-        if (lacksFuel) throw Waits("it has nothing to burn", told = true, ticks = AGAIN, advice = ": coal, charcoal, or more than $WOOD planks or logs of a kind", brief = "nothing to burn", todo = "Put coal into $house")
+        if (lacksFuel) throw Waits("there is nothing to burn", told = true, ticks = AGAIN, advice = ". Coal, charcoal, or more than $WOOD planks or logs of one kind will do", brief = "nothing to burn", todo = "Put coal into $house")
         // The others may bring some.
         throw Waits(
-            "there is nothing that it can cook", told = true, ticks = AGAIN, advice = ". It takes raw meat, raw fish, potatoes, kelp, wheat and more",
+            "there is nothing to cook", told = true, ticks = AGAIN, advice = ". The cook can use raw meat, raw fish, potatoes, kelp, wheat and more",
             brief = "nothing to cook", todo = "Bring raw meat, fish or wheat", stops = false,
         )
     }

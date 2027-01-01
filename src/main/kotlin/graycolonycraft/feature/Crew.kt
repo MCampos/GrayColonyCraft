@@ -81,8 +81,8 @@ internal class Crew(private val shared: Shared, private val type: String, privat
         shared.atWork += whose
         lateinit var place: Workshop
         place = Workshop(plugin, shared.colonies, shared.stores, colony, building, hands, { posts.workerAt(whose, building)?.let(shared.people::personOf) }, { posts.workerAt(whose, building) }) { reason ->
-            plugin.logger.info("The ${place.title} of the colony ${colony.id} waits. Its owner reads: $reason")
-            val message = "The ${place.title} waits: $reason. It goes on by itself as soon as it can."
+            plugin.logger.info("The ${place.title} of the colony ${colony.id} waits. The owner was told: $reason")
+            val message = "The ${place.title} waits: $reason. Work goes on by itself as soon as possible."
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         return Work(building, whose, hands, newWorker(place)).also { all[whose] = it }

@@ -260,7 +260,7 @@ internal class BoardTest : HallTest() {
         lookHoused()
         assertEquals("Everybody has all they need", attention().joinToString(" "))
         assertEquals(Mood.WELL, moodOf("Attention"))
-        calls = listOf(Call("Farmer: no seeds", "The farmer waits: it needs seeds in the barrel of the Farm.", "Put seeds into the Farm"))
+        calls = listOf(Call("Farmer: no seeds", "The farmer waits: more seeds are needed in the barrel of the Farm.", "Put seeds into the Farm"))
         lookHoused()
         assertEquals("Put seeds into the Farm", attention().joinToString(" "))
         assertEquals(Mood.NEEDS_OWNER, moodOf("Attention"))
@@ -269,7 +269,7 @@ internal class BoardTest : HallTest() {
         lookHoused()
         assertEquals("Put a pickaxe into the Mine", attention().joinToString(" "))
         assertEquals(Mood.COULD_DO, moodOf("Attention"))
-        calls = listOf(calls.single(), Call("Farmer: no seeds", "The farmer waits: it needs seeds in the barrel of the Farm.", "Put seeds into the Farm"))
+        calls = listOf(calls.single(), Call("Farmer: no seeds", "The farmer waits: more seeds are needed in the barrel of the Farm.", "Put seeds into the Farm"))
         lookHoused()
         assertEquals(Mood.NEEDS_OWNER, moodOf("Attention"))
         calls = List(5) { calls.last() }
@@ -384,7 +384,7 @@ internal class BoardTest : HallTest() {
         look()
         assertEquals(Mood.COULD_DO.colour, mood())
         // A long reason keeps its sense: the rest of the sign gets shorter, never the sentence. Nobody has to help, so it is green.
-        works = listOf(WorkNow("the miner waits: something is in the way before the gate of the mine", tool, brief = "the gate is blocked now"))
+        works = listOf(WorkNow("the miner waits: something is in the way in front of the gate of the mine", tool, brief = "the gate is blocked now"))
         look()
         assertEquals(listOf("The gate is", "blocked now", "Tool 50%, food 6"), back()[1].drop(1))
         works = listOf(WorkNow("the miner waits: ${"something is in the way ".repeat(3)}", tool))
@@ -427,7 +427,7 @@ internal class BoardTest : HallTest() {
         assertTrue(head == "Lumberjack ${second.name}" || head == "Lumberjack ${second.name.first()}.", head)
         use(at(backSignsOf(design)[1]))
         assertTrue(generateSequence { said() }.any { it.startsWith("Lumberjack ${second.name}\n") })
-        works = listOf(WorkNow("the lumberjack fells a tree", ItemStack.of(Material.IRON_AXE)))
+        works = listOf(WorkNow("the lumberjack cuts down a tree", ItemStack.of(Material.IRON_AXE)))
         look()
         use(at(backSignsOf(design)[1]))
         assertTrue(generateSequence { said() }.any { it.startsWith("Lumberjack ${second.name}\n") })
@@ -479,7 +479,7 @@ internal class BoardTest : HallTest() {
         val data = at(gone).blockData
         at(gone).type = Material.AIR
         look()
-        assertTrue("signs that are gone: 1. Put them there again, the first one at 101, 72, -30" in reply("colony info"), reply("colony info"))
+        assertTrue("missing signs: 1. Please put them back, the first one at 101, 72, -30" in reply("colony info"), reply("colony info"))
         at(gone).setBlockData(data, false)
         look()
         assertEquals(6, front().size)
@@ -597,7 +597,7 @@ internal class BoardTest : HallTest() {
         fun written() = shared.running.filterIsInstance<Boards>().single().written
         // The upgrades are looked at a few at a time.
         repeat(5) { look() }
-        assertEquals("First the Town", front("Can be upgraded").first())
+        assertEquals("The Town Hall has", front("Can be upgraded").first())
         val before = written()
         repeat(5) { look() }
         assertEquals(before, written())

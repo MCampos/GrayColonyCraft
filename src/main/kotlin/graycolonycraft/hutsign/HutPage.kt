@@ -1,6 +1,6 @@
 package graycolonycraft.hutsign
 
-import graycolonycraft.board.doingOf
+import graycolonycraft.board.rightNow
 import graycolonycraft.board.sentence
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
@@ -41,7 +41,7 @@ internal class HutPage(private val shared: Shared) {
         shared.open(player, PageMenu(player.server, shared.builds.title(building), colony.owner) { page(colony, building) })
 
     private fun page(colony: Colony, old: Building): Map<Int, MenuEntry> {
-        val building = colonies.buildingsOf(colony).find { it.id == old.id } ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "This building is not there any more", emptyList())))
+        val building = colonies.buildingsOf(colony).find { it.id == old.id } ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "This building is no longer there", emptyList())))
         val workers = colonies.workersOf(building)
         val paused = shared.plugin.server.whyPaused(colony, building)
         val people = workers.map { worker(colony, building, it, paused) } + List(maxOf(0, building.posts - workers.size)) { nobody(colony) }
@@ -62,8 +62,8 @@ internal class HutPage(private val shared: Shared) {
         val state = when {
             building.state != BuildingState.FINISHED -> sentence(shared.builds.state(building)).inLines()
             paused != null -> "Paused: $paused.".inLines()
-            matters == 0 -> listOf(line("Nothing is lacking", NamedTextColor.GREEN))
-            else -> listOf(line("See below what is lacking", NamedTextColor.YELLOW))
+            matters == 0 -> listOf(line("Nothing is missing", NamedTextColor.GREEN))
+            else -> listOf(line("See below what is missing", NamedTextColor.YELLOW))
         }
         return MenuEntry(picture(icon, "${shared.builds.title(building)}, level ${building.level}", state))
     }
@@ -71,8 +71,8 @@ internal class HutPage(private val shared: Shared) {
     private fun worker(colony: Colony, building: Building, who: Colonist, paused: String?): MenuEntry {
         val job = Features.workplaces.getValue(building.type).job
         val skill = shared.neededNowBy(who)?.let { colonies.skills.markOf(who, it).inLines() }.orEmpty()
-        val does = if (paused != null) "Paused" else sentence(shared.doingOf(who, job, shared.workNow(who), building))
-        val lines = listOf(line(job.title)) + skill + "Right now: $does".inLines() + line("Click to see more", NamedTextColor.YELLOW)
+        val does = if (paused != null) "Right now: paused" else shared.rightNow(who, job, shared.workNow(who), building)
+        val lines = listOf(line(job.title)) + skill + does.inLines() + line("Click to see more", NamedTextColor.YELLOW)
         return MenuEntry(picture(job.icon, who.name, lines)) { player ->
             shared.running.firstNotNullOfOrNull { it as? ShowsPeople }?.show(player, colony, who)
         }
@@ -100,7 +100,7 @@ internal class HutPage(private val shared: Shared) {
         val hint = if (one.nobody > 0) shared.running.firstNotNullOfOrNull { it.hintFor(colony, one.request) } else null
         val lines = parts + any + todo + hint?.words?.inLines().orEmpty().map { it.color(NamedTextColor.YELLOW) }
         val type = Material.matchMaterial(item)?.takeIf { it.isItem } ?: Material.CHEST
-        return MenuEntry(picture(type, "Lacking: ${one.request.count} ${item.replace('_', ' ')}", lines), hint?.click)
+        return MenuEntry(picture(type, "Missing: ${one.request.count} ${item.replace('_', ' ')}", lines), hint?.click)
     }
 
     // ---- News

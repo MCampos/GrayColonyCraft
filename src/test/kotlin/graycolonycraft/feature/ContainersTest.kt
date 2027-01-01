@@ -451,7 +451,7 @@ internal class ContainersTest {
         walks = 0
         ticks(20 * 60)
         val states = listOf(mill, forge).map { running[0].stateOf(it)!! }
-        assertEquals(1, states.count { "has not enough bread" in it }, "$states")
+        assertEquals(1, states.count { "not enough bread" in it }, "$states")
         assertEquals(1, states.count { "it has all" in it }, "$states")
         // Whoever has nothing to do may stroll, but nobody goes to a container.
         assertEquals(0, walks)
@@ -476,7 +476,7 @@ internal class ContainersTest {
         until("it is back") { handsOf(mill).tool == null }
         assertEquals(1, counts(mill, Material.DIAMOND_PICKAXE)[0])
         assertEquals(places(mill).take(1), visits)
-        assertEquals(1, messages().count { it.startsWith("The miller has brought its diamond pickaxe back to the Mill: it is almost broken") })
+        assertEquals(1, messages().count { it.startsWith("The miller has put the diamond pickaxe back into the Mill: it is almost broken") })
         ticks(400)
         assertEquals(1, visits.size)
     }
@@ -565,7 +565,7 @@ internal class ContainersTest {
         ticks(20 * 180)
         assertEquals(listOf(said), messages())
         assertEquals(listOf("wooden_pickaxe" to 1), asked())
-        assertEquals(listOf("By hand: it has no pickaxe"), about())
+        assertEquals(listOf("By hand: no pickaxe"), about())
         // A courier brings no tools yet.
         assertEquals(emptyList<String>(), shared.goods.lacking(world, colony).map { it.item })
 
@@ -617,7 +617,7 @@ internal class ContainersTest {
         val needs = now(mill).needs!!
         assertEquals("Miller: no string" to "Put 5 string into the Mill", needs.brief to needs.todo)
         assertTrue(needs.stops)
-        assertTrue(needs.words.startsWith("The miller waits: the barrel of the Mill") && needs.words.endsWith("has not enough string: it needs 5."), needs.words)
+        assertTrue(needs.words.startsWith("The miller waits: there is not enough string in the barrel of the Mill") && needs.words.endsWith(": 5 needed."), needs.words)
         boxes(mill)[0].addItem(ItemStack.of(Material.STRING, 3))
         counted()
         until("it has them") { handsOf(mill).count(Material.STRING) == 5 }
@@ -661,8 +661,8 @@ internal class ContainersTest {
         val far = forge.site.at(forge.blueprint!!.core!!.cell)
         world.unloadChunk(far.x shr 4, far.z shr 4)
         ticks(60)
-        assertEquals(listOf(null, "its hut is not loaded, because nobody is near"), why())
-        assertEquals(listOf("", "its hut is not loaded, because nobody is near"), rests())
+        assertEquals(listOf(null, "the hut is not loaded, because nobody is near"), why())
+        assertEquals(listOf("", "the hut is not loaded, because nobody is near"), rests())
         world.loadChunk(far.x shr 4, far.z shr 4)
         player.disconnect()
         ticks(60)

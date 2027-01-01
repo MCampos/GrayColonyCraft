@@ -68,7 +68,7 @@ internal class Lumberjacks(
     override fun stateOf(building: Building): String? = if (building.type != Blueprints.LUMBERJACKS_HUT.name) {
         null
     } else {
-        all[building.id]?.lumberjack?.run { state + owes?.let { ". $it" }.orEmpty() } ?: "the lumberjack waits: its world is not loaded"
+        all[building.id]?.lumberjack?.run { state + owes?.let { ". $it" }.orEmpty() } ?: "the lumberjack waits: the world is not loaded"
     }
 
     override fun keepsTool(building: Building, tool: ItemStack): Boolean = all[building.id]?.lumberjack?.usesTool(tool) == true
@@ -125,8 +125,8 @@ internal class Lumberjacks(
             ?: read { Hands.takeFrom(world, handsOf(colony))?.also { LeftBehind.keepTool(world, hut.id, hut.corner, it) } } ?: Hands()
         atWork += hut.id
         val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }, { colonies.workerOf(hut) }) { reason ->
-            plugin.logger.info("The lumberjack of the colony ${colony.id} waits. Its owner reads: $reason")
-            val message = "The lumberjack waits: $reason. It goes on by itself as soon as it can."
+            plugin.logger.info("The lumberjack of the colony ${colony.id} waits. The owner was told: $reason")
+            val message = "The lumberjack waits: $reason. Work goes on by itself as soon as possible."
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         val taken = { all.values.filter { it.hut.id != hut.id }.flatMap { it.load.roots } }

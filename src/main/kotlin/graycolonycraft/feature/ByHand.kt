@@ -35,7 +35,7 @@ internal class ByHand(private val shared: Shared) {
             val person = shared.people.personOf(colonist)
             val worker = workers.find { (_, worker) -> worker.isDoneBy(person) }?.second
             val tool = worker?.lackingTool ?: return crew.about(colonist)
-            return crew.about(colonist) + listOfNotNull((if (tool == Tool.FISHING_ROD) "Cannot work" else "By hand") + ": it has no ${tool.words}", worker.tooGood)
+            return crew.about(colonist) + listOfNotNull((if (tool == Tool.FISHING_ROD) "Cannot work" else "By hand") + ": no ${tool.words}", worker.tooGood)
         }
     }
 

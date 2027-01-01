@@ -336,7 +336,7 @@ internal class LoadsTest {
         arrives = false
         tick(300)
         assertTrue(hands.isEmpty)
-        assertEquals(listOf("The Lumberjack's Hut waits: the builder cannot get to the chest of the Builder's Hut."), messages().map { it.substringBefore(" It goes") })
+        assertEquals(listOf("The Lumberjack's Hut waits: the builder cannot get to the chest of the Builder's Hut."), messages().map { it.substringBefore(" Work goes") })
         arrives = true
         until("all stands") { standing() == cost }
     }
@@ -365,7 +365,7 @@ internal class LoadsTest {
         cancel()
         tick(300)
         assertEquals(left, hands.contents)
-        assertEquals(1, messages().count { "cannot get to the chest" in it })
+        assertEquals(1, messages().count { "there is no way to the chest" in it })
         arrives = true
         until("it is back", 100) { hands.isEmpty }
     }

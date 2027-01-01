@@ -53,7 +53,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
         if (kitchen.gone.isNotEmpty() && toldAt.let { it == null || now - it >= Ovens.LEFT_FOR }) {
             toldAt = now
             val what = kitchen.gone.entries.joinToString(" and ") { (type, count) -> "$count ${type.words}" }
-            at.tell("somebody has taken $what out of an oven of $house, or what they are made of. For ten minutes it puts nothing new into that one")
+            at.tell("somebody has taken $what, or the material for that, out of an oven of $house. That oven is left alone for ten minutes")
         }
         return kitchen
     }
@@ -86,7 +86,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
         inUse.find { it.fire == Fire.COLD }?.let { cold ->
             if (!hasFuel(world, task, Ovens.fuelFor(cold.count))) return
             if (fuelIn(product) == 0) return empty(world, cold)
-            doing = "the ${at.title} makes a fire"
+            doing = "the ${at.title} lights a fire"
             if (!isAt(world, cold) || !mayStillBurn(product, cold)) return
             swingAt(world, cold.place)
             ovens.light(world, cold.place)
@@ -109,8 +109,8 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
             task.isOver = true
             lackedAt = now
             isStuck(
-                if (lastCoal.isForCook(now)) Waits("it leaves the last coal to the cook", ticks = AGAIN, brief = "no coal to spare")
-                else Waits("it has nothing to burn", told = true, ticks = AGAIN, advice = ": coal or charcoal", brief = "nothing to burn", todo = "Put coal into $house"),
+                if (lastCoal.isForCook(now)) Waits("the last coal is left for the cook", ticks = AGAIN, brief = "no coal to spare")
+                else Waits("there is nothing to burn", told = true, ticks = AGAIN, advice = ". Coal or charcoal will do", brief = "nothing to burn", todo = "Put coal into $house"),
             )
         }
         lackedAt = null
@@ -168,7 +168,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
     }
 
     /** It is free meanwhile, but it keeps its place in the line. */
-    private fun burns(): Nothing = throw Waits("its ovens burn", ticks = LOOK_TICKS)
+    private fun burns(): Nothing = throw Waits("the ovens are burning", ticks = LOOK_TICKS)
 
     private fun isStuck(why: Waits): Nothing {
         stuck = why to now
@@ -176,9 +176,9 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
     }
 
     private fun noOven(kitchen: Kitchen): Waits = when {
-        kitchen.others > 0 -> Waits("somebody else has things in its ovens", told = true, ticks = AGAIN, advice = ". It smelts as soon as one is empty", brief = "ovens in use", todo = "Empty an oven")
-        kitchen.ovens.isNotEmpty() -> Waits("it leaves its ovens alone for ten minutes, because somebody has taken things out", ticks = AGAIN, brief = "ovens left alone")
-        else -> Waits("the ovens of $house are gone", told = true, ticks = AGAIN, advice = ". Put one there again", brief = "its ovens are gone", todo = "Put a furnace there")
+        kitchen.others > 0 -> Waits("somebody else is using the ovens", told = true, ticks = AGAIN, advice = ". Smelting starts again as soon as one is empty", brief = "ovens in use", todo = "Empty an oven")
+        kitchen.ovens.isNotEmpty() -> Waits("the ovens are left alone for ten minutes, because somebody has taken things out", ticks = AGAIN, brief = "ovens left alone")
+        else -> Waits("the ovens of $house are gone", told = true, ticks = AGAIN, advice = ". Put a new one there", brief = "ovens are gone", todo = "Put a furnace there")
     }
 
     private companion object {

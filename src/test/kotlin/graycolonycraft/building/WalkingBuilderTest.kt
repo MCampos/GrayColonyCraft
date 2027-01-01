@@ -401,7 +401,7 @@ class WalkingBuilderTest {
         world.unloadChunk(0, 0)
         tick(STEP * 301)
         assertEquals(
-            "The hut waits: nobody is near and the place is not loaded. It goes on by itself as soon as it can.", said(),
+            "The hut waits: nobody is near and the place is not loaded. Work goes on by itself as soon as possible.", said(),
         )
         assertNull(said())
     }

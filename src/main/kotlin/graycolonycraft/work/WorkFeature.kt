@@ -1,5 +1,6 @@
 package graycolonycraft.work
 
+import graycolonycraft.board.rightNow
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.Job
@@ -14,10 +15,12 @@ import graycolonycraft.feature.Features
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
+import graycolonycraft.hutsign.workNow
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
+import graycolonycraft.placing.workerTitle
 import graycolonycraft.skill.Exchange
 import graycolonycraft.skill.Held
 import graycolonycraft.skill.JobSkills
@@ -86,7 +89,7 @@ internal class WorkPage(private val shared: Shared) : Running {
         val mark = post.worker?.let { worker -> neededAt(post)?.let { line(skills.markOf(worker, it)) } }
         val last = line(if (post.worker == null) "Click to choose somebody" else "Click to choose somebody else", NamedTextColor.YELLOW)
         return MenuEntry(picture(icon, name, listOfNotNull(at, who, mark, last))) { player ->
-            shared.open(player, ClickMenu(player.server, "Who works in the ${title(building)}?", colony.owner) { people(colony, post) })
+            shared.open(player, ClickMenu(player.server, workerTitle(title(building)), colony.owner) { people(colony, post) })
         }
     }
 
@@ -109,9 +112,10 @@ internal class WorkPage(private val shared: Shared) : Running {
     private fun entry(colony: Colony, post: Post, needed: JobSkills?, who: Colonist, job: Job): MenuEntry {
         val place = placeOf(colony, who)
         val now = if (place == null) job.title else "${job.title}, in the ${title(place)}"
-        val does = shared.people.personOf(who)?.calledAway ?: shared.running.firstNotNullOfOrNull { it.workOf(who) }?.state?.removePrefix("the ${job.title.lowercase()} ")
+        val work = shared.workNow(who)
+        val does = if (work == null && shared.people.personOf(who)?.calledAway == null) null else shared.rightNow(who, job, work, place)
         val mark = needed?.let { line(skills.markOf(who, it), NamedTextColor.GREEN) }
-        val lines = listOfNotNull(mark) + now.inLines() + does?.let { "Right now: $it".inLines() }.orEmpty()
+        val lines = listOfNotNull(mark) + now.inLines() + does?.inLines().orEmpty()
         val whyNot = if (job == Job.CHILD) "A child cannot work yet." else BUILDER_STAYS.takeIf { job == Job.BUILDER }
         if (whyNot != null) return MenuEntry(picture(job.icon, who.name, lines + whyNot.inLines().map { it.color(NamedTextColor.RED) }))
         val then = when {

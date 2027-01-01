@@ -57,7 +57,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     override val tool = kind.tool
     override val withoutTool = "cannot shear the sheep"
 
-    override var doing = "the herder looks after its ${kind.many}"
+    override var doing = "the herder looks after the ${kind.many}"
         private set
 
     /** So much feed it misses, and nobody has any for it. */
@@ -111,9 +111,9 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     override fun work(world: World, owner: Player) {
         leftAlone.values.removeIf { it <= now }
         if (shutsGate(world)) return
-        if (Day.isNight(world)) throw Waits("it leaves the ${kind.many} alone at night")
-        if (Weather.isWet(world, at.building.corner)) throw Waits("it leaves the ${kind.many} alone in the rain")
-        val own = at.stores.ownOf(world, at.building) ?: throw Waits("its hut has no barrel", told = true)
+        if (Day.isNight(world)) throw Waits("the ${kind.many} are left alone at night")
+        if (Weather.isWet(world, at.building.corner)) throw Waits("the ${kind.many} are left alone in the rain")
+        val own = at.stores.ownOf(world, at.building) ?: throw Waits("the hut has no barrel", told = true)
         own.whyNot?.let { throw Waits(it, told = true) }
         troubleIn(world)?.let { throw it }
         lacking = 0
@@ -136,13 +136,13 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
 
     private fun nothingToDo(world: World, all: Int, inLove: Int): Waits = when {
         all < 2 -> Waits(
-            "there are not two ${kind.many} in its pen", told = true, ticks = LOOK_AGAIN,
-            advice = ". Those with a name or on a lead do not count, and it catches none", brief = "no ${kind.many}", todo = "Bring two ${kind.many} into the pen",
+            "there are fewer than two ${kind.many} in the pen", told = true, ticks = LOOK_AGAIN,
+            advice = ". Animals with a name or on a lead do not count, and the herder does not catch any", brief = "no ${kind.many}", todo = "Bring two ${kind.many} into the pen",
         )
-        isOpen(world) -> Waits("the gate of its pen is open", ticks = LOOK_AGAIN)
-        inLove > 0 -> Waits("its ${kind.many} breed", ticks = LOOK_AGAIN)
-        all >= 2 * EACH_LEVEL * at.building.workingLevel -> Waits("its pen is full, with $all ${kind.many}", ticks = LOOK_AGAIN)
-        else -> Waits("its $all ${kind.many} do well, and are not ready to breed yet", ticks = LOOK_AGAIN)
+        isOpen(world) -> Waits("the gate of the pen is open", ticks = LOOK_AGAIN)
+        inLove > 0 -> Waits("the ${kind.many} are breeding", ticks = LOOK_AGAIN)
+        all >= 2 * EACH_LEVEL * at.building.workingLevel -> Waits("the pen is full, with $all ${kind.many}", ticks = LOOK_AGAIN)
+        else -> Waits("the $all ${kind.many} are doing well, but are not ready to breed yet", ticks = LOOK_AGAIN)
     }
 
     /** Home with what is left in the hands, and out of the pen on foot, before it waits for the reason [why]. */
@@ -155,7 +155,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     }
 
     private fun brings(world: World, own: Store) {
-        doing = "the herder brings ${hands.contents.values.sum()} items to its hut"
+        doing = "the herder brings ${hands.contents.values.sum()} items to the hut"
         if (leaves(world) && deliver(world, own)) bringing = false
     }
 
@@ -181,7 +181,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     private fun inPen(world: World): Collection<Entity> {
         val places = pen.placesAt(site)
         // Half of them would look like a pen with room.
-        if (places.any { !world.getChunkAt(it.x shr 4, it.z shr 4).isEntitiesLoaded }) throw Waits("the animals of its pen are not loaded")
+        if (places.any { !world.getChunkAt(it.x shr 4, it.z shr 4).isEntitiesLoaded }) throw Waits("the animals in the pen are not loaded")
         val box = places.map { BoundingBox.of(world.blockAt(it)) }.reduce(BoundingBox::union)
         return world.getNearbyEntities(box.expand(SIZE)) { pen.holds(site, it.location) }
     }
@@ -197,10 +197,10 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     /** Gives [due] of [ready] something to eat, one each, as a player does. It sets off only when there is enough for as many as are [needed] to breed. */
     private fun feeds(world: World, owner: Player, ready: List<Animals>, due: Int, needed: Int) {
         val own = at.stores.ownOf(world, at.building)!!
-        if (!hasFoodForAll()) return rests(world, own, Waits("the colony has less to eat than for a day, so its ${kind.many} get nothing", ticks = LOOK_AGAIN))
-        if (isCourted(world)) return rests(world, own, Waits("one of the ${kind.many} there is not its own and wants to breed", ticks = LOOK_AGAIN))
+        if (!hasFoodForAll()) return rests(world, own, Waits("the colony has less than a day of food left, so the ${kind.many} get nothing", ticks = LOOK_AGAIN))
+        if (isCourted(world)) return rests(world, own, Waits("one of the ${kind.many} at the pen is not part of the herd and wants to breed", ticks = LOOK_AGAIN))
         val feed = allowed.find { hands.count(it) >= needed } ?: return fetches(world, own, due, needed)
-        doing = "the herder feeds its ${kind.many}"
+        doing = "the herder feeds the ${kind.many}"
         val being = ready.nearest() ?: return
         if (!gets(world, being) || !mayFeed(world, being)) return
         swingAt(world, being.location.position())
@@ -233,7 +233,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         val store = shared.goods.toUseUp(world, at.building) ?: own
         val feed = allowed.find { hands.count(it) + store.count(it.item) >= needed }
         if (feed != null) {
-            doing = "the herder fetches feed for its ${kind.many}"
+            doing = "the herder fetches feed for the ${kind.many}"
             if (leaves(world)) fetch(world, store, feed.item, minOf(due, hands.count(feed) + store.count(feed.item)))
             return
         }
@@ -241,7 +241,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         lacking = due
         val words = kind.eats.map { it.item.replace('_', ' ') }
         val any = words.dropLast(1).joinToString() + (if (words.size > 1) " or " else "") + words.last()
-        rests(world, own, Waits("it has nothing to feed its ${kind.many} with", told = true, ticks = LOOK_AGAIN, advice = ". It takes $any", brief = "no feed", todo = "Put $due ${this.feed.replace('_', ' ')} into $house"))
+        rests(world, own, Waits("there is no feed for the ${kind.many}", told = true, ticks = LOOK_AGAIN, advice = ". They eat $any", brief = "no feed", todo = "Put $due ${this.feed.replace('_', ' ')} into $house"))
     }
 
     private fun shears(world: World, owner: Player, sheep: Sheep) {
@@ -357,10 +357,10 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     /** Over the shut gate, to the place behind it. True: it is in the pen. */
     private fun enters(world: World): Boolean {
         if (body()?.location?.let(::isInPen) == true) return true
-        val behind = pen.inside(world, site, pen.gateAt(site)).firstOrNull() ?: throw Waits("nobody can stand in its pen", told = true, ticks = Waits.SLOW)
+        val behind = pen.inside(world, site, pen.gateAt(site)).firstOrNull() ?: throw Waits("nobody can stand in the pen", told = true, ticks = Waits.SLOW)
         // With no place before the gate it gets there as to any other place that no way leads to.
         val before = before() ?: return isAt(world, behind) { behind }
-        if (isAt(world, before) { before } && body()?.putSafely(behind.middle()) == false) throw Waits("something in its pen would hurt it", told = true, ticks = Waits.SLOW)
+        if (isAt(world, before) { before } && body()?.putSafely(behind.middle()) == false) throw Waits("something in the pen would hurt the herder", told = true, ticks = Waits.SLOW)
         return false
     }
 
@@ -402,9 +402,9 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         val step = pen.stepIn(world, site)
         trouble = when {
             // Those that breed in an open pen are gone, and it would breed more for ever.
-            gap != null -> Waits("the fence of its pen is open at ${gap.x}, ${gap.y}, ${gap.z}", told = true, ticks = LOOK_AGAIN, brief = "the pen is open", todo = "Close the fence of the pen")
-            harm != null -> Waits("${harm.describe()} hurts the animals in its pen", told = true, ticks = LOOK_AGAIN, brief = "the pen hurts", todo = "Take it out of the pen")
-            step != null -> Waits("${step.describe()} is right behind the gate, and young animals get out over it", told = true, ticks = LOOK_AGAIN, brief = "the pen is open", todo = "Take it away from the gate")
+            gap != null -> Waits("the fence of the pen is open at ${gap.x}, ${gap.y}, ${gap.z}", told = true, ticks = LOOK_AGAIN, brief = "the pen is open", todo = "Close the fence of the pen")
+            harm != null -> Waits("${harm.describe()} hurts the animals in the pen", told = true, ticks = LOOK_AGAIN, brief = "unsafe pen", todo = "Take it out of the pen")
+            step != null -> Waits("${step.describe()} is right behind the gate, and young animals can climb out over it", told = true, ticks = LOOK_AGAIN, brief = "the pen is open", todo = "Take it away from the gate")
             else -> null
         }
         return trouble

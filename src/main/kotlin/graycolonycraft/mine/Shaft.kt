@@ -235,8 +235,8 @@ internal class Shaft(val world: World, val site: Site, private val mines: () -> 
 
     /** What of another mine is less than [APART] blocks away from [place]. Only when it [knowsOthers]. */
     fun otherMineNear(place: Box, alsoShafts: Boolean = false): String? = when {
-        alsoShafts && others().any { it.reach.gap(place) < APART } -> "the shaft of another mine is near"
-        around().any { other -> other.tunnels().any { tunnel -> tunnel.box?.let { it.gap(place) < APART } == true } } -> "a tunnel of another mine is near"
+        alsoShafts && others().any { it.reach.gap(place) < APART } -> "the shaft of another mine is too close"
+        around().any { other -> other.tunnels().any { tunnel -> tunnel.box?.let { it.gap(place) < APART } == true } } -> "a tunnel of another mine is too close"
         else -> null
     }
 

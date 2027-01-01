@@ -215,7 +215,7 @@ class RememberedBuildingsTest : HutTest() {
         player.performCommand("colony build cancel")
         assertEquals(
             "Building the hut stopped after 0 of 74 steps, but the colony database cannot be used: it may go on after the next " +
-                "start of the server. Please tell an administrator.",
+                "server restart. Please tell an administrator.",
             next(player),
         )
         assertNothingHappens()
@@ -261,8 +261,8 @@ class RememberedBuildingsTest : HutTest() {
         tick(STEP * 4)
         whileLocked {
             assertEquals(
-                "Building the hut stopped after 4 of 74 steps, but that could not be saved: it goes on after the next start of " +
-                    "the server. Cancel it again to end it for good. $KEPT",
+                "Building the hut stopped after 4 of 74 steps, but that could not be saved: it goes on after the next server " +
+                    "restart. Cancel it again to end it for good. $KEPT",
                 reply("colony build cancel"),
             )
         }
@@ -285,9 +285,9 @@ class RememberedBuildingsTest : HutTest() {
         assertEquals(4, built())
         assertNull(said())
         val reason = if (what == "type") "this version of the plugin does not know this type of building" else
-            "its place is not inside your claim any more"
+            "its place is no longer inside your claim"
         assertTrue(reply("colony info").endsWith("under construction, waits: $reason"))
-        assertEquals(1, log.count { it.level == Level.WARNING && it.message.endsWith("does not go on. Its owner reads: $reason") })
+        assertEquals(1, log.count { it.level == Level.WARNING && it.message.endsWith("does not go on. The owner was told: $reason") })
         restart { assertEquals(1, stored().size) }
         assertTrue("stopped: you cancelled it" in reply("colony build cancel"))
         assertTrue(orderHut().startsWith("A hut goes up"))
@@ -404,7 +404,7 @@ class RememberedBuildingsTest : HutTest() {
         damageOwnerIndex(file, player.uniqueId)
         assertEquals(
             "Building the hut stopped after 4 of 74 steps, but the colony database cannot be used: it may go on after the next " +
-                "start of the server. Please tell an administrator. $KEPT",
+                "server restart. Please tell an administrator. $KEPT",
             reply("colony build cancel"),
         )
         assertTrue(reply("colony info").endsWith("waits: you cancelled it, but the colony database cannot be used"))

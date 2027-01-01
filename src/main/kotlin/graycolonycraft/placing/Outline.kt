@@ -132,13 +132,13 @@ internal class Outline(
         menu.setItem(
             CONFIRM,
             if (refusal == null) {
-                val colony = if (founds == null) "" else "This founds your colony \"$founds\", with its centre here. "
+                val colony = if (founds == null) "" else "This founds your colony \"$founds\", with its center here. "
                 val cost = if (blueprint.name == Blueprints.BUILDERS_HUT.name) {
-                    "Below is what you then put into its chest."
+                    "Below is what you have to put into its chest afterwards."
                 } else {
-                    "Below is what it costs, out of the chest of your Builder's Hut."
+                    "Below is what it costs, paid from the chest of your Builder's Hut."
                 }
-                val explanation = "${colony}This takes one ${blueprint.title} from you. $cost"
+                val explanation = "${colony}This uses up one ${blueprint.title}. $cost"
                 val more = listOfNotNull(warning, ground?.warning).flatMap { it.inLines() }.map { it.color(NamedTextColor.YELLOW) }
                 picture(Material.LIME_CONCRETE, "Build it here", explanation.inLines() + ground?.outlook.orEmpty().flatMap { it.inLines() } + more)
             } else {
@@ -157,7 +157,7 @@ internal class Outline(
     private fun picture(style: Style, default: String): ItemStack {
         val isMissing = style.id == Blueprint.STYLE && Styles.of(blueprint.name).none { it.id == default }
         val about = when {
-            isMissing -> "The ${blueprint.title} is not there in the style of your colony, ${Styles.titleOf(default)}."
+            isMissing -> "There is no ${blueprint.title} in the style of your colony, ${Styles.titleOf(default)}."
             style.id == default -> "The style of your colony."
             else -> ""
         }

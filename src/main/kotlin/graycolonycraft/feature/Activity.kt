@@ -16,7 +16,7 @@ import kotlin.math.max
 
 /** Something that a colonist does instead of its work. As soon as it [wants], the work stops after its step and goes on afterwards. */
 internal interface Activity {
-    /** As in "the lumberjack waits: it sleeps". */
+    /** As in "the lumberjack waits: the lumberjack sleeps". */
     val what: String
 
     /** The one with the higher number goes first. */
@@ -140,7 +140,7 @@ internal class Way(val place: Location) {
                 } else {
                     val near = if (isNear) null else place.safePlace()
                     if (near == null) {
-                        whyNot = "it finds no way to its work on foot, and nobody is put there, because ${place.harmBeside()?.describe()} is right beside it"
+                        whyNot = "there is no way to the workplace on foot, and nobody can appear there, because ${place.harmBeside()?.describe()} is right beside it"
                         return Arrival.STUCK
                     }
                     isNear = true

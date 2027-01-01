@@ -23,7 +23,7 @@ class OrderTest : UpgradeTest() {
     private fun orderTownHall() {
         confirm()
         val answer = answer()
-        assertTrue(answer.startsWith("The Town Hall goes up"), answer)
+        assertTrue(answer.startsWith("The Town Hall is being built"), answer)
     }
 
     /** The Builder's Hut, the Depot and the Town Hall, from the oldest to the newest, and all are finished. The Town Hall is so only in the database. */
@@ -69,8 +69,8 @@ class OrderTest : UpgradeTest() {
         assertEquals(townHall, builds.paidFrom(hutSpot))
         tick(STEP * 20)
         assertTrue(builds.progress(colony).first().done!! > done + 5, "it goes on with what it is at")
-        assertTrue("waits: the builder builds the Town Hall first" in builds.state(depot), builds.state(depot))
-        assertTrue("waits: the builder builds the Town Hall first" in builds.state(hut1), builds.state(hut1))
+        assertTrue("waits: the builder is building the Town Hall first" in builds.state(depot), builds.state(depot))
+        assertTrue("waits: the builder is building the Town Hall first" in builds.state(hut1), builds.state(hut1))
         restart()
         assertEquals(all, turn())
         tick(STEP * (HALL_STEPS + 1))

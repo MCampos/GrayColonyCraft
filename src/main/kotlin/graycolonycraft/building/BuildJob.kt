@@ -130,7 +130,7 @@ class BuildJob internal constructor(
         val steps = blueprint.steps.size - (done ?: 0)
         val seconds = steps * (STEP_TICKS + (builder?.ticksOnTheWay ?: 0)) / 20
         val first = world()?.let { ground?.outlook(it) }.orEmpty()
-        return "$first$steps steps, about ${seconds / 60} min ${seconds % 60} s. It waits while you are offline or far " +
+        return "$first$steps steps, about ${seconds / 60} min ${seconds % 60} s. Work stops while you are offline or far " +
             "away.${builder?.remark.orEmpty()}"
     }
 
@@ -258,7 +258,7 @@ class BuildJob internal constructor(
         hands.exchange(place, itemsLeft(world))
         stocked = true
         if (hands.count(plain(step.item).type) == 0 && place.count(step.item) > 0) {
-            return waitFor("the hands of the builder are full, and so is ${from.store.name}")
+            return waitFor("the builder's hands are full, and so is ${from.store.name}")
         }
         nextTryIn(CHEST_TICKS)
     }

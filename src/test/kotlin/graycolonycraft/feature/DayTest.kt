@@ -256,7 +256,7 @@ internal class DayTest {
         low.on = true
         seconds(30)
         assertTrue(low.looks > 20)
-        assertEquals("the pumper waits: it eats. It has 1 items in its hands", state)
+        assertEquals("the pumper waits: the pumper eats. Carrying 1 item", state)
         assertEquals(3, gone())
         low.on = false
         until("all is home") { chest() == DIRT }
@@ -275,7 +275,7 @@ internal class DayTest {
         assertTrue(high.looks > 2)
         seconds(20)
         assertEquals(looks, low.looks)
-        assertTrue(state!!.startsWith("the pumper waits: it sleeps"), state)
+        assertTrue(state!!.startsWith("the pumper waits: the pumper sleeps"), state)
         high.on = false
         until("it eats again") { low.looks > looks }
         assertEquals(1, high.ends)

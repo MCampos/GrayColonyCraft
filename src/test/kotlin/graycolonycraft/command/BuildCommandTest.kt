@@ -43,7 +43,7 @@ class BuildCommandTest : HutTest() {
 
         assertEquals(
             "A hut goes up in front of you, around ${middle.x}, 70, ${middle.z} in ${world.key}: 74 steps, " +
-                "about 2 min 28 s. It waits while you are offline or far away. Nobody is seen building it, " +
+                "about 2 min 28 s. Work stops while you are offline or far away. Nobody is seen building it, " +
                 "because the plugin Citizens is not running here.",
             orderHut(),
         )
@@ -344,7 +344,7 @@ class BuildCommandTest : HutTest() {
         orderHut()
         tick(STEP)
         assertEquals(
-            "The hut waits: another plugin or a protected area refuses the block at 100, 70, -19. $GOES_ON", said(),
+            "The hut waits: another plugin or a protected area does not allow the block at 100, 70, -19. $GOES_ON", said(),
         )
         tick(599)
         assertEquals(1, events)
@@ -370,7 +370,7 @@ class BuildCommandTest : HutTest() {
         tick(STEP * 24)
 
         assertEquals(
-            "The hut waits: another plugin or a protected area refuses the block at 100, 71, -18. $GOES_ON", said(),
+            "The hut waits: another plugin or a protected area does not allow the block at 100, 71, -18. $GOES_ON", said(),
         )
         assertEquals(Material.AIR, world.getBlockAt(100, 71, -18).type)
         assertEquals(Material.AIR, world.getBlockAt(100, 72, -18).type)
@@ -596,7 +596,7 @@ class BuildCommandTest : HutTest() {
         drain()
         tick(STEP * 1000)
         assertEquals(2, built())
-        assertEquals(1, log.count { "waits. Its owner reads: you are away" in it.message })
+        assertEquals(1, log.count { "waits. The owner was told: you are away" in it.message })
         player.reconnect()
         assertEquals(emptyList<String>(), drain().filter { "hut" in it })
         tick(STEP * 2)

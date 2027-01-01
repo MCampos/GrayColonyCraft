@@ -1193,7 +1193,7 @@ internal class GuardTest {
         val who = asksForArmour().first().who
         assertTrue(who.endsWith("There is a diamond helmet, but ${guard.name} needs Strength 20 for it and has 4"), who)
         val page = (guards as ShowsArmour).armourOf(guard)!!.picture.lore()!!.joinToString(" ") { net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it) }
-        for (words in listOf("may wear armor of leather, gold, copper or chain.", "Of iron from Strength 8 on. It is 4 now.", "Boots: leather boots", "Helmet: none", "needs Strength 20 for it and has 4."))
+        for (words in listOf("may wear armor of leather, gold, copper or chain.", "Can wear iron from Strength 8 on (now 4).", "Boots: leather boots", "Helmet: none", "needs Strength 20 for it and has 4."))
             assertTrue(words in page, page)
         assertNull((guards as ShowsArmour).armourOf(service.colonistsOf(home).first { it.id != guard.id }))
         setLevel(20)

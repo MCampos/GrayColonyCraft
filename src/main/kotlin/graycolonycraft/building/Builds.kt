@@ -26,7 +26,7 @@ private const val DATABASE_OFF = "Nothing is built: the colony database cannot b
  * Breaking the [core], a chest or a lectern, could now make two out of one: the next start may find the building after all, and put one
  * there again.
  */
-fun staysShut(core: String) = "Its $core stays, and cannot be broken before the next start of the server: only then is it known " +
+fun staysShut(core: String) = "Its $core stays, and cannot be broken until the server has restarted: only then is it known " +
     "whether a building belongs to it."
 
 /** Room for the queue, because the server writes only a few chunks in each tick. */
@@ -88,7 +88,7 @@ class Builds internal constructor(
     private val rising = mutableMapOf<UUID, Building>()
 
     private val loads = Loads(plugin, colonies, stores, newBuilder, { colony -> inTurn(colony).any { it.id in jobs } }) { colony, message ->
-        plugin.logger.info("The owner of the colony ${colony.id} reads: $message")
+        plugin.logger.info("The owner of the colony ${colony.id} was told: $message")
         tell(colony, message, NamedTextColor.YELLOW)
     }
 
@@ -189,7 +189,7 @@ class Builds internal constructor(
         val blueprint = building.blueprint
             ?: return leave(building, colony, "this version of the plugin does not know this type of building")
         if (outsideClaim(building.site, blueprint, colony) != null) {
-            return leave(building, colony, "its place is not inside your claim any more")
+            return leave(building, colony, "its place is no longer inside your claim")
         }
         jobs[building.id] = newJob(building, colony, blueprint).also { it.start() }
         plugin.logger.info("${name(building, colony)} goes on")
@@ -197,7 +197,7 @@ class Builds internal constructor(
 
     private fun leave(building: Building, colony: Colony, reason: String) {
         idle[building.id] = reason
-        plugin.logger.warning("${name(building, colony)} does not go on. Its owner reads: $reason")
+        plugin.logger.warning("${name(building, colony)} does not go on. The owner was told: $reason")
     }
 
     /**
@@ -287,11 +287,11 @@ class Builds internal constructor(
     fun upgradeRefusal(world: World, building: Building): String? {
         val colony = colonyOf(building)
         val title = title(building)
-        val now = colonies.buildingsOf(colony).find { it.id == building.id } ?: return "The $title is not there any more."
+        val now = colonies.buildingsOf(colony).find { it.id == building.id } ?: return "The $title is no longer there."
         if (!knowsAll()) return DATABASE_OFF
         if (now.state == BuildingState.UNDER_REPAIR) return "The $title is being repaired."
         if (isUnfinished(now) || now.id in rising) return "The $title is not finished."
-        val higher = Blueprints.of(now.type, now.level + 1, now.style) ?: return "The $title has the highest level already."
+        val higher = Blueprints.of(now.type, now.level + 1, now.style) ?: return "The $title already has the highest level."
         val lower = now.blueprint ?: return "This version of the plugin does not know the level of the $title."
         if (world.key.toString() != now.corner.world) return "The $title is in another world."
         if (now.corner.y + higher.height > world.maxHeight) return "There is no room for a higher $title below the top of the world."
@@ -305,7 +305,7 @@ class Builds internal constructor(
             val more = if (inTheWay.size > SHOWN) " and ${inTheWay.size - SHOWN} more" else ""
             return "There is no room for a higher $title: ${inTheWay.size} blocks are in the way: ${inTheWay.take(SHOWN).joinToString("; ")}$more."
         }
-        return liquidBeside(world, now.site, higher)?.let { "The $title cannot go up right beside water or lava: ${it.describe()} is too close." }
+        return liquidBeside(world, now.site, higher)?.let { "The $title cannot be upgraded right beside water or lava: ${it.describe()} is too close." }
     }
 
     /**
@@ -322,9 +322,9 @@ class Builds internal constructor(
     /** Why nothing of the finished [building] in [world] can be mended now, or null when it can. It changes nothing. */
     fun repairRefusal(world: World, building: Building): String? {
         val title = title(building)
-        val now = colonies.buildingsOf(colonyOf(building)).find { it.id == building.id } ?: return "The $title is not there any more."
+        val now = colonies.buildingsOf(colonyOf(building)).find { it.id == building.id } ?: return "The $title is no longer there."
         if (!knowsAll()) return DATABASE_OFF
-        if (now.state == BuildingState.UNDER_REPAIR) return "The $title is being repaired already."
+        if (now.state == BuildingState.UNDER_REPAIR) return "The $title is already being repaired."
         if (isUnfinished(now) || now.id in rising) return "The $title is not finished."
         // After a crash the world may be older than what was built. A repair leaves what is not a gap, so pieces of the level below would stay for good.
         unwritten.entries.find { (it, _) -> it.id == now.id && it.state == BuildingState.UNDER_CONSTRUCTION }?.let { (_, ticks) ->
@@ -332,7 +332,7 @@ class Builds internal constructor(
         }
         val blueprint = now.blueprint ?: return "This version of the plugin does not know the level of the $title."
         // It would be free, and give its blocks away again and again.
-        if (blueprint.core == null) return "The $title is from before there were orders, and cannot be repaired."
+        if (blueprint.core == null) return "The $title is from an older version of the plugin, and cannot be repaired."
         if (world.key.toString() != now.corner.world) return "The $title is in another world."
         if (!world.hasLoaded(now.site, blueprint)) return "The place of the $title is not loaded. Please go there and try again."
         return if (world.stepsLeft(now.site, blueprint, isRepair = true).isEmpty()) "Nothing is missing at the $title." else null
@@ -394,7 +394,7 @@ class Builds internal constructor(
             // Read only now: when the order came from inside the event of a step, that step has counted since.
             val done = job?.done
             val stopped = "stopped" + if (done == null) "" else " after $done of ${job.blueprint.steps.size} steps"
-            val rest = if (done == 0) "" else " The plugin removes none of the placed blocks."
+            val rest = if (done == 0) "" else " The blocks that are already placed stay there."
             if (result == StoreResult.STORED) {
                 idle.remove(building.id)
                 worldOf(building)?.let { Groundwork.forget(it, building.id) }
@@ -406,13 +406,13 @@ class Builds internal constructor(
                 idle[building.id] = "you cancelled it, but the colony database cannot be used"
                 plugin.logger.warning("${name(building, colony)} $stopped, but may go on after the next start")
                 val message = "Building the $title $stopped, but the colony database cannot be used: it may go on after " +
-                    "the next start of the server. Please tell an administrator.$rest"
+                    "the next server restart. Please tell an administrator.$rest"
                 tell(colony, message, NamedTextColor.RED)
             } else {
                 idle[building.id] = "you cancelled it, but that could not be saved"
                 plugin.logger.warning("${name(building, colony)} $stopped, but goes on after the next start")
                 val message = "Building the $title $stopped, but that could not be saved: it goes on after the next " +
-                    "start of the server. Cancel it again to end it for good.$rest"
+                    "server restart. Cancel it again to end it for good.$rest"
                 tell(colony, message, NamedTextColor.RED)
             }
         }
@@ -431,7 +431,7 @@ class Builds internal constructor(
         colonies.finish(now)
         val (work, doing) = if (building.isUpgraded) "upgrade" to "Building" else "repair" to "Repairing"
         plugin.logger.info("${name(building, colony)} stays at level ${now.level}: its owner cancelled the $work")
-        val message = "$doing the ${title(building)} stopped: you cancelled it. The plugin removes none of the placed blocks. It stays at level ${now.level}."
+        val message = "$doing the ${title(building)} stopped: you cancelled it. The blocks that are already placed stay there. It stays at level ${now.level}."
         // Also for a repair, and before its answer: an order that comes in between takes it out, see [order], so nothing old is stored after that.
         unwritten[now] = ticksUntilWritten()
         fun tellIt() {
@@ -504,7 +504,7 @@ class Builds internal constructor(
         val first = inTurn(colonyOf(building)).takeWhile { it.id != building.id }.find { it.id in jobs }
         // No step is put down or taken away without asking here before.
         if (first == null) missing.worksAt(building)
-        return if (first == null) payerOf(world, building) else Supply.None("the builder builds the ${title(first)} first")
+        return if (first == null) payerOf(world, building) else Supply.None("the builder is building the ${title(first)} first")
     }
 
     /** What pays for [building], which is in [world]. It loads nothing but the chest of the building itself. */
@@ -515,7 +515,7 @@ class Builds internal constructor(
         val hut = payingHut(colony) ?: return Supply.None(
             colonies.buildingsOf(colony).find(::isBuildersHut)?.let {
                 "the Builder's Hut is not finished" + (idle[it.id]?.let { why -> ": $why" } ?: "")
-            } ?: "it needs a finished Builder's Hut, and there is none. Craft one, a chest with eight planks around it, and use it in your claim",
+            } ?: "this needs a finished Builder's Hut, and there is none. Craft one from a chest with eight planks around it, and use it in your claim",
         )
         val store = stores.of(world, hut)!!
         return store.whyNot?.let(Supply::None) ?: from(hut, store)
@@ -569,8 +569,8 @@ class Builds internal constructor(
     private fun newJob(building: Building, colony: Colony, blueprint: Blueprint) = BuildJob(
         plugin, colony.owner, blueprint, building.site, { supplyOf(it, building) }, newBuilder,
         waits = { reason ->
-            plugin.logger.info("${name(building, colony)} waits. Its owner reads: $reason")
-            tell(colony, "The ${title(building)} waits: $reason. It goes on by itself as soon as it can.", NamedTextColor.YELLOW)
+            plugin.logger.info("${name(building, colony)} waits. The owner was told: $reason")
+            tell(colony, "The ${title(building)} waits: $reason. Work goes on by itself as soon as possible.", NamedTextColor.YELLOW)
         },
         finished = {
             val job = jobs.remove(building.id)

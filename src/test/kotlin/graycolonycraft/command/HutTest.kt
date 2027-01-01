@@ -42,8 +42,8 @@ import java.util.logging.LogRecord
 
 const val STEPS = 74
 const val STEP = 40L
-const val KEPT = "The plugin removes none of the placed blocks."
-const val GOES_ON = "It goes on by itself as soon as it can."
+const val KEPT = "The blocks that are already placed stay there."
+const val GOES_ON = "Work goes on by itself as soon as possible."
 
 /**
  * Through the whole plugin. The player stands at 100, 70, -21 on a plain of stone and looks south unless a test says

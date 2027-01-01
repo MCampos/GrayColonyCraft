@@ -86,7 +86,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     fun dirtNeeded(world: World): Int = read(world)?.dirtNeeded ?: 0
 
     fun outlook(world: World): String = read(world)?.takeUnless { it.isEmpty }?.let {
-        "First the builder makes the ground ready: ${it.clear.size} blocks to clear away, ${it.fill.size} to fill with dirt. Then "
+        "First the builder prepares the ground: ${it.clear.size} blocks to clear away, ${it.fill.size} to fill with dirt. Then "
     }.orEmpty()
 
     /** Something else came to [block], maybe of the same kind. It was not confirmed, so it is not taken. */
@@ -199,7 +199,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         val drops = dropsOf(block, tool, kind)
         // Leaves drop something now and then only.
         if (isHard && drops.isEmpty()) {
-            return job.waitFor("it needs a better pickaxe for the ${block.describe()}, or nothing is left of that")
+            return job.waitFor("the builder needs a better pickaxe for the ${block.describe()}, or it will be lost")
         }
         if (drops.any { if (hands != null) !hands.hasRoom(it.type) else !store.hasRoom(it.type) }) {
             if (hands == null) return job.waitForRoom(store)
@@ -237,7 +237,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
             val isOutside = blueprint.cells.none { site.at(it) == block.at() }
             // A log of a tree that reaches over somebody else's land stays there.
             if (isOutside && confirmed?.yours == false) now.clear.remove(block.at()).also { return job.nextTryIn(1) }
-            return job.waitFor("another plugin or a protected area refuses to take away the block at ${block.place()}", SLOW_TICKS)
+            return job.waitFor("another plugin or a protected area does not allow the block at ${block.place()} to be removed", SLOW_TICKS)
         }
         // Before the neighbours hear that it is gone: one of them may stop the plugin, and that saves the hands.
         hands?.add(drops)

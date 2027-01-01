@@ -44,7 +44,7 @@ class MaterialTest : PlacingTest() {
     private fun put(slot: Int, type: Material, count: Int = 1) = chest().setItem(slot, ItemStack.of(type, count))
 
     private fun lacks(item: String, rest: Int) =
-        "The Builder's Hut waits: its chest has no $item, and the rest of the building needs $rest. It goes on by itself as soon as it can."
+        "The Builder's Hut waits: its chest has no $item, and the rest of the building needs $rest. Work goes on by itself as soon as possible."
 
     /** What the hut still costs after so many steps. The plan says in which order; the numbers are counted by hand. */
     private fun remaining(steps: Int): Map<Material, Int> {
@@ -108,7 +108,7 @@ class MaterialTest : PlacingTest() {
         assertEquals(before, chest().contents.toList())
         assertEquals(Material.AIR, first.type)
         assertEquals(lacks("cobblestone stairs", 1), said())
-        assertEquals(listOf("Needed: 1", "In the chest: 0", "3 with a name or the like do not count", "Missing: 1"), list()[0].second)
+        assertEquals(listOf("Needed: 1", "In the chest: 0", "Not counted, with a name or the like: 3", "Missing: 1"), list()[0].second)
 
         chest().setItem(4, stairs)
         tick(STEP)
@@ -352,7 +352,7 @@ class MaterialTest : PlacingTest() {
         var refuses = true
         onPlace { if (it is BlockMultiPlaceEvent && refuses) it.isCancelled = true }
         tick(STEP * 30)
-        assertTrue("refuses the block at" in said()!!)
+        assertTrue("does not allow the block at" in said()!!)
         assertEquals(1, contents()[Material.OAK_DOOR])
         refuses = false
         tick(600)

@@ -214,7 +214,7 @@ internal class WarehousesTest {
         assertEquals(64, house()[2].has(Material.OAK_LOG))
         assertFalse(store(lodge).hasRoom(Material.OAK_LOG))
         assertEquals("the chest of the Lumberjack's Hut, with the warehouse,", store(lodge).name)
-        assertEquals("0 of 81 slots are empty. The workers use the chests of their huts", warehouses.stateOf(warehouse))
+        assertEquals("0 of 81 slots are empty. For now, workers use the chests in their own huts", warehouses.stateOf(warehouse))
         assertEquals(0, chestOf(hut).has(Material.OAK_LOG))
     }
 
@@ -281,7 +281,7 @@ internal class WarehousesTest {
         assertEquals(places[2], held.chest)
         assertEquals(0, held.put(Material.COAL, 5))
         assertNull(inside(places[1]).contents.find { it != null })
-        assertEquals("25 of 27 slots are empty. Chests that are gone: 2. Put them there again", warehouses.stateOf(warehouse))
+        assertEquals("25 of 27 slots are empty. Missing chests: 2. Please put them back", warehouses.stateOf(warehouse))
 
         planks(chestOf(lodge), 2)
         others = { _, _ -> emptyList() }
@@ -293,7 +293,7 @@ internal class WarehousesTest {
         assertEquals(1, held.count(PLANKS))
         assertEquals(0, held.put(Material.COAL, 5))
         assertEquals(5, chestOf(hut).has(Material.COAL))
-        assertEquals("$HUT, without the warehouse, which has no chest any more,", store().name)
+        assertEquals("$HUT, without the warehouse, which has no chests left,", store().name)
         assertEquals(1, store().count(PLANKS))
         assertEquals(hut.id, store().building.id)
         world.blockAt(stores.chestOf(hut)!!).type = Material.AIR

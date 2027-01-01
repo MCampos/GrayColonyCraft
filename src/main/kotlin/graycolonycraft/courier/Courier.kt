@@ -94,7 +94,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         if (isThere) ableAt = now()
         if (hands.isEmpty && hands.tool == null) {
             if (errand?.isLoaded == true) finish()
-            if (house == null) throw Waits("the colony has no Warehouse, and things are carried from there and to there", told = true, brief = "no Warehouse", todo = "Build a Warehouse")
+            if (house == null) throw Waits("the colony has no Warehouse, and everything is carried to or from there", told = true, brief = "no Warehouse", todo = "Build a Warehouse")
             if (!isThere) throw Waits("the Warehouse is not in use now")
             val next = errand ?: all.next(this, world)?.also { errand = it; gotOnAt = now() } ?: throw Waits("there is nothing to carry")
             return collect(world, next)
@@ -166,7 +166,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         if (next == null) {
             // Nobody waits for one who does not get on.
             ableAt = null
-            throw Waits("there is no room for what it carries, neither in the Warehouse nor in its hut", told = true, brief = "no room", todo = "Make room in the Warehouse")
+            throw Waits("there is no room for the load, neither in the Warehouse nor in the hut", told = true, brief = "no room", todo = "Make room in the Warehouse")
         }
         if (!isAt(world, next)) return
         goal = null

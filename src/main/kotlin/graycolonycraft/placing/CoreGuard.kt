@@ -74,7 +74,7 @@ class CoreGuard(private val builds: Builds?) : Listener {
         val way = Look.valueOf(chest.facing.name).turnedTo(side)
         val title = titleAt(event.blockPlaced.getRelative(way.dx, 0, way.dz)) ?: return
         event.isCancelled = true
-        event.player.refuse("No other chest can join the one of the $title. Leave a block between them.")
+        event.player.refuse("This chest would join up with the one of the $title. Leave a block between them.")
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

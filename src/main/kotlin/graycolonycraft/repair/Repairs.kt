@@ -137,7 +137,7 @@ internal class Repairs(private val shared: Shared) : Running {
         val words = "${wordsOf(building, damage)} $HOW."
         server.getPlayer(builds.colonyOf(building).owner)?.sendMessage(text(words, NamedTextColor.YELLOW)) ?: return
         setTold(look.world, building.id, true)
-        shared.plugin.logger.info("The owner of the colony ${building.colony} reads: $words")
+        shared.plugin.logger.info("The owner of the colony ${building.colony} was told: $words")
     }
 
     // In the data of the world, so that a wall that the owner took out on purpose is not told at each start.
@@ -167,7 +167,7 @@ internal class Repairs(private val shared: Shared) : Running {
     override fun calls(colony: Colony): List<Call> = shared.colonies.buildingsOf(colony).flatMap(::callsOf)
 
     override fun callsOf(building: Building): List<Call> = listOfNotNull(known[building.id].takeIf { building.state == BuildingState.FINISHED }).map { damage ->
-        Call("${builds.title(building)}: ${damage.blocks} missing", wordsOf(building, damage), HOW, stops = false, over = "The damage was mended")
+        Call("${builds.title(building)}: ${damage.blocks} missing", wordsOf(building, damage), HOW, stops = false, over = "The damage was repaired")
     }
 
     // ---- The page
@@ -213,7 +213,7 @@ internal class Repairs(private val shared: Shared) : Running {
         val icon = Blueprints.all[building.type]?.core?.let { Material.matchMaterial(it.item) } ?: Material.OAK_DOOR
         val name = "${builds.title(building)}, level ${building.level}"
         if (damage == null) {
-            val lines = "It is ${builds.state(building)}. /colony build cancel stops what the builder builds now."
+            val lines = "It is ${builds.state(building)}. /colony build cancel stops the builder's current work."
             return MenuEntry(picture(icon, name, lines.inLines()))
         }
         val world = worldOf(building)
@@ -225,15 +225,15 @@ internal class Repairs(private val shared: Shared) : Running {
         }
         val lines = listOf(line(missingBlocks(damage.blocks).replaceFirstChar(Char::uppercase) + ".", NamedTextColor.RED)) + price(world, building) +
             wordsOfOthers(damage.others)?.inLines().orEmpty() +
-            "What you have taken out yourself counts as missing too, and would come back.".inLines() + last
+            "Blocks that you have taken out yourself count as missing too, and will be put back.".inLines() + last
         return MenuEntry(picture(icon, name, lines)) { player -> clicked(player, colony, building, choice) }
     }
 
     private fun price(world: World?, building: Building): List<Component> {
         // As it is while the builder is at it.
         val needs = world?.let { builds.needs(it, building.copy(state = BuildingState.UNDER_REPAIR)) }.orEmpty().ifEmpty { return emptyList() }
-        return "The repair costs, and what of it is there:".inLines() + needs.map {
-            line("${it.needed} ${it.item.replace('_', ' ')}, there: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
+        return "What the repair costs, and what is already in store:".inLines() + needs.map {
+            line("${it.needed} ${it.item.replace('_', ' ')}, in store: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
         }
     }
 

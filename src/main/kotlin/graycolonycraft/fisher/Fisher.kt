@@ -77,7 +77,7 @@ internal class Fisher(
 
     override val doing: String
         get() = when {
-            bringing -> "the fisher brings $load items to its hut"
+            bringing -> "the fisher brings $load items to the hut"
             biteIn != null || turned -> "the fisher fishes"
             else -> "the fisher walks to the water"
         }
@@ -112,10 +112,10 @@ internal class Fisher(
             return
         }
         // The owner has read it already, as of every worker without a tool.
-        if (rod == null) throw if (toolIsBrought) awaits("a fishing rod") else Waits("it has no fishing rod. Put one into the barrel of its hut")
+        if (rod == null) throw if (toolIsBrought) awaits("a fishing rod") else Waits("there is no fishing rod. Put one into the barrel of the hut")
         // Whoever is not called inside anyway.
-        if (Day.isNight(world)) throw Waits("it does not fish at night")
-        if (Weather.isWet(world, at.building.corner)) throw Waits("it does not fish in the rain")
+        if (Day.isNight(world)) throw Waits("nobody fishes at night")
+        if (Weather.isWet(world, at.building.corner)) throw Waits("nobody fishes in the rain")
         // It may have been to another building since, for its rod.
         if (isHome) isLost()
         val there = spot?.takeIf { it.isGood(world) && isOnWayTo(world, it) }
@@ -230,7 +230,7 @@ internal class Fisher(
     /** Into the barrels of its own hut, one after the other. True: the hands are empty. */
     private fun bringsCatch(world: World): Boolean {
         if (hands.isEmpty) return true
-        val own = at.stores.ownOf(world, at.building) ?: throw Waits("its hut has no barrel", told = true)
+        val own = at.stores.ownOf(world, at.building) ?: throw Waits("the hut has no barrel", told = true)
         own.whyNot?.let { throw Waits(it, told = true) }
         return deliver(world, own)
     }

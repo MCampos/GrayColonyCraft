@@ -27,7 +27,7 @@ internal class FoodMenu(private val shared: Shared) {
         val lines = when {
             stores.isEmpty() -> "There is no store that can be used now."
             lacking.isEmpty() -> "Every kind of food is there."
-            else -> "Not there: ${lacking.joinToString { it.title }}."
+            else -> "Missing: ${lacking.joinToString { it.title }}."
         }.inLines() + (if (kept.isEmpty()) emptyList() else "Colonists may not eat: ${kept.sorted().joinToString { it.replace('_', ' ') }}.".inLines()) +
             line("Click to see and to choose", NamedTextColor.YELLOW)
         return MenuEntry(picture(Material.BREAD, "Food", lines)) { player ->
@@ -56,7 +56,7 @@ internal class FoodMenu(private val shared: Shared) {
         chosen[item] = keep
         shared.colonies.keepFood(colony, item, keep) { result ->
             chosen -= item
-            if (result != StoreResult.STORED) player.refuse("That could not be stored, so nothing has changed for the ${item.replace('_', ' ')}.")
+            if (result != StoreResult.STORED) player.refuse("That could not be saved, so nothing has changed for the ${item.replace('_', ' ')}.")
         }
     }
 }

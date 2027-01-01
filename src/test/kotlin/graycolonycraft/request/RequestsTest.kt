@@ -66,7 +66,7 @@ internal class RequestsTest : HallTest() {
     private fun orderWarehouse() {
         confirm(warehouse, barrelSpot)
         val answer = answer()
-        assertTrue(answer.startsWith("The Warehouse goes up"), answer)
+        assertTrue(answer.startsWith("The Warehouse is being built"), answer)
     }
 
     private fun finishWarehouse() {
@@ -101,7 +101,7 @@ internal class RequestsTest : HallTest() {
         finishWarehouse()
         assertTrue("81 of 81 slots are empty" in reply("colony info"))
         confirm()
-        assertTrue(answer().startsWith("The Town Hall goes up"))
+        assertTrue(answer().startsWith("The Town Hall is being built"))
         HALL_MATERIAL.forEach { (type, count) -> assertTrue(barrel().addItem(ItemStack.of(type, count)).isEmpty()) }
         // The chest of the hut goes first.
         hutChest().addItem(ItemStack.of(Material.COBBLESTONE_STAIRS, 1))
@@ -140,15 +140,15 @@ internal class RequestsTest : HallTest() {
         found()
         finishHut()
         confirm()
-        assertTrue(answer().startsWith("The Town Hall goes up"))
+        assertTrue(answer().startsWith("The Town Hall is being built"))
         // What the Town Hall lacks is another matter.
         fun shown() = page().filter { "Town Hall" !in it }
         var taught = 0
-        hint = Hint("Nobody has taught the Sawmill oak stairs. Click to teach it.") { taught++ }
+        hint = Hint("Nobody has taught the Sawmill to make oak stairs. Click to teach it.") { taught++ }
         val hut = colonies.buildingsOf(colonies.all().single()).single { it.type == Blueprints.BUILDERS_HUT.name }
         asked = listOf(Request("bread", 12, "Anna", hut), Request("oak_stairs", 2, "the pen"))
         assertTrue(ground.wanted.promise(hut, asked[0], 8) != null)
-        val stairs = "Oak stairs Missing: 2 For the pen Nobody has taught the Sawmill oak stairs. Click to teach it."
+        val stairs = "Oak stairs Missing: 2 For the pen Nobody has taught the Sawmill to make oak stairs. Click to teach it."
         assertEquals(listOf("Bread Missing: 4 For Anna", stairs, "Bread The Builder's Hut makes 8 For Anna"), shown())
         val slot = page().indexOf(stairs)
         player.simulateInventoryClick(player.openInventory, ClickType.LEFT, slot)
@@ -164,7 +164,7 @@ internal class RequestsTest : HallTest() {
         found()
         finishHut()
         confirm()
-        assertTrue(answer().startsWith("The Town Hall goes up"))
+        assertTrue(answer().startsWith("The Town Hall is being built"))
         assertEquals(lines(HALL_MATERIAL, "Town Hall"), page().toSet())
         val hands = builds.handsAt(world, Site(BlockPosition(world.key.toString(), spot.x, spot.y, spot.z), Look.SOUTH))!!
         HALL_MATERIAL.forEach { (type, count) -> hands.add(type, count) }
