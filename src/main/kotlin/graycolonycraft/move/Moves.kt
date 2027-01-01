@@ -54,6 +54,9 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
     /** The rows of old places where everybody knows by now that the building is elsewhere. */
     private val settled = HashMap<UUID, Set<Chunk>>()
 
+    /** The rows of old places that stay as they are, because the new place was damaged while the database wrote. */
+    private val held = HashSet<UUID>()
+
     /** How often the world was saved for a move, by the id of the row: each time stops the server for a moment. */
     private val saves = HashMap<UUID, Int>()
 
@@ -84,7 +87,7 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
         }
         // What was carried is no question any more.
         for ((id, chunks) in settled.filterKeys { it !in ids }) Carried.forget(chunks.filter { it.isLoaded }.map { it.world.getChunkAt(it.x, it.z) }, id)
-        for (known in listOf(waiting.keys, told.keys, settled.keys, saves.keys, failed)) known.retainAll(ids)
+        for (known in listOf(waiting.keys, told.keys, settled.keys, saves.keys, failed, held)) known.retainAll(ids)
     }
 
     private fun look(colony: Colony, moving: Building, row: Building) {
@@ -105,6 +108,9 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
         if (row.level < levelFor(moving, row)) return goesUp(world, colony, row)
         waits(colony, row, lacks, needsOwner = true)
     }
+
+    private fun isWhole(building: Building): Boolean =
+        worldOf(building)?.takeIf { isLoaded(it, building) }?.damageOf(building.site, building.blueprint!!.steps)?.lost?.isEmpty() == true
 
     private fun isLoaded(world: World, building: Building) = world.key.toString() == building.corner.world && building.blueprint?.let { world.hasLoaded(building.site, it) } == true
 
@@ -170,9 +176,12 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
                     val (now, left) = colonies.buildingsOf(colony).let { all -> all.find { it.id == moving.id } to all.find { it.id == row.id } }
                     if (now == null || left == null) return@changeOver
                     plugin.logger.info("The building ${now.id} has moved from ${left.corner} to ${now.corner}")
+                    // Somebody may have been at the new place while that was written.
+                    if (!isWhole(now)) held += left.id
                     val count = arrive(colony, now, left)
                     val things = if (count == null || count == 0) "" else " Everything that lay there is at the new place, $count items in all."
-                    tell(colony, "The $title has moved to its new place.$things The old one is taken down now.", NamedTextColor.GREEN)
+                    if (left.id in held) tell(colony, "The $title has moved to its new place, but that was damaged just then.$things Order its repair at the Town Hall, under Repairs. The old one stays as it is until then.", NamedTextColor.YELLOW)
+                    else tell(colony, "The $title has moved to its new place.$things The old one is taken down now.", NamedTextColor.GREEN)
                 }
                 StoreResult.FAILED -> waits(colony, row, "the move could not be saved just now")
                 StoreResult.SWITCHED_OFF -> waits(colony, row, "the colony database cannot be used. Please tell an administrator", needsOwner = true)
@@ -184,6 +193,8 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
     private fun leftAt(colony: Colony, now: Building, left: Building) {
         val world = worldOf(left)?.takeIf { isLoaded(it, now) && isLoaded(it, left) } ?: return
         if (left.id !in settled) arrive(colony, now, left) else carry(world, now, left)
+        if (left.id in held && !isWhole(now)) return
+        held -= left.id
         builds.takeDown(left)
     }
 

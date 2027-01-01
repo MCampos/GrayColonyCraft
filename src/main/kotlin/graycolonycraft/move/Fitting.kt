@@ -32,8 +32,10 @@ internal fun World.heldBy(building: Building, design: Blueprint, alsoOvens: Bool
         val block = blockAt(building.site.at(cell))
         val state = block.getState(false)
         val inventory = when {
+            // Another kind than in the design is somebody's own.
+            !block.isOf(part) -> null
             part.block in CHESTS -> if (state is Chest) state.blockInventory else (state as? Barrel)?.inventory
-            alsoOvens && block.isOf(part) -> (state as? Container)?.inventory
+            alsoOvens -> (state as? Container)?.inventory
             else -> null
         }
         inventory?.let { Held(block, it) }

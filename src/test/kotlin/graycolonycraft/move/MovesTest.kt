@@ -812,6 +812,54 @@ class MovesTest : HallTest() {
     }
 
     @Test
+    fun `when the new place is damaged while the database writes, the old one stays until it is mended`() {
+        val (old, new) = move()
+        val before = things(old)
+        add(old, new)
+        val moves = (GrayColonyCraftPlugin::class.java.getDeclaredField("running").apply { isAccessible = true }.get(plugin) as List<*>).filterIsInstance<Moves>().single()
+        val asked = Moves::class.java.getDeclaredField("asked").apply { isAccessible = true }.get(moves) as Set<*>
+        repeat(200) { if (asked.isEmpty()) tick(1) }
+        // The answer comes with a later tick.
+        assertEquals(setOf(new.id), asked)
+        assertFalse(hasMoved(old))
+        val hole = new.blueprint!!.steps.last { it.item == "oak_planks" }
+        hole.parts.keys.forEach { blockAt(new, it).type = Material.AIR }
+        until("moved") { hasMoved(old) }
+        val stood = standing(row(new.id)!!)
+        tick(STEP * 30)
+        assertEquals(stood, standing(row(new.id)!!))
+        assertEquals(before, things(row(old.id)!!))
+        assertTrue(drain().any { "but that was damaged just then" in it })
+        hole.parts.forEach { (cell, part) -> blockAt(new, cell).setBlockData(server.createBlockData(new.site.blockString(part)), false) }
+        untilGone(row(new.id)!!)
+        assertEquals(before, things(row(old.id)!!))
+    }
+
+    /** Called off, it is the chest at the new place that is his. */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a barrel that he has put where the design has a chest is his, and is never emptied`(isCalledOff: Boolean) {
+        begin()
+        val large = design(HOUSE, 1, Styles.largeOf(Blueprint.STYLE))
+        val old = building(if (isCalledOff) large else design(HOUSE, 1), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        bothStand(old, new)
+        val at = if (isCalledOff) new else old
+        val cell = at.blueprint!!.parts.entries.first { (cell, part) -> part.block == "chest" && cell != at.blueprint!!.core!!.cell }.key
+        val barrel = blockAt(at, cell).also { it.type = Material.BARREL }
+        (barrel.getState(false) as Container).inventory.addItem(sword("Mine"))
+        add(old, new)
+        if (isCalledOff) {
+            tick(100)
+            assertNull(builds.callOff(row(new.id)!!))
+            until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        } else until("moved") { hasMoved(old) }
+        untilGone(row(new.id)!!)
+        assertEquals(Material.BARREL, barrel.type)
+        assertEquals(listOf(sword("Mine")), (barrel.getState(false) as Container).inventory.contents.filterNotNull().filterNot { it.isEmpty })
+    }
+
+    @Test
     fun `nothing of this is there for who never moves a building`() {
         begin()
         assertEquals(Blueprints.BUILDERS_HUT.name, colonies.buildingsOf(colony).single().type)
