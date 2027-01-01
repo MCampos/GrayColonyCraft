@@ -17,11 +17,14 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Cell
 import graycolonycraft.building.Look
 import graycolonycraft.building.OtherLevel
+import graycolonycraft.building.Part
+import graycolonycraft.building.Piece
 import graycolonycraft.building.Site
 import graycolonycraft.building.Step
 import graycolonycraft.building.Styles
 import graycolonycraft.building.TakingDown
 import graycolonycraft.building.isOf
+import graycolonycraft.building.itemOf
 import graycolonycraft.command.STEP
 import graycolonycraft.feature.Features
 import graycolonycraft.feature.Shared
@@ -1199,6 +1202,134 @@ class MovesTest : HallTest() {
         val said = drain()
         assertTrue("What stood at the other place of the Sawmill is taken down." in said, "$said")
         assertTrue(said.none { TakingDown.CARRIES in it }, "$said")
+    }
+
+    private fun put(block: Block, data: String) = block.setBlockData(server.createBlockData("minecraft:$data"), false)
+
+    /** A bed of the first versions lies where the design has two pieces of furniture by now. */
+    @Test
+    fun `an old bed comes back as one bed, and not as the furniture that the design has there`() {
+        begin()
+        val design = design("residence", 1)
+        // The design turns with the building, and so does the bed in it.
+        val feet = listOf(Cell(1, 1, 4), Cell(5, 1, 4)).filter { foot -> listOf(foot, foot + Cell(0, 0, 1)).all { "white_bed" in design.parts.getValue(it).alsoFine } }
+        val later = design("residence", 4)
+        val (level, all) = if (feet.isNotEmpty()) design to feet else later to later.parts.keys.filter { foot -> "white_bed" in later.parts.getValue(foot).alsoFine && later.parts[foot + Cell(0, 0, 1)]?.let { "white_bed" in it.alsoFine } == true }
+        assertTrue(all.isNotEmpty())
+        val old = building(level, spot)
+        val new = building(level, there, old.id)
+        bothStand(old, new)
+        chests(old).forEach { it.clear() }
+        val worth = worthOf(level.steps, level).toMutableMap()
+        for (foot in all) {
+            for ((cell, half) in listOf(foot to "foot", foot + Cell(0, 0, 1) to "head")) {
+                put(blockAt(old, cell), "white_bed[facing=south,part=$half]")
+                worth.merge(Material.matchMaterial(level.steps.single { it.cell == cell }.item)!!, -1, Int::plus)
+            }
+            worth.merge(Material.WHITE_BED, 1, Int::plus)
+        }
+        hutChest().clear()
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        val left = row(new.id)!!
+        untilGone(left)
+        assertEquals(emptyList<Block>(), blocksIn(left, level))
+        assertEquals(worth.filterValues { it > 0 }, inHut())
+        assertTrue(world.entities.filterIsInstance<Item>().isEmpty())
+    }
+
+    @Test
+    fun `both halves of a bed in cells of two steps go at once, whichever comes first`() {
+        begin()
+        val level = design("residence", 4)
+        val foot = level.parts.keys.first { foot -> "white_bed" in level.parts.getValue(foot).alsoFine && level.parts[foot + Cell(0, 0, 1)]?.let { "white_bed" in it.alsoFine } == true }
+        for (first in listOf(foot, foot + Cell(0, 0, 1))) {
+            val at = building(level, spot)
+            setDown(at)
+            put(blockAt(at, foot), "white_bed[facing=south,part=foot]")
+            put(blockAt(at, foot + Cell(0, 0, 1)), "white_bed[facing=south,part=head]")
+            val down = TakingDown(at.site, level)
+            val step = level.steps.single { it.cell == first }
+            assertEquals("white_bed", step.itemOf(blockAt(at, first)))
+            assertNull(down.take(world, step, player))
+            assertTrue(blockAt(at, foot).isEmpty && blockAt(at, foot + Cell(0, 0, 1)).isEmpty)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["anvil", "chipped_anvil", "damaged_anvil"])
+    fun `an anvil comes back as used as it is`(type: String) {
+        begin()
+        val level = Features.designs.getValue("blacksmiths_hut").first { design -> design.style == Blueprint.STYLE && design.parts.values.any { it.block == "anvil" } }
+        val old = building(level, spot)
+        val new = building(level, there, old.id)
+        bothStand(old, new)
+        chests(old).forEach { it.clear() }
+        put(blockAt(old, level.parts.entries.single { it.value.block == "anvil" }.key), type)
+        hutChest().clear()
+        add(old, new)
+        until("moved") { hasMoved(old) }
+        untilGone(row(new.id)!!)
+        val anvils = listOf(Material.ANVIL, Material.CHIPPED_ANVIL, Material.DAMAGED_ANVIL).associateWith { inHut()[it] ?: 0 }
+        assertEquals(mapOf(Material.matchMaterial(type)!! to 1), anvils.filterValues { it > 0 })
+    }
+
+    private fun small(level: Int, vararg rows: String) = Blueprint(
+        "shop", listOf(rows.toList()),
+        mapOf(
+            'C' to Piece(Part("chest")), 'd' to Piece(Part("dirt", alsoFine = setOf("grass_block", "farmland"))), 's' to Piece(Part("stone")),
+            'Z' to Piece(Part("anvil", alsoFine = setOf("chipped_anvil", "damaged_anvil"))), 'S' to Piece(Part("oak_slab", alsoFine = setOf("white_bed"))),
+        ),
+        core = 'C', level = level,
+    )
+
+    /** What a job brings back that goes from [from] to [to], or takes [from] away without one. */
+    private fun bringsBack(from: Blueprint, to: Blueprint?, vararg there: Pair<Cell, String>): Map<Material, Int> {
+        begin()
+        val site = Site(position(spot), Look.SOUTH)
+        fun at(cell: Cell) = site.at(cell).let { world.getBlockAt(it.x, it.y, it.z) }
+        from.parts.forEach { (cell, part) -> at(cell).setBlockData(server.createBlockData(site.blockString(part)), false) }
+        there.forEach { (cell, data) -> put(at(cell), data) }
+        hutChest().clear()
+        hutChest().addItem(ItemStack.of(Material.STONE, 10))
+        val store = Stores(colonies).of(world, colonies.buildingsOf(colony).single { it.type == "builders_hut" })!!
+        var done = false
+        val down = if (to == null) TakingDown(site, from) else null
+        val job = BuildJob(plugin, player.uniqueId, to ?: from, site, { Supply.From(store) }, { _, _, _ -> InstantBuilder }, {}, { done = true }, old = if (to == null) null else from, down = down)
+        job.start()
+        repeat(40) { if (!done) tick(STEP) }
+        job.stop()
+        assertTrue(world.entities.filterIsInstance<Item>().isEmpty())
+        return inHut() - Material.STONE
+    }
+
+    /** One row where the next level has something else, one where it has nothing. */
+    @ParameterizedTest
+    @ValueSource(strings = ["replaced", "left over", "taken down"])
+    fun `a used anvil and earth come back right at an upgrade and at a move`(how: String) {
+        val low = small(1, "CdddZZ")
+        val high = when (how) { "replaced" -> small(2, "Csssss"); "left over" -> small(2, "C....."); else -> null }
+        val back = bringsBack(low, high, Cell(1, 0, 0) to "grass_block", Cell(2, 0, 0) to "farmland", Cell(4, 0, 0) to "chipped_anvil", Cell(5, 0, 0) to "damaged_anvil")
+        assertEquals(mapOf(Material.DIRT to 3, Material.CHIPPED_ANVIL to 1, Material.DAMAGED_ANVIL to 1), back)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["left over", "taken down"])
+    fun `a bed in two cells comes back once at an upgrade and at a move`(how: String) {
+        val back = bringsBack(small(1, "C.S", "..S"), if (how == "left over") small(2, "C..", "...") else null, Cell(2, 0, 0) to "white_bed[facing=south,part=foot]", Cell(2, 0, 1) to "white_bed[facing=south,part=head]")
+        assertEquals(mapOf(Material.WHITE_BED to 1), back)
+    }
+
+    /** In the designs there is no such upgrade, or this would say where. */
+    @Test
+    fun `no upgrade takes the place of an anvil or of an old bed`() {
+        val taken = Features.designs.values.flatten().groupBy { it.name to it.style }.values.flatMap { all ->
+            all.sortedBy { it.level }.zipWithNext().flatMap { (low, high) ->
+                low.parts.filter { (cell, part) -> part.alsoFine.isNotEmpty() && part.block != "dirt" && high.parts[cell].let { next -> next == null || (part.alsoFine + part.block).any { it != next.block && it !in next.alsoFine } } }
+                    .filterNot { (cell, _) -> high.parts[cell]?.block == "white_bed" }.map { (cell, part) -> "${high.name}, ${high.style}, ${high.level}: ${part.block} at $cell" }
+            }
+        }
+        assertEquals(emptyList<String>(), taken)
     }
 
     @Test
