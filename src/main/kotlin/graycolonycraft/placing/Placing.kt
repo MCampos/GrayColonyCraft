@@ -234,7 +234,7 @@ internal class Placing(
         val colony = colonyFor(outline)
         val (refusal, ground) = look(outline, colony)
         val warning = if (refusal == null) warning(outline, colony) else null
-        outline.fillMenu(refusal, defaultStyle(outline.player), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null })
+        outline.fillMenu(refusal, defaultStyle(outline.player), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null }, colony?.let { builds!!.hasHut(it) } == true)
     }
 
     private fun warning(outline: Outline, colony: Colony?): String? =
@@ -329,9 +329,10 @@ internal class Placing(
         var atOnce = true
         builds!!.start(player, colony, blueprint, site, shown, { if (atOnce) refusal = it else player.refuse(it) }) { job ->
             val core = blueprint.core!!
+            val hasHut = builds!!.hasHut(colony)
             val paidByHut = "The material comes from the chest of your Builder's Hut, which is built first."
             val material = when (blueprint.name) {
-                Blueprints.BUILDERS_HUT.name -> "Put the material into the chest. To see what is needed, sneak and use the chest with an empty hand."
+                Blueprints.BUILDERS_HUT.name -> if (hasHut) "The material comes from your other Builder's Hut. To see what is needed, sneak and use the chest with an empty hand." else "Put the material into the chest. To see what is needed, sneak and use the chest with an empty hand."
                 Blueprints.TOWN_HALL.name -> "$paidByHut Use the lectern to see the progress."
                 else -> "$paidByHut To see what is needed, sneak and use that chest with an empty hand."
             }

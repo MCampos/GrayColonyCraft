@@ -163,12 +163,12 @@ class TownHallTest : HallTest() {
         confirm(at = world.getBlockAt(112, 70, -30))
         assertEquals("Your colony already has a Town Hall, at 98, 70, -16. There can be only one.", said())
         confirm(hut, world.getBlockAt(112, 70, -30))
-        assertEquals("Your colony already has a Builder's Hut, at 123, 70, -17. There can be only one.", said())
+        assertEquals("Your first Builder's Hut has to be finished before you can build another one.", said())
         restart { assertEquals(listOf("town_hall", "builders_hut"), stored().map { it.type }) }
     }
 
     @Test
-    fun `two huts from before go up one after the other, and the older one pays for the Town Hall`() {
+    fun `of two huts from before the older one goes up first, and pays for the Town Hall and the other one in the order of the list`() {
         orderHall()
         orderHut2()
         restart { addASecondHut() }
@@ -176,17 +176,15 @@ class TownHallTest : HallTest() {
         tick(STEP * 2)
         assertEquals(Material.CHEST, second.type)
         supply(hutSpot)
-        supply(second)
-        // One tick more for the chest of the second one, which was not there.
         tick(STEP * 74)
         assertTrue(drain().count { it == "Your Builder's Hut #1 is finished." } == 1)
         supplyHall()
-        assertEquals(1, hallBlocks())
-        assertTrue(reply("colony info").contains("Town Hall, level 1, at 98, 70, -16 in ${world.key}: under construction, 1 of 223 steps, waits: the builder is building the Builder's Hut #2 first"))
-        tick(STEP * 74)
-        assertTrue("Your Builder's Hut #2 is finished." in drain())
+        assertTrue("Builder's Hut #2, level 1, at 123, 70, -26 in ${world.key}: under construction, 1 of 75 steps, waits: the builder is building the Town Hall first" in reply("colony info"))
         tick(STEP * (HALL_STEPS + 1))
-        assertEquals(FINISHED, drain().last())
+        assertTrue(FINISHED in drain())
+        supply(hutSpot)
+        tick(STEP * 75)
+        assertEquals("Your Builder's Hut #2 is finished.", drain().last())
         assertEquals(emptyMap<Material, Int>(), contents())
     }
 

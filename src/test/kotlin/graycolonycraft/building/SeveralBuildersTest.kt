@@ -462,6 +462,33 @@ internal class SeveralBuildersTest {
     }
 
     @Test
+    fun `with several builders the owner says by its number what he cancels, and a list that is old cancels nothing`() {
+        val huts = List(2, ::hut)
+        val orders = List(3) { order(it) }
+        begin(huts, orders)
+        tick(40)
+        val names = huts.map { workers(it).name }
+        val list = "Type /colony build cancel and the number of the building: 1: Lumberjack's Hut #1 (${names[0]} is there), " +
+            "2: Lumberjack's Hut #2 (${names[1]} is there) and 3: Lumberjack's Hut #3."
+        // Nobody has read a number yet.
+        assertEquals(list, builds.cancel(colony, 2))
+        assertEquals(list, builds.cancel(colony))
+        assertEquals(3, builds.progress(colony).size)
+        assertTrue("${names[1]} builds it" in builds.state(orders[1]), builds.state(orders[1]))
+        assertNull(builds.cancel(colony, 1))
+        until("it is gone") { orders[0].id !in service.buildingsOf(colony).map { it.id } }
+        val old = builds.cancel(colony, 1).orEmpty()
+        assertTrue(old.startsWith("There is no number 1 any more, so nothing was cancelled. Type "), old)
+        assertEquals(2, builds.progress(colony).size)
+        // This goes by the list in that answer.
+        assertTrue(builds.cancel(colony, 3).orEmpty().startsWith("There is no number 3 any more"))
+        assertNull(builds.cancel(colony, 2))
+        until("one is left") { builds.progress(colony).size == 1 }
+        assertNull(builds.cancel(colony))
+        until("all are gone") { builds.progress(colony).isEmpty() }
+    }
+
+    @Test
     fun `a second hut can be ordered only when the first one is in use`() {
         val first = building(small, -30, -30)
         begin(listOf(), listOf(first), others = 2)

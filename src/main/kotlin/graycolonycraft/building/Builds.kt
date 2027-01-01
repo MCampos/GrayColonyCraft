@@ -198,6 +198,15 @@ class Builds internal constructor(
     /** The unfinished building that the builder is at, or that comes first. */
     fun current(colony: Colony): Building? = inTurn(colony).firstOrNull()
 
+    /** Who is at [building], where the owner has several builders and could not know. */
+    private fun builderOf(building: Building): Colonist? {
+        val colony = colonyOf(building)
+        return if (orders.postsOf(colony).size == 1) null else orders.holderOf(building, colony)?.worker
+    }
+
+    /** Whether [colony] has a Builder's Hut in use, which pays for the next buildings. */
+    internal fun hasHut(colony: Colony) = payingHut(colony) != null
+
     /** The unfinished buildings of [colony] and how far they are: first those that a builder is at, then the others in the order in which one takes them. */
     internal fun progress(colony: Colony): List<Progress> = orders.of(colony).map { (building, post) ->
         val job = jobs[building.id]
@@ -442,8 +451,21 @@ class Builds internal constructor(
      * with its contents too: nothing moves between the world and a player, which the server saves at different times. The answer
      * is the reason when nothing can be cancelled, otherwise null.
      */
-    fun cancel(colony: Colony): String? {
-        val building = current(colony) ?: return "Nothing is being built in your colony."
+    fun cancel(colony: Colony): String? = cancel(colony, null)
+
+    /**
+     * With several builders the owner has to say which one: [number] is that of the last list that he has read, so that nothing else is ever cancelled because
+     * a building was finished meanwhile. The answer is the list when it takes one.
+     */
+    internal fun cancel(colony: Colony, number: Int?): String? {
+        val all = orders.of(colony).ifEmpty { return "Nothing is being built in your colony." }
+        val building = if (number == null) {
+            if (all.size > 1 && !orders.isByTheList(colony)) return list(colony, all)
+            all.first().building
+        } else {
+            val shown = listed[colony.id] ?: return list(colony, all)
+            all.find { it.building.id == shown.getOrNull(number - 1) }?.building ?: return "There is no number $number any more, so nothing was cancelled. ${list(colony, all)}"
+        }
         if (building.isInUse) {
             stayAsItIs(building, colony)
             return null
@@ -482,6 +504,15 @@ class Builds internal constructor(
             }
         }
         return null
+    }
+
+    /** What the owner has read last, by the id of the colony: the ids of the buildings. */
+    private val listed = HashMap<UUID, List<UUID>>()
+
+    private fun list(colony: Colony, all: List<Order>): String {
+        listed[colony.id] = all.map { it.building.id }
+        val lines = all.mapIndexed { i, (building, post) -> "${i + 1}: ${title(building)}" + post?.worker?.let { " (${it.name} is there)" }.orEmpty() }
+        return "Type /colony build cancel and the number of the building: ${lines.inOneList()}."
     }
 
     /**
@@ -580,7 +611,7 @@ class Builds internal constructor(
 
     private fun whyNobodyIsAt(building: Building, colony: Colony, turn: List<Building>): String {
         val others = orders.of(colony, turn).filter { it.post != null && it.building.id != building.id }.map { "the ${title(it.building)}" }
-        val now = if (others.size > 1) "the builders are building ${others.dropLast(1).joinToString()} and ${others.last()}" else "the builder is building ${others.firstOrNull() ?: "something else"}"
+        val now = if (others.size > 1) "the builders are building ${others.inOneList()}" else "the builder is building ${others.firstOrNull() ?: "something else"}"
         return if (orders.wasLeft(building)) "it could not go on, and meanwhile $now" else "$now first"
     }
 
@@ -659,6 +690,7 @@ class Builds internal constructor(
             BuildingState.UNDER_CONSTRUCTION, BuildingState.UNDER_REPAIR ->
                 (if (building.state == BuildingState.UNDER_REPAIR) "under repair" else "under construction") +
                 (job?.done?.let { ", $it of ${job.blueprint.steps.size} steps" } ?: "") +
+                (builderOf(building)?.let { ", ${it.name} builds it" } ?: "") +
                 (job?.doing?.let { ", the builder $it" } ?: "") +
                 ((job?.waiting ?: idle[building.id])?.let { ", waits: $it" } ?: "") +
                 // While it goes up or is mended, who works there goes on.

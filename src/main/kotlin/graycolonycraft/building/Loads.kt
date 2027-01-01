@@ -97,6 +97,9 @@ internal class Loads(
 
         /** Who brings it back just now. */
         var way: Builder? = null
+
+        /** That builder, as the owner reads it. */
+        var who = "The builder"
         var waiting: String? = null
         var told: String? = null
 
@@ -291,6 +294,7 @@ internal class Loads(
 
     private fun bringBack(world: World, load: Load, post: BuildPost) {
         val colony = load.colony
+        load.who = post.worker?.name?.takeIf { orders().postsOf(colony).size > 1 } ?: "The builder"
         if (plugin.server.getPlayer(colony.owner) == null) return waits(load, "you are not on the server")
         val store = post.hut?.let { stores.of(world, it) } ?: stores.ofColony(world, colony) ?: left[colony.id]?.let { stores.of(world, it) }?.takeIf { it.whyNot == null }
             ?: return waits(load, "there is no Builder's Hut to bring things to", told = true)
@@ -324,7 +328,7 @@ internal class Loads(
         val what = withoutNumbers(reason)
         if (!told || load.told == what) return
         load.told = what
-        tell(load.colony, "The builder still has things to bring back, and waits: $reason. Work goes on by itself as soon as possible.")
+        tell(load.colony, "${load.who} still has things to bring back, and waits: $reason. Work goes on by itself as soon as possible.")
     }
 
     /** Worlds have it: never change it. */

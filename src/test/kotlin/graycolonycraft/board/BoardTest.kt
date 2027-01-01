@@ -232,6 +232,23 @@ internal class BoardTest : HallTest() {
     }
 
     @Test
+    fun `with two builders it says what each of them builds, and what waits`() {
+        found()
+        finishHut()
+        val hut = other("builders_hut")
+        val houses = listOf(60, 75, 90).map { other("residence").run { copy(corner = corner.copy(x = it, z = -50)) } }
+        stand(1, hut, *houses.toTypedArray())
+        restart { sql { it.execute("UPDATE building SET state = 'UNDER_CONSTRUCTION' WHERE type = 'residence'") } }
+        look()
+        assertEquals(2, builds.progress(colony()).count { it.post != null })
+        val now = front("Building now").joinToString(" ")
+        assertTrue("Residence #1" in now && "Residence #2" in now && "#3" !in now, now)
+        assertTrue("Residence #3" in front("Next").joinToString(" "), "${front("Next")}")
+        val states = colonies.colonistsOf(colony()).mapNotNull { BuilderFeature.start(shared).workOf(it)?.state }
+        assertEquals(2, states.size, "$states")
+    }
+
+    @Test
     fun `it says that the builder clears the ground first`() {
         found()
         finishHut()

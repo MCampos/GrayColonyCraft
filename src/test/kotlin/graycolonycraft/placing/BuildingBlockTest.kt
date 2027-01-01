@@ -184,7 +184,7 @@ class BuildingBlockTest : PlacingTest() {
         lookFrom(100, 70, -23, 180f)
         use(world.getBlockAt(100, 69, -25))
         press(BUTTON_CONFIRM)
-        assertEquals("Your colony already has a Builder's Hut, at 99, 70, -17. There can be only one.", said())
+        assertEquals("Your first Builder's Hut has to be finished before you can build another one.", said())
         assertEquals(1, carried())
         assertEquals(Material.AIR, world.getBlockAt(100, 70, -25).type)
     }

@@ -124,8 +124,9 @@ internal class Outline(
     /**
      * [refusal] is why the building cannot be here. Null: it can, and [founds] is the name of the colony that begins with it, if one does, and
      * [warning] what else its owner should know. [default] is the id of the style of the colony, and [ground] what has to be done there first.
+     * [hasHut]: there is a Builder's Hut already, which pays also for another one.
      */
-    fun fillMenu(refusal: String?, default: String, founds: String? = null, warning: String? = null, ground: Groundwork? = null) {
+    fun fillMenu(refusal: String?, default: String, founds: String? = null, warning: String? = null, ground: Groundwork? = null, hasHut: Boolean = false) {
         this.ground = ground
         menu.setItem(TURN_LEFT, button(Material.ARROW, "Turn left"))
         menu.setItem(TURN_RIGHT, button(Material.ARROW, "Turn right"))
@@ -133,7 +134,7 @@ internal class Outline(
             CONFIRM,
             if (refusal == null) {
                 val colony = if (founds == null) "" else "This founds your colony \"$founds\", with its center here. "
-                val cost = if (blueprint.name == Blueprints.BUILDERS_HUT.name) {
+                val cost = if (blueprint.name == Blueprints.BUILDERS_HUT.name && !hasHut) {
                     "Below is what you have to put into its chest afterwards."
                 } else {
                     "Below is what it costs, paid from the chest of your Builder's Hut."
