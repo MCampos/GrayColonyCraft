@@ -68,7 +68,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
     override val doing: String
         get() = when {
             judged && load.roots.isNotEmpty() && load.left.isEmpty() -> "the lumberjack plants a tree (${load.kind.name.lowercase().replace('_', ' ')})"
-            load.roots.isNotEmpty() -> "the lumberjack fells a tree (${load.kind.name.lowercase().replace('_', ' ')})"
+            load.roots.isNotEmpty() -> "the lumberjack cuts down a tree (${load.kind.name.lowercase().replace('_', ' ')})"
             load.count > 0 -> "the lumberjack brings ${load.count} logs"
             seek != null -> "the lumberjack looks for a place to plant a tree (${seek!!.tree.kind.name.lowercase().replace('_', ' ')})"
             else -> "the lumberjack looks for a tree"
@@ -101,7 +101,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
 
     override fun store(world: World): Store {
         // It has a chest of its own, so there always is one.
-        val store = at.stores.of(world, at.building, name = "the chest of its hut", short = "the chest")!!
+        val store = at.stores.of(world, at.building, name = "the chest of the hut", short = "the chest")!!
         store.whyNot?.let { throw Waits(it, told = true) }
         return store
     }
@@ -313,7 +313,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
             if (load.owed.none { it.group in noPlace }) return null
             val kinds = load.owed.groupBy { it.kind }.map { (kind, trees) -> "${trees.size} ${kind.name.lowercase().replace('_', ' ')}" }
             val (trees, them) = if (load.owed.size == 1) "tree" to "it" else "trees" to "them"
-            return "It still has to plant ${load.owed.size} $trees (${kinds.joinToString()}) and finds no place for $them away from buildings and other trees; it looks again every few minutes"
+            return "The lumberjack still has to plant ${load.owed.size} $trees (${kinds.joinToString()}), but finds no place for $them away from buildings and other trees, and looks again every few minutes"
         }
 
     /** Looks at the next places for [tree], at some [most] columns of the land, and loads nothing. */
@@ -435,7 +435,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         leftAlone.values.removeIf { it <= now }
         if (!foundOne) {
             refused.keys.removeIf { it.world.isChunkLoaded(it.x shr 4, it.z shr 4) && TreeKind.of(it.type) == null }
-            val none = "there is no grown tree that it may fell within $RADIUS blocks of its hut"
+            val none = "there is no grown tree to cut down within $RADIUS blocks of the hut"
             val why = Waits(whyRefused() ?: none, hasFelled, EMPTY, ADVICE, "no grown trees", "Plant trees near $house", stops = false)
             if (waits(why)) hasFelled = false
         }
@@ -447,10 +447,10 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         val reasons = refused.values.map(::inPlainWords).groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
         val count = refused.size
         if (count == 0) return null
-        if (count == 1) return "1 tree near its hut is left alone, because it ${reasons.single().key.first}"
+        if (count == 1) return "1 tree near the hut cannot be cut down, because it ${reasons.single().key.first}"
         val told = reasons.take(REASONS).map { (words, trees) -> "$trees ${if (trees == 1) words.first else words.second}" }
         val rest = reasons.drop(REASONS).sumOf { it.value }
-        return "$count trees near its hut are left alone: ${(told + listOfNotNull("$rest for other reasons".takeIf { rest > 0 })).joinToString()}"
+        return "$count trees near the hut cannot be cut down: ${(told + listOfNotNull("$rest for other reasons".takeIf { rest > 0 })).joinToString()}"
     }
 
     /** The nearest free place beside [roots], outside of every building. */
@@ -472,7 +472,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
 
         /** With so many loose things in its hands it goes to the chest first. */
         const val FULL = 64
-        const val ADVICE = ". The saplings have to grow first; more trees near the hut give it more to do"
+        const val ADVICE = ". Saplings need time to grow, so more trees near the hut mean less waiting"
 
         /** The columns in the circle around the hut, the nearest first. */
         val columns = (-RADIUS..RADIUS).flatMap { x -> (-RADIUS..RADIUS).map { z -> x to z } }

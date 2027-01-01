@@ -39,7 +39,7 @@ internal class TunnelMenu(private val shared: Shared) {
             // The page loads nothing.
             if (!world.isLoadedAround(ladder.x, ladder.z, 4)) emptyList() else shaft.tunnels(mine.workingLevel).map { entry(mine, it, minerOf(mine)) }
         }
-        return shown.ifEmpty { listOf(MenuEntry(picture(Material.LADDER, "No tunnels yet", "The miner digs them when its shaft is as deep as it gets.".inLines()))) }
+        return shown.ifEmpty { listOf(MenuEntry(picture(Material.LADDER, "No tunnels yet", "The miner digs them once the shaft is as deep as it can go.".inLines()))) }
     }
 
     private fun entry(mine: Building, tunnel: Tunnel, miner: Miner?): MenuEntry {
@@ -49,13 +49,13 @@ internal class TunnelMenu(private val shared: Shared) {
         val waits = miner?.whySkipped(tunnel)
         val state = when {
             told.isFinished -> "It is finished."
-            hasEnded -> "It ends there: ${told.why}." + waits?.let { " The miner comes back to it: $it." }.orEmpty()
+            hasEnded -> "It ends there: ${told.why}." + waits?.let { " The miner will come back to it: $it." }.orEmpty()
             waits != null -> "The miner has left it for now: $waits."
             told.length == 0 -> "Not begun yet."
-            else -> "The miner digs on when it can."
+            else -> "The miner will dig on when possible."
         }
         val lines = listOf("Mine at ${mine.corner.x}, ${mine.corner.y}, ${mine.corner.z}", "${told.length} of ${Tunnel.LONGEST} blocks long", state) +
-            listOfNotNull(miner?.lacking?.takeIf { !told.isOver(mine.workingLevel) }?.let { "$it." }, "Click and the miner looks again.".takeIf { hasEnded })
+            listOfNotNull(miner?.lacking?.takeIf { !told.isOver(mine.workingLevel) }?.let { "$it." }, "Click to make the miner look again.".takeIf { hasEnded })
         val icon = if (told.isFinished) Material.TORCH else if (hasEnded) Material.COBBLESTONE else Material.IRON_PICKAXE
         return MenuEntry(picture(icon, name, lines.flatMap { it.inLines() }), if (hasEnded) { _ -> looksAgain(tunnel, miner) } else null)
     }

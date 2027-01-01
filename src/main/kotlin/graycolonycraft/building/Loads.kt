@@ -170,7 +170,7 @@ internal class Loads(
     fun stateOf(colony: Colony): String? {
         val load = all[colony.id]?.takeIf { !it.hands.isBare && !isBuilding(colony) } ?: return null
         val items = "${load.hands.contents.values.sum() + if (load.hands.tool == null) 0 else 1} items"
-        return load.waiting?.let { "the builder waits: $it. It has $items in its hands" } ?: "the builder brings back $items"
+        return load.waiting?.let { "the builder waits: $it. Still to bring back: $items" } ?: "the builder brings back $items"
     }
 
     private fun look() {
@@ -200,7 +200,7 @@ internal class Loads(
         val colony = load.colony
         if (plugin.server.getPlayer(colony.owner) == null) return waits(load, "you are not on the server")
         val store = stores.ofColony(world, colony) ?: left[colony.id]?.let { stores.of(world, it) }?.takeIf { it.whyNot == null }
-            ?: return waits(load, "there is no Builder's Hut to bring it to", told = true)
+            ?: return waits(load, "there is no Builder's Hut to bring things to", told = true)
         val design = store.building.design!!
         if (!world.hasLoaded(store.building.site, design)) return waits(load, "${store.name} is not loaded, because nobody is near")
         store.whyNot?.let { return waits(load, it, told = true) }
@@ -211,7 +211,7 @@ internal class Loads(
         if (load.way != null) return
         val builder = newBuilder(world, place.building.site, place.building.design!!)
         if (builder.isHeld) return
-        builder.calledAway?.let { return waits(load, "it $it") }
+        builder.calledAway?.let { return waits(load, "the builder $it") }
         load.way = builder
         builder.goToChest(place.chest, place.building) { there ->
             if (load.way === builder) {
@@ -220,7 +220,7 @@ internal class Loads(
                     if (load.hands.tool?.let(place::putTool) == true) load.hands.tool = null
                     keepTools()
                 }
-                if (there) load.stop() else waits(load, "it cannot get to ${store.name}", told = true)
+                if (there) load.stop() else waits(load, "there is no way to ${store.name}", told = true)
             }
         }
     }
@@ -230,7 +230,7 @@ internal class Loads(
         load.waiting = reason
         if (!told || load.told == reason) return
         load.told = reason
-        tell(load.colony, "The builder has something left in its hands, and waits: $reason. It goes on by itself as soon as it can.")
+        tell(load.colony, "The builder still has things to bring back, and waits: $reason. Work goes on by itself as soon as possible.")
     }
 
     /** Worlds have it: never change it. */

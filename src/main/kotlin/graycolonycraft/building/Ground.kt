@@ -129,7 +129,7 @@ internal fun World.place(site: Site, step: Step, owner: Player, payer: Payer? = 
         owner.server.pluginManager.callEvent(event)
         if (event.isCancelled || !event.canBuild()) {
             takeBackOurs()
-            return "another plugin or a protected area refuses the block at ${new[0].first.place()}"
+            return "another plugin or a protected area does not allow the block at ${new[0].first.place()}"
         }
         val changed = new.map { (block, data) -> block.blockData != data }
         // Putting the old block back, even for a moment, would destroy the things. So the step stands as it is.
@@ -174,7 +174,7 @@ internal fun whyNotTakeAway(blocks: List<Block>, owner: Player, others: List<Blo
         val event = BlockBreakEvent(block, owner).apply { isDropItems = false }
         owner.server.pluginManager.callEvent(event)
         if (event.isCancelled || all.map { it.blockData } != before) {
-            return "another plugin or a protected area refuses to take away the block at ${block.place()}"
+            return "another plugin or a protected area does not allow the block at ${block.place()} to be removed"
         }
     }
     return null

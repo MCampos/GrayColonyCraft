@@ -92,7 +92,7 @@ class OutlineTest : PlacingTest() {
         assertEquals(spot.location, chest.location)
         assertEquals(look.turnedTo(Side.TOWARDS).name, (chest.block as Directional).facing.name)
         assertEquals(before, world())
-        assertEquals("This takes one Builder's Hut from you. Below is what you then put into its chest.", confirmSays())
+        assertEquals("This uses up one Builder's Hut. Below is what you have to put into its chest afterwards.", confirmSays())
         assertEquals(1, carried())
     }
 
@@ -204,7 +204,7 @@ class OutlineTest : PlacingTest() {
         player.inventory.setItemInOffHand(BuildingItem.of(hut))
         use(hand = EquipmentSlot.OFF_HAND)
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         assertEquals(0, carried())
     }
 

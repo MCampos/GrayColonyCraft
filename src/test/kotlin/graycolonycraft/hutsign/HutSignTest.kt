@@ -270,7 +270,7 @@ internal class HutSignTest : ClaimTest() {
         stand(new("sawmill"))
         val (who, other) = exchange()
         look()
-        assertEquals(setOf("${who.name} stopped working here", "${other.name} started to work here"), newsOf(of("sawmill")).take(2).toSet())
+        assertEquals(setOf("${who.name} stopped working here", "${other.name} started working here"), newsOf(of("sawmill")).take(2).toSet())
     }
 
     @Test
@@ -284,7 +284,7 @@ internal class HutSignTest : ClaimTest() {
         assertEquals("The Sawmill is damaged: 1 block is missing", newsOf(mill).first())
         mill.at(roof).setBlockData(data, false)
         tick(1300)
-        assertEquals("The damage was mended", newsOf(mill).first())
+        assertEquals("The damage was repaired", newsOf(mill).first())
         assertEquals(1, newsOf(mill).count { "damaged" in it })
     }
 

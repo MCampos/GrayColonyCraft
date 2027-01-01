@@ -44,9 +44,9 @@ import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 
 private const val BACK = " Break its chest to get the Builder's Hut back."
-private const val KEPT = " The plugin removes none of the placed blocks."
+private const val KEPT = " The blocks that are already placed stay there."
 private const val OFF = "Nothing is built: the colony database cannot be used. Please tell an administrator."
-private const val STAYS = "Its chest stays, and cannot be broken before the next start of the server: only then is it known " +
+private const val STAYS = "Its chest stays, and cannot be broken until the server has restarted: only then is it known " +
     "whether a building belongs to it."
 
 /** From the confirm on: the item, the chest in the world, its contents, and the way back. */
@@ -112,7 +112,7 @@ class BuildingBlockTest : PlacingTest() {
         assertEquals(0, carried())
         val message = next(player)
         assertTrue(
-            message.startsWith("The Builder's Hut goes up behind its chest at ${spot.x}, 70, ${spot.z} in ${world.key}: 75 steps, about 2 min 30 s."),
+            message.startsWith("The Builder's Hut is being built behind its chest at ${spot.x}, 70, ${spot.z} in ${world.key}: 75 steps, about 2 min 30 s."),
             message,
         )
         supply(spot)
@@ -155,7 +155,7 @@ class BuildingBlockTest : PlacingTest() {
         }
         press(BUTTON_CONFIRM)
         val reason = when (why) {
-            "no colony" -> "You have no colony yet. A colony begins with a Town Hall. Craft one, a lectern with eight planks around it, " +
+            "no colony" -> "You have no colony yet. A colony begins with a Town Hall. Craft one from a lectern with eight planks around it, " +
                 "and use it on the ground."
             "claim" -> "The Builder's Hut must stand inside your claim, with at least one block between it and the edge."
             "room" -> "There is no room for the Builder's Hut: bedrock at 100, 71, -17 is in the way. It is not taken down, because it cannot be taken down."
@@ -164,7 +164,7 @@ class BuildingBlockTest : PlacingTest() {
             "chest" -> "There is no room for the Builder's Hut: chest at 100, 70, -19 is in the way."
             "you" -> "You are in the way at 100, 70, -19."
             "sheep" -> "something alive (sheep) is in the way at 100, 70, -19."
-            "event" -> "The Builder's Hut cannot be put down: another plugin or a protected area refuses the block at 100, 70, -19."
+            "event" -> "The Builder's Hut cannot be put down: another plugin or a protected area does not allow the block at 100, 70, -19."
             else -> "The Builder's Hut cannot be put down: another plugin has changed the block at 100, 70, -19."
         }
         assertEquals(reason, said())
@@ -277,7 +277,7 @@ class BuildingBlockTest : PlacingTest() {
         tick(1)
         player.simulateInventoryClick(view, ClickType.LEFT, BUTTON_CONFIRM)
         tick(1)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         supply()
         tick(STEP)
         assertNull(said())
@@ -298,7 +298,7 @@ class BuildingBlockTest : PlacingTest() {
         press(BUTTON_CONFIRM)
         assertEquals(listOf("none"), known)
         assertEquals(listOf(0), seeing.saved)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         // Nobody has to be there any more when it is stored.
         assertEquals(listOf(0), seeing.saved)
     }
@@ -321,7 +321,7 @@ class BuildingBlockTest : PlacingTest() {
         }
         press(BUTTON_CONFIRM)
         if (what == "moved" || what == "creative") {
-            assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+            assertTrue(next(player).startsWith("The Builder's Hut is being built"))
             assertEquals(Material.CHEST, spot.type)
         } else {
             assertEquals("You have no Builder's Hut with you.", said())
@@ -378,7 +378,7 @@ class BuildingBlockTest : PlacingTest() {
         take()
         use()
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
         supply()
         tick(STEP * 71)
         assertEquals("Your Builder's Hut is finished.", said())
@@ -622,7 +622,7 @@ class BuildingBlockTest : PlacingTest() {
         }
         val joining = what.split(' ')[1]
         assertTrue(place(joining).isCancelled)
-        assertEquals("No other chest can join the one of the Builder's Hut. Leave a block between them.", said())
+        assertEquals("This chest would join up with the one of the Builder's Hut. Leave a block between them.", said())
         assertFalse(place(if (joining == "left") "right" else "left").isCancelled)
         assertFalse(place("single").isCancelled)
         assertNull(said())

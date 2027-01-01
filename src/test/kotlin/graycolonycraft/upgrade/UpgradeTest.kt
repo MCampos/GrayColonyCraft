@@ -88,7 +88,7 @@ abstract class UpgradeTest : HallTest() {
     protected fun buildDepot() {
         confirm(Depot.level1, world.getBlockAt(112, 70, -30))
         val answer = answer()
-        assertTrue(answer.startsWith("The Depot goes up"), answer)
+        assertTrue(answer.startsWith("The Depot is being built"), answer)
         put(Depot.material)
         tick(STEP * 16)
         assertStands(Depot.level1)

@@ -455,7 +455,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         if (tower.isUp(here)) return climbs(world, tower, body, here, up = false)
         if (tower.isInRoom(here)) return true
         val outside = tower.house.beforeDoor(world)
-        val inside = tower.house.behindDoor(world) ?: throw Waits("something is in the way behind the door of the tower", told = true)
+        val inside = tower.house.behindDoor(world) ?: throw Waits("something is blocking the way behind the door of the tower", told = true)
         if (!tower.house.isNearDoor(here) && outside != null) {
             goesTo(outside, body)
             return false
@@ -477,7 +477,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             return false
         }
         shared.doors.open(tower.house, world, body)
-        if (!goesTo(outside ?: throw Waits("something is in the way before the door of the tower", told = true), body)) return false
+        if (!goesTo(outside ?: throw Waits("something is blocking the way in front of the door of the tower", told = true), body)) return false
         way = null
         return true
     }

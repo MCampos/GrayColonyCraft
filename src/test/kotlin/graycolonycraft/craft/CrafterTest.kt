@@ -250,7 +250,7 @@ internal class CrafterTest {
         assertEquals(listOf(44, 2, 23), listOf(Material.OAK_STAIRS, Material.OAK_PLANKS, Material.OAK_LOG).map(::all))
         assertEquals(44, chestsOf(mill).sumOf { it.count(Material.OAK_STAIRS) })
         assertTrue(Material.CRAFTING_TABLE in workedAt, "$workedAt")
-        assertEquals("the sawyer waits: nobody asks for anything that it can make", state)
+        assertEquals("the sawyer waits: nobody needs anything that can be made here", state)
         assertEquals(emptyList<String>(), messages())
     }
 
@@ -297,7 +297,7 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_FENCE to 12)
         rests()
         assertEquals(20, all(Material.OAK_FENCE))
-        assertEquals("the sawyer waits: nothing to make: the Warehouse has enough oak fence", state)
+        assertEquals("the sawyer waits: there is nothing to make: the Warehouse has enough oak fence", state)
     }
 
     @Test
@@ -337,7 +337,7 @@ internal class CrafterTest {
         asked = listOf(Material.CHEST to 1, Material.OAK_STAIRS to 4)
         rests()
         assertEquals(7 to 0, all(Material.OAK_PLANKS) to all(Material.OAK_STAIRS))
-        assertEquals("the sawyer waits: nobody has taught it what is wanted: oak planks", state)
+        assertEquals("the sawyer waits: these recipes have not been taught yet: oak planks", state)
         inventoryOf(house).put(Material.OAK_PLANKS, 6)
         rests()
         assertEquals(listOf(1, 0, 5), listOf(Material.CHEST, Material.OAK_STAIRS, Material.OAK_PLANKS).map(::all))
@@ -482,7 +482,7 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_PLANKS to 4)
         rests()
         assertEquals(5 to 0, all(Material.OAK_LOG) to all(Material.OAK_PLANKS))
-        assertEquals("the sawyer waits: it needs oak log, and nobody can spare any", state)
+        assertEquals("the sawyer waits: the work needs oak log, and nobody can spare any", state)
     }
 
     @Test
@@ -558,7 +558,7 @@ internal class CrafterTest {
         asked = listOf(Material.STONE_BRICKS to 4)
         until("he asks for stone") { shared.wanted.missing(colony).requests.any { it.item == "stone" } }
         val hint = hint(Material.STONE)!!
-        assertEquals("Nobody in the colony can make stone yet: it comes out of an oven, and there is no Smeltery. Bring some.", hint.words)
+        assertEquals("Nobody in the colony can make stone yet: it is made in an oven, and there is no Smeltery. Bring some.", hint.words)
         assertEquals(null, hint.click)
         assertEquals(null, hint(Material.COBBLESTONE))
         val smeltery = hutOf(1)
@@ -670,7 +670,7 @@ internal class CrafterTest {
         ticks(400)
         assertEquals(4, inventoryOf(house).count(Material.OAK_LOG))
         assertEquals(setOf("oak_log" to 4), waitedFor)
-        until("it says so") { state == "the sawyer waits: the courier brings it oak log" }
+        until("it says so") { state == "the sawyer waits: the courier is bringing oak log" }
         // Two of them are in nobody's chest now.
         inventoryOf(house).removeItem(ItemStack.of(Material.OAK_LOG, 2))
         ticks(200)
@@ -840,9 +840,9 @@ internal class CrafterTest {
             override fun brings(building: Building, item: String, count: Int) = true
         }
         asked = listOf(Material.OAK_PLANKS to 16)
-        until("it waits") { "courier brings it oak log" in state }
+        until("it waits") { "courier is bringing oak log" in state }
         service.unlearn(mill, "minecraft:oak_planks") {}
-        until("it says what is wrong") { state.startsWith("the sawyer waits: it knows no recipe") || "nobody has taught" in state }
+        until("it says what is wrong") { state.startsWith("the sawyer waits: no recipes have been taught") || "have not been taught" in state }
         assertEquals(emptyList<Any>(), shared.wanted.missing(colony).made)
         assertEquals(emptyList<Any>(), sawmill.requests(colony))
         assertEquals(4, all(Material.OAK_LOG))
@@ -867,7 +867,7 @@ internal class CrafterTest {
         inventoryOf(hut).put(Material.OAK_LOG, 4)
         asked = listOf(Material.OAK_PLANKS to 16)
         until("it says so") { "is full" in state }
-        assertTrue("16 items in its hands" in state, state)
+        assertTrue("Carrying 16 items" in state, state)
         assertEquals(1, messages().size)
         // The two minutes of its word are over: it is not made a second time.
         ticks(3000)
@@ -929,18 +929,18 @@ internal class CrafterTest {
         ticks(6000)
         assertEquals(20, all(Material.OAK_LOG))
         val told = messages().single()
-        assertTrue("knows no recipe yet, and this is wanted: oak stairs, oak slab, oak door and 2 more." in told, told)
-        assertEquals("the sawyer waits: nobody has taught it what is wanted: oak stairs, oak slab, oak door and 2 more", state)
+        assertTrue("does not know any recipes yet. The colony needs: oak stairs, oak slab, oak door and 2 more." in told, told)
+        assertEquals("the sawyer waits: these recipes have not been taught yet: oak stairs, oak slab, oak door and 2 more", state)
         val call = sawmill.calls(colony).single()
         assertTrue(call.stops && "oak stairs" in call.words, call.words)
         val hint = hint(Material.OAK_STAIRS)!!
-        assertEquals("Nobody has taught the Sawmill oak stairs. Click to teach it.", hint.words)
+        assertEquals("Nobody has taught the Sawmill to make oak stairs. Click to teach it.", hint.words)
         hint.click!!(player)
         assertEquals(setOf("minecraft:oak_stairs"), service.taughtIn(mill))
         ticks(200)
         // Now it is taught, and what it is made of is not.
         val behind = hint(Material.OAK_STAIRS)!!
-        assertEquals("It is made out of oak planks. Nobody has taught the Sawmill oak planks. Click to teach it.", behind.words)
+        assertEquals("It is made from oak planks. Nobody has taught the Sawmill to make oak planks. Click to teach it.", behind.words)
         assertEquals(behind.words.substringAfter(". "), hint(Material.OAK_PLANKS)!!.words)
         behind.click!!(player)
         assertNull(hint(Material.OAK_STAIRS))
@@ -952,7 +952,7 @@ internal class CrafterTest {
         rests()
         asked = listOf(Material.OAK_FENCE to 1)
         ticks(3000)
-        assertEquals(listOf("Nobody has taught the Sawmill what is wanted: oak fence. You teach it at the sign beside its door or at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
+        assertEquals(listOf("Nobody has taught the Sawmill what the colony needs: oak fence. You can teach recipes at the sign beside the door or at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
     }
 
     @Test
@@ -960,7 +960,7 @@ internal class CrafterTest {
         begin()
         ticks(3000)
         assertEquals(1, messages().size)
-        assertEquals("the sawyer waits: it knows no recipe yet", state)
+        assertEquals("the sawyer waits: no recipes have been taught yet", state)
         assertFalse(sawmill.calls(colony).single().stops)
         assertNull(hint(Material.GLASS))
     }
@@ -995,7 +995,7 @@ internal class CrafterTest {
         begin("oak_planks")
         asked = listOf(Material.OAK_FENCE to 1)
         val entry = sawmill.menu(colony).single()
-        assertTrue("Taught: 1 of 10 Wanted and not taught: oak fence" in lore(entry), lore(entry))
+        assertTrue("Taught: 1 of 10 Needed, but not taught: oak fence" in lore(entry), lore(entry))
         entry.click!!(player)
         assertEquals(player.uniqueId, opened!!.owner)
         val seen = mutableListOf<String>()
@@ -1008,9 +1008,9 @@ internal class CrafterTest {
         }
         assertEquals(SAWMILL.recipes.size, seen.size)
         assertEquals(seen.size, seen.toSet().size)
-        assertEquals("Oak fence: 3 out of 4 oak planks and 2 stick Wanted now Not taught. Click to teach it", seen[0])
-        assertEquals("Oak planks: 4 out of 1 oak log or stripped oak log or oak wood or stripped oak wood Taught. Click to forget it", seen[1])
-        assertTrue("Chest: 1 out of 8 planks of one kind Not taught. Click to teach it" in seen)
+        assertEquals("Oak fence: Makes 3 from 4 oak planks and 2 stick Needed now Not taught. Click to teach it", seen[0])
+        assertEquals("Oak planks: Makes 4 from 1 oak log or stripped oak log or oak wood or stripped oak wood Taught. Click to forget it", seen[1])
+        assertTrue("Chest: Makes 1 from 8 planks of one kind Not taught. Click to teach it" in seen)
         assertNotNull(opened)
     }
 

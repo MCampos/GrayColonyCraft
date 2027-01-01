@@ -271,7 +271,7 @@ internal class CookTest {
         val made = barrel.count(Material.BREAD)
         // Four people, a bread a day for each.
         assertEquals(12, made)
-        assertEquals("the cook waits: there are meals for 3 days", state)
+        assertEquals("the cook waits: there are enough meals for 3 days", state)
         assertEquals(emptyList<String>(), messages())
         barrel.removeItem(ItemStack.of(Material.BREAD, 3))
         ticks(600)
@@ -343,7 +343,7 @@ internal class CookTest {
         chest.put(Material.BEEF, 8)
         chest.put(Material.OAK_PLANKS, 64)
         ticks(400)
-        assertEquals("the cook waits: it has nothing to burn", state)
+        assertEquals("the cook waits: there is nothing to burn", state)
         assertEquals("Cook: nothing to burn" to "Put coal into the Cookhouse", cookhouse.workOf(service.workerOf(kitchen)!!)!!.needs!!.let { it.brief to it.todo })
         assertEquals(8 to 64, chest.count(Material.BEEF) to chest.count(Material.OAK_PLANKS))
         assertEquals(1, messages().size)
@@ -394,7 +394,7 @@ internal class CookTest {
         chest.put(Material.BEEF, 8)
         chest.put(Material.COAL, 8)
         ticks(600)
-        assertEquals("the cook waits: somebody else has things in its ovens", state)
+        assertEquals("the cook waits: somebody else is using the ovens", state)
         assertEquals(8 to 8, chest.count(Material.BEEF) to chest.count(Material.COAL))
         assertEquals(own, (inventory(kitchen.site.at(design.parts.entries.first { it.value.block == "furnace" || it.value.block == "smoker" }.key)) as FurnaceInventory).smelting)
     }
@@ -418,7 +418,7 @@ internal class CookTest {
             ticks(600)
             assertEquals(before, ovens.map { it.contents.toList() })
             assertEquals(Triple(8, 4, 0), Triple(chest.count(Material.BEEF), chest.count(Material.COAL), barrel.count(Material.COOKED_BEEF)))
-            assertEquals("the cook waits: somebody else has things in its ovens", state)
+            assertEquals("the cook waits: somebody else is using the ovens", state)
         }
         ovens.forEach { it.clear() }
         ticks(600)
@@ -646,7 +646,7 @@ internal class CookTest {
             things.forEach { (type, count) -> chest.put(type, count) }
             fun gone() = things.count { (type, count) -> all(type) < count }
             val wanted = if (inHands == 3) things.size else inHands
-            val doing = if (isTable) "makes rabbit stew" else if (isCold) "makes a fire" else "cooks baked potato"
+            val doing = if (isTable) "makes rabbit stew" else if (isCold) "lights a fire" else "cooks baked potato"
             var looks = 0
             while ((gone() < wanted || doing !in state.orEmpty()) && looks++ < 400) ticks(1)
             isHeldUp = true

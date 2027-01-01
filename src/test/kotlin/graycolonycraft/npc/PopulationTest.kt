@@ -854,7 +854,7 @@ class PopulationTest {
         server.scheduler.performTicks(74 * 150)
         assertEquals(
             listOf(
-                "The hut waits: the builder builds the hut first. It goes on by itself as soon as it can.",
+                "The hut waits: the builder is building the hut first. Work goes on by itself as soon as possible.",
                 "Your hut is finished.",
                 "Your hut is finished.",
             ),

@@ -38,8 +38,8 @@ class LumberjacksHutTest : HallTest() {
         finishHut()
         confirm(lodge)
         val answer = answer()
-        assertTrue(answer.startsWith("The Lumberjack's Hut goes up behind its chest at 100, 70, -19"), answer)
-        val material = "The material comes out of the chest of your Builder's Hut, which is built first. To see what is needed, sneak and use that one with an empty hand."
+        assertTrue(answer.startsWith("The Lumberjack's Hut is being built behind its chest at 100, 70, -19"), answer)
+        val material = "The material comes from the chest of your Builder's Hut, which is built first. To see what is needed, sneak and use that chest with an empty hand."
         assertTrue(material in answer, answer)
     }
 
@@ -84,13 +84,13 @@ class LumberjacksHutTest : HallTest() {
         assertTrue(hutChest().isEmpty)
         assertTrue(colonists("${names[1]} (lumberjack)") in reply("colony info"))
         // In the tests Citizens does not run.
-        assertEquals("finished, the lumberjack waits: there is no grown tree that it may fell within 32 blocks of its hut", lodgeLine())
+        assertEquals("finished, the lumberjack waits: there is no grown tree to cut down within 32 blocks of the hut", lodgeLine())
 
         val chest = (spot.state as org.bukkit.block.Chest).blockInventory
         for (i in 0 until chest.size) chest.setItem(i, ItemStack.of(Material.DIRT))
         tick(20 * 130)
-        assertEquals(listOf("The lumberjack waits: the chest of its hut has no empty slot. It goes on by itself as soon as it can."), drain())
-        assertEquals("finished, the lumberjack waits: the chest of its hut has no empty slot", lodgeLine())
+        assertEquals(listOf("The lumberjack waits: the chest of the hut has no empty slot. Work goes on by itself as soon as possible."), drain())
+        assertEquals("finished, the lumberjack waits: the chest of the hut has no empty slot", lodgeLine())
     }
 
     @Test

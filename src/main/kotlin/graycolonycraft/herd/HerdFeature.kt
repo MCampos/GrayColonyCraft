@@ -94,7 +94,7 @@ private class Herders(private val shared: Shared, private val crews: List<Runnin
 
     override fun menu(colony: Colony): List<MenuEntry> {
         if (hutsOf(colony).isEmpty()) return emptyList()
-        val lines = "Shows the animals of each hut, and whether its herder slaughters those that are too many.".inLines()
+        val lines = "Shows the animals of each hut, and lets you choose whether the herder slaughters the spare ones.".inLines()
         return listOf(MenuEntry(picture(Material.WHEAT, PAGE, lines)) { player -> shared.open(player, page(colony)) })
     }
 
@@ -110,12 +110,12 @@ private class Herders(private val shared: Shared, private val crews: List<Runnin
     private fun entry(hut: Building): MenuEntry {
         val kind = Kind.of(hut.type)!!
         val on = shared.colonies.slaughtersIn(hut)
-        val there = herders[hut.id]?.count()?.let { (grown, young) -> "It has $grown grown and $young young ${kind.many}." } ?: "Its ${kind.many} cannot be counted just now."
-        val keeps = "Its herder always keeps ${EACH_LEVEL * hut.workingLevel} grown ones. Those with a name or on a lead are yours: they do not count, and nothing happens to them."
+        val there = herders[hut.id]?.count()?.let { (grown, young) -> "There are $grown grown and $young young ${kind.many}." } ?: "The ${kind.many} cannot be counted right now."
+        val keeps = "The herder always keeps ${EACH_LEVEL * hut.workingLevel} grown ones. Animals with a name or on a lead are yours: they do not count, and nothing happens to them."
         val state = when {
             !on -> line("Slaughter: OFF. Click to switch it on.", NamedTextColor.RED)
             shared.colonies.maySlaughterIn(hut) -> line("Slaughter: ON. Click to switch it off.", NamedTextColor.GREEN)
-            else -> line("Slaughter: is being switched on. Click to switch it off.", NamedTextColor.YELLOW)
+            else -> line("Slaughter: being switched on. Click to switch it off.", NamedTextColor.YELLOW)
         }
         val lines = "At ${hut.corner.x}, ${hut.corner.y}, ${hut.corner.z}".inLines() + there.inLines() + keeps.inLines() + state
         return MenuEntry(picture(if (on) kind.leaves.first() else Material.BARRIER, "${shared.builds.title(hut)}, level ${hut.level}", lines)) { player -> switch(player, hut, !on) }
@@ -123,11 +123,11 @@ private class Herders(private val shared: Shared, private val crews: List<Runnin
 
     /** To what the picture has offered, whatever has been clicked since. */
     private fun switch(player: Player, hut: Building, on: Boolean) {
-        val colony = shared.colonies.ownedBy(player.uniqueId) ?: return player.refuse("This is not your colony any more.")
-        if (hutsOf(colony).none { it.id == hut.id }) return player.refuse("This hut is not there any more.")
+        val colony = shared.colonies.ownedBy(player.uniqueId) ?: return player.refuse("This is no longer your colony.")
+        if (hutsOf(colony).none { it.id == hut.id }) return player.refuse("This hut is no longer there.")
         shared.colonies.letSlaughter(hut, on) { result ->
             val now = shared.plugin.server.getPlayer(colony.owner) ?: return@letSlaughter
-            if (result != StoreResult.STORED) now.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be stored, so nothing has changed for the ${shared.builds.title(hut)}. Please try again later.")
+            if (result != StoreResult.STORED) now.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be saved, so nothing has changed for the ${shared.builds.title(hut)}. Please try again later.")
             (now.openInventory.topInventory.holder as? Clickable)?.takeIf { it !is ClickMenu || it.title == PAGE }?.let { shared.open(now, it.again()) }
         }
     }

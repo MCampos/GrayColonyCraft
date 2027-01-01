@@ -146,7 +146,7 @@ internal class Tunnel(val shaft: Shaft, val depth: Int, val side: Side) {
         columns.find { !shaft.isBelow(it) && groundOver(it) - it.y < GROUND }?.let { return "less than $GROUND blocks of ground are left above it at ${it.x}, ${it.z}" }
         for (building in buildings) {
             if (building.corner == shaft.site.corner || building.corner.world != world.key.toString()) continue
-            val design = building.design ?: return "a building is near that this version of the plugin does not know"
+            val design = building.design ?: return "there is a building nearby that this version of the plugin does not know"
             val ends = listOf(Cell(0, 0, 0), Cell(design.width - 1, design.height - 1, design.depth - 1)).map { building.site.at(it) }
             val box = Box.of(ends.map { world.getBlockAt(it.x, it.y, it.z) })
             if (box.gap(touched) < GROUND) return "the ${design.title} is less than $GROUND blocks away"
@@ -154,7 +154,7 @@ internal class Tunnel(val shaft: Shaft, val depth: Int, val side: Side) {
         shaft.otherMineNear(touched, alsoShafts = true)?.let { return it }
         val near = (0..4).flatMap { far -> (-4..4).flatMap { b -> (-3..5).map { at(a + far, b, it) } } }
         near.find { it.type == Material.LAVA }?.let { return "${it.describe()} would set the wood on fire" }
-        return shaft.signOfPlayers(at(a, 0, 0), AROUND, GROUND, HIGHEST + GROUND)?.let { "${it.describe()} is near and may be somebody's" }
+        return shaft.signOfPlayers(at(a, 0, 0), AROUND, GROUND, HIGHEST + GROUND)?.let { "${it.describe()} is nearby and may belong to somebody" }
     }
 
     /** The top of the ground there, without what grows, what is built and what somebody has filled in. */
@@ -189,14 +189,14 @@ internal class Tunnel(val shaft: Shaft, val depth: Int, val side: Side) {
         if (!block.world.isLoadedAround(block.x, block.z, 2)) return "the land there is not loaded"
         if (!claim.containsBlock(block.world.key.toString(), block.x, block.z)) return "the land of the colony ends there"
         val hasFallenIn = block in Dug && block.type.hasGravity()
-        if (!shaft.isRock(block) || block in PlacedGround || block in Dug && !hasFallenIn) return "${block.describe()} is in the way, and it may be somebody's"
+        if (!shaft.isRock(block) || block in PlacedGround || block in Dug && !hasFallenIn) return "${block.describe()} is in the way and may belong to somebody"
         for (face in faces) {
             val next = block.getRelative(face)
             if (isOpened(next)) continue
             if (!Shaft.isWall(next)) return next.open()
             if (face == BlockFace.UP && next.type.hasGravity() && !isClosedAtOnce) return "${next.describe()} would fall"
         }
-        block.loosened { false }.firstOrNull()?.let { return "${it.describe()} would lose its hold" }
+        block.loosened { false }.firstOrNull()?.let { return "${it.describe()} would come loose" }
         return block.hangsOn()?.let { "a ${it.type.key.key.replace('_', ' ')} hangs on ${block.describe()}" }
     }
 

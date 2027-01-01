@@ -453,7 +453,7 @@ internal class CouriersTest {
         Sheds.jobs["mill"] = { bring(it) }
         ticks(400)
         assertEquals(30 to 0, handsOf(mill).count(Material.OAK_LOG) to visits.size, "$visits")
-        assertEquals("the miller waits: the barrel of the Mill, which the courier empties, is full" to "the courier makes room", workIn(mill).run { state.substringBefore(". It has") to brief })
+        assertEquals("the miller waits: the barrel of the Mill, which the courier empties, is full" to "the courier makes room", workIn(mill).run { state.substringBefore(". Carrying") to brief })
         assertEquals(null to emptyList<String>(), workIn(mill).needs to messages())
         isStuck = false
         until("it is put away") { handsOf(mill).isEmpty }
@@ -551,8 +551,8 @@ internal class CouriersTest {
         until("the courier has it") { handsOf(hut).count(Material.BREAD) == 1 }
         isStuck = true
         ticks(600)
-        assertEquals("the miller waits: the courier brings it bread", stateOf(mill))
-        until("the owner reads that there is none") { "has not enough bread" in stateOf(mill) }
+        assertEquals("the miller waits: the courier is bringing bread", stateOf(mill))
+        until("the owner reads that there is none") { "not enough bread" in stateOf(mill) }
         isStuck = false
         until("it comes all the same") { handsOf(mill).count(Material.BREAD) == 1 || counts(mill, Material.BREAD) == 1 }
     }
@@ -565,7 +565,7 @@ internal class CouriersTest {
         until("it carries") { handsOf(hut).count(Material.OAK_LOG) == 64 }
         (boxes(warehouse) + boxes(hut)).forEach { it.fill(Material.SHIELD) }
         counted()
-        until("he does not get on") { "there is no room for what it carries" in stateOf(hut) }
+        until("he does not get on") { "there is no room for the load" in stateOf(hut) }
         assertFalse(shared.goods.isCarried(colony))
         assertEquals("Courier: no room" to "Make room in the Warehouse", workIn(hut).needs!!.let { it.brief to it.todo })
         boxes(warehouse)[1].clear()
@@ -595,7 +595,7 @@ internal class CouriersTest {
         give(forge, Material.STRING, 9)
         counted()
         Sheds.jobs["mill"] = { if (handsOf(mill).count(Material.COAL) < 5) get(it, "coal", 5) else get(it, "string", 5) }
-        until("it waits") { stateOf(mill) == "the miller waits: the courier brings it coal" }
+        until("it waits") { stateOf(mill) == "the miller waits: the courier is bringing coal" }
         assertEquals(null to "waits for the courier", workIn(mill).run { needs to brief })
         until("it has all") { handsOf(mill).count(Material.STRING) == 5 && handsOf(mill).count(Material.COAL) == 5 }
         assertTrue(placesOf("mill").all { it in places(mill) }, "$visits")
@@ -1381,9 +1381,9 @@ internal class CouriersTest {
         give(warehouse, Material.BEEF, 16)
         give(warehouse, Material.COAL, 8)
         counted()
-        until("he waits for it") { "the courier brings it" in stateOf(kitchen) }
+        until("he waits for it") { "the courier is bringing" in stateOf(kitchen) }
         stored { service.keepFood(colony, "beef", true, it) }
-        until("he does not want it any more") { "there is nothing that it can cook" in stateOf(kitchen) }
+        until("he does not want it any more") { "there is nothing to cook" in stateOf(kitchen) }
         ticks(300)
         isStuck = false
         ticks(1200)
@@ -1413,11 +1413,11 @@ internal class CouriersTest {
         give(forge, Material.BEEF, 16)
         give(warehouse, Material.COAL, 1)
         counted()
-        until("he waits for it") { "the courier brings it" in stateOf(kitchen) }
+        until("he waits for it") { "the courier is bringing" in stateOf(kitchen) }
         until("both are there") {
             // The other way round he may have seen them already, in the same moment.
             (counts(kitchen, Material.BEEF) > 0 && counts(kitchen, Material.COAL) > 0)
-                .also { assertTrue(it || "the courier brings it" in stateOf(kitchen), stateOf(kitchen)) }
+                .also { assertTrue(it || "the courier is bringing" in stateOf(kitchen), stateOf(kitchen)) }
         }
     }
 
@@ -1431,7 +1431,7 @@ internal class CouriersTest {
         give(kitchen, Material.BEEF, 16)
         counted()
         messages()
-        until("he waits for it") { stateOf(kitchen) == "the cook waits: the courier brings it coal" }
+        until("he waits for it") { stateOf(kitchen) == "the cook waits: the courier is bringing coal" }
         assertEquals(null, workIn(kitchen).needs)
         until("it is there") { counts(kitchen, Material.COAL) > 0 }
         assertEquals(emptyList<String>(), messages().filter { "nothing to burn" in it })

@@ -250,7 +250,7 @@ internal class Mortals(private val shared: Shared) : Running, Listener, Activity
 
     private fun gone(colony: Colony, who: Colonist, place: Location, message: String) {
         shared.people.forget(who)
-        plugin.logger.info("The colonist ${who.name} of the colony ${colony.id} is dead. Its owner reads: $message")
+        plugin.logger.info("The colonist ${who.name} of the colony ${colony.id} is dead. The owner was told: $message")
         server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.RED))
         if (!place.isWorldLoaded || !place.world.isChunkLoaded(place.blockX shr 4, place.blockZ shr 4)) return
         place.world.playSound(place, Sound.ENTITY_PLAYER_DEATH, 1f, 1f)

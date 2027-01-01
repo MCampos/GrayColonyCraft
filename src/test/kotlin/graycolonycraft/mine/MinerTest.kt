@@ -259,7 +259,7 @@ internal class MinerTest {
         assertTrue(changed.all(::isInShaft))
         // 18 whole layers, and 5 with the ladder only.
         assertEquals(18 * 9 + 5, broken.size)
-        assertEquals("the miner digs at the bottom, at height 47. The shaft ends there: that is as deep as a mine of level 1 goes. Its tunnel lacks 4 oak fences, 3 oak slabs and 1 torch for the next support", state)
+        assertEquals("the miner digs at the bottom, at height 47. The shaft ends there: that is as deep as a mine of level 1 goes. The tunnel needs 4 oak fences, 3 oak slabs and 1 torch for the next support", state)
         assertEquals(emptyList<String>(), messages())
     }
 
@@ -502,7 +502,7 @@ internal class MinerTest {
         seconds(300)
         assertEquals(listOf(plant, plant), listOf(lower.type, upper.type))
         assertTrue(placed.none { it.second == Material.COBBLESTONE })
-        assertTrue(state.contains("${plant.key.key.replace('_', ' ')} at -6, 59, 4 near it may be somebody's"), state)
+        assertTrue(state.contains("${plant.key.key.replace('_', ' ')} at -6, 59, 4 near it may belong to somebody"), state)
     }
 
     @Test
@@ -517,7 +517,7 @@ internal class MinerTest {
         seconds(300)
         assertEquals(Material.KELP, block.type)
         assertTrue(block in Planted)
-        assertTrue(state.contains("kelp at -6, 60, 4 is beside it"), state)
+        assertTrue(state.contains("kelp at -6, 60, 4 is right beside the shaft"), state)
     }
 
     @ParameterizedTest
@@ -685,8 +685,8 @@ internal class MinerTest {
         val flower = world.getBlockAt(-6, 56, 4).apply { type = Material.POPPY }
         begin()
         fun reads(height: Int, what: String) = listOf(
-            "The shaft of the mine ends at height $height: $what, and it may be somebody's. " +
-                "Take it away and the miner digs on after a while, or place the mine elsewhere.",
+            "The shaft of the mine ends at height $height: $what and may belong to somebody. " +
+                "Remove what is in the way and the miner will dig on after a while, or build the mine somewhere else.",
         )
         until("it stops at the planks") { state.contains("The shaft ends there") }
         // It looks again more than once meanwhile.
@@ -695,7 +695,7 @@ internal class MinerTest {
         planks.type = Material.STONE
         until("it stops at the flower") { state.contains("poppy") }
         seconds(900)
-        assertEquals(reads(57, "poppy at -6, 56, 4 is beside it"), messages())
+        assertEquals(reads(57, "poppy at -6, 56, 4 is right beside the shaft"), messages())
         flower.type = Material.STONE
         until("the shaft is dug out") { isDone(23) }
         assertWholeShaft(23)
@@ -707,7 +707,7 @@ internal class MinerTest {
     fun `of what the owner cannot change he reads nothing in the chat`() {
         refuses = { event, block -> event is BlockBreakEvent && block.y == 60 }
         begin()
-        until("it stops there") { state.contains("refuses") }
+        until("it stops there") { state.contains("does not let the miner") }
         seconds(300)
         assertEquals(emptyList<String>(), messages())
     }
@@ -722,8 +722,8 @@ internal class MinerTest {
             server.scheduler.performTicks(2)
             states += state
         }
-        val why = "its shaft cannot go down: there is a hole at -6, 69, 3, and chest at -10, 66, 4 near it may be somebody's"
-        assertEquals(listOf("The miner waits: $why. Take it away, or place the mine elsewhere. It goes on by itself as soon as it can."), messages())
+        val why = "the shaft cannot go any deeper: there is a hole at -6, 69, 3, and chest at -10, 66, 4 near it may belong to somebody"
+        assertEquals(listOf("The miner waits: $why. Remove it, or build the mine somewhere else. Work goes on by itself as soon as possible."), messages())
         assertTrue("the miner waits: $why" in states, "$states")
         // It tried more than once.
         assertTrue("the miner digs the shaft, at height 70" in states, "$states")
@@ -839,7 +839,7 @@ internal class MinerTest {
         begin()
         seconds(300)
         // It looks again now and then.
-        until("it says so") { state == "the miner waits: its shaft cannot go down: stone bricks at -4, 69, 3 is in the way, and it may be somebody's" }
+        until("it says so") { state == "the miner waits: the shaft cannot go any deeper: stone bricks at -4, 69, 3 is in the way and may belong to somebody" }
         assertEquals(1, messages().size)
         assertEquals(emptyList<Block>(), broken)
         assertTrue(barrel.isEmpty)
@@ -852,7 +852,7 @@ internal class MinerTest {
         refuses = { event, block -> if (breaking) event is BlockBreakEvent && block.y == 60 else event is BlockPlaceEvent && block.y == 60 }
         begin()
         val before = volume(ys = 45..60)
-        until("it stops there") { state.contains("refuses") }
+        until("it stops there") { state.contains("a protected area does not") }
         seconds(60)
         assertEquals(before, volume(ys = 45..60))
         restart()
@@ -867,7 +867,7 @@ internal class MinerTest {
         var waited = false
         repeat(20) {
             server.scheduler.performTicks(2)
-            if (!waited && state.startsWith("the miner waits: it sleeps")) {
+            if (!waited && state.startsWith("the miner waits: the miner sleeps")) {
                 waited = true
                 assertTrue(body!!.y > 70.5)
                 assertFalse(people.workerOf(mine)!!.atWork)
@@ -878,7 +878,7 @@ internal class MinerTest {
         until("it is down") { body!!.y == 47.0 }
         player.disconnect()
         server.scheduler.performTicks(300)
-        assertEquals("the miner waits: you are not on the server", state.substringBefore(". It has"))
+        assertEquals("the miner waits: you are not on the server", state.substringBefore(". Carrying"))
         assertTrue(body!!.y > 69)
     }
 
@@ -887,7 +887,7 @@ internal class MinerTest {
         begin()
         until("it is deep down") { shaft.opened >= 10 && body!!.y < 62 }
         world.getBlockAt(-5, 68, 5).type = Material.WATER
-        until("it waits") { state.contains("water at -5, 68, 5 in its shaft") }
+        until("it waits") { state.contains("water at -5, 68, 5 in the shaft") }
         assertTrue(body!!.y > 70.5)
         val count = broken.size
         seconds(60)
@@ -1050,7 +1050,7 @@ internal class MinerTest {
         others = listOf(Shelter(shared))
         until("it is deep down") { shaft.opened >= 10 && body!!.y < 62 }
         world.setStorm(true)
-        until("it is out", 20) { state.startsWith("the miner waits: it is not working, because it is raining or snowing") }
+        until("it is out", 20) { state.startsWith("the miner waits: the miner is not working, because it is raining or snowing") }
         val count = broken.size
         val stored = barrel.contents.filterNotNull().sumOf { it.amount }
         seconds(60)

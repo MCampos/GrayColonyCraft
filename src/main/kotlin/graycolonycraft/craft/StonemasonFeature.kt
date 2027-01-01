@@ -20,7 +20,7 @@ internal object StonemasonFeature : TradeFeature(STONEMASONS_HUT, STONEMASONS_HU
         return object : Running by running {
             override fun hintFor(colony: Colony, request: Request): Hint? = running.hintFor(colony, request) ?: request.item.takeIf { it in outOfAnOven && request.kind == null }?.let { item ->
                 if (shared.colonies.buildingsOf(colony).any { it.type == SMELTERY && it.isInUse }) null
-                else Hint("Nobody in the colony can make ${item.replace('_', ' ')} yet: it comes out of an oven, and there is no Smeltery. Bring some.")
+                else Hint("Nobody in the colony can make ${item.replace('_', ' ')} yet: it is made in an oven, and there is no Smeltery. Bring some.")
             }
         }
     }

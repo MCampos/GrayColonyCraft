@@ -111,8 +111,8 @@ private class Needs(private val shared: Shared) : Running {
             "Happiness: ${life.happiness.roundToInt()} of ${topOf(life).roundToInt()}: $reasons",
             "Speed of work: ${percent(shared.workFactorOf(colonist))}%" +
                 when (life.job) {
-                    Job.BUILDER.id -> ", and ${percent(shared.diggingFactorOf(colonist))}% when it digs"
-                    COURIER -> ", and ${(shared.walkFactorOf(colonist) * 100).roundToInt()}% when it walks"
+                    Job.BUILDER.id -> ", and ${percent(shared.diggingFactorOf(colonist))}% when digging"
+                    COURIER -> ", and ${(shared.walkFactorOf(colonist) * 100).roundToInt()}% when walking"
                     else -> ""
                 },
         ) + mealsOf(life)

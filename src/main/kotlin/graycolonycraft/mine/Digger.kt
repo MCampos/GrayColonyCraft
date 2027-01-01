@@ -113,9 +113,9 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
 
     /** For the owner, one sentence. Null: nothing is lacking. */
     val lacking: String?
-        get() = lacks.takeIf { it.isNotEmpty() }?.let { "Its tunnel lacks ${named(it)} for the next support" + if (isComing) ", and the courier brings that" else "" }
+        get() = lacks.takeIf { it.isNotEmpty() }?.let { "The tunnel needs ${named(it)} for the next support" + if (isComing) ". The courier is bringing what is missing" else "" }
 
-    protected fun named(items: Map<String, Int>) = items.entries.map { (item, count) -> "$count ${item.replace('_', ' ')}${if (count == 1) "" else "s"}" }
+    protected fun named(items: Map<String, Int>) = items.entries.map { (item, count) -> "$count ${item.replace('_', ' ')}${if (count == 1) "" else if (item.endsWith("ch")) "es" else "s"}" }
         .let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString() + " and " + it.last() }
 
     /** What the owner should put into the hut. Null: nothing. */
@@ -245,7 +245,7 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
             return needing(store, piece.item, tunnel.stepOf(piece.a - 1)) { putsSupport(world, owner, tunnel, piece) }
         }
         if (!isOver) {
-            tunnel.flood()?.let { throw Skips("${it.open()}, and somebody has to take it away", Waits.SLOW) }
+            tunnel.flood()?.let { throw Skips("${it.open()}, and somebody has to remove it", Waits.SLOW) }
             if (checked != "${tunnel.key} $a") {
                 tunnel.whyNotAt(a, at.colony.claim, at.colonies.all().flatMap(at.colonies::buildingsOf))?.let { throw Ends(it) }
                 checked = "${tunnel.key} $a"
@@ -284,7 +284,7 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
     /** [act], when it has [count] of [item] in its hands. Otherwise it goes for them first. */
     private fun needing(store: Store, item: String, step: Int, count: Int = 1, act: () -> Unit): Task {
         if (carries(item) < count) {
-            if (!has(store, item, count)) throw Skips("it lacks ${item.replace('_', ' ')}", Waits.SLOW)
+            if (!has(store, item, count)) throw Skips("there is no ${item.replace('_', ' ')} left", Waits.SLOW)
             wanted = item
         }
         return Task(step, act)
@@ -316,7 +316,7 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
     /** That it was the miner is written down in the same tick, also after an error. */
     private fun takesOut(owner: Player, block: Block, into: Marks) {
         try {
-            if (!mines(block, owner)) throw Ends("another plugin or a protected area refuses ${block.describe()}")
+            if (!mines(block, owner)) throw Ends("another plugin or a protected area does not let the miner dig ${block.describe()}")
         } finally {
             if (!Shaft.isWall(block)) into.add(block)
         }

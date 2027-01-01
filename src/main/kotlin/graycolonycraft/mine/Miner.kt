@@ -122,19 +122,19 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
             val why = end
             end = null
             findsLeft = 0
-            val advice = if (obstacle == null) "" else ". Take it away, or place the mine elsewhere"
-            throw Waits("its shaft cannot go down: $why", told = true, ticks = Waits.SLOW, advice = advice)
+            val advice = if (obstacle == null) "" else ". Remove it, or build the mine somewhere else"
+            throw Waits("the shaft cannot go any deeper: $why", told = true, ticks = Waits.SLOW, advice = advice)
         }
         choosesTunnel(shaft, store)
         if (obstacle != null && toldOf.add(obstacle)) {
             val y = at.building.corner.y - depth
-            val message = "The shaft of the mine ends at height $y: $end. Take it away and the miner digs on after a while, or place the mine elsewhere."
+            val message = "The shaft of the mine ends at height $y: $end. Remove what is in the way and the miner will dig on after a while, or build the mine somewhere else."
             owner.sendMessage(text(message, NamedTextColor.YELLOW))
         }
     }
 
     private fun checkFlood(shaft: Shaft) =
-        shaft.flood()?.let { throw Waits("there is ${it.describe()} in its shaft, and somebody has to take it away", told = true) }
+        shaft.flood()?.let { throw Waits("there is ${it.describe()} in the shaft, and somebody has to remove it", told = true) }
 
     private fun fetchIt(world: World, shaft: Shaft, store: Store, item: String) {
         val count = minOf(carries(item) + store.count(item), pileOf(item))
@@ -163,7 +163,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
     }
 
     private fun isAtRim(world: World, shaft: Shaft): Boolean {
-        if (!world.canStandAt(shaft.rim)) throw Waits("something is in the way before the gate of the mine", told = true)
+        if (!world.canStandAt(shaft.rim)) throw Waits("something is in the way in front of the gate of the mine", told = true)
         return isAt(world, shaft.rim) { shaft.rim }
     }
 
@@ -200,7 +200,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
 
     private fun putLadder(world: World, owner: Player, shaft: Shaft, store: Store, d: Int): Boolean {
         val block = shaft.ladder(d)
-        if (!block.isReplaceable) throw Ends("${block.describe()} is in the place of a ladder", block)
+        if (!block.isReplaceable) throw Ends("${block.describe()} is where a ladder should be", block)
         shaft.holder(d).let { if (!Shaft.isWall(it)) return true.also { _ -> close(world, owner, shaft, store, it) } }
         val new = d > shaft.ladders
         if (!new && hands.count(Material.LADDER) == 0) {
@@ -277,24 +277,24 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         val touched = shaft.wholeWalls(d) + shaft.layer(d + 1) + if (d > shaft.opened) shaft.layer(d) else emptyList()
         touched.firstNotNullOfOrNull(Shaft::holeAt)?.let {
             // Under sand it may be further down than the shaft will get: there nothing that grows goes.
-            if (it !in touched && !it.isEmpty && !it.isLiquid) throw Ends("${it.describe()} is under sand or gravel beside it", it)
+            if (it !in touched && !it.isEmpty && !it.isLiquid) throw Ends("${it.describe()} is under sand or gravel beside the shaft", it)
             close(world, owner, shaft, store, it)
             return false
         }
-        if (!shaft.isRock(block)) throw Ends("${block.describe()} is in the way, and it may be somebody's", block)
+        if (!shaft.isRock(block)) throw Ends("${block.describe()} is in the way and may belong to somebody", block)
         if (!breaks(block)) return false
-        if (!mines(block, owner)) throw Ends("another plugin or a protected area refuses ${block.describe()}")
+        if (!mines(block, owner)) throw Ends("another plugin or a protected area does not let the miner dig ${block.describe()}")
         wentWell()
         return true
     }
 
     /** Cobblestone into [hole]: air, water or lava, but nothing that may belong to a room of a player. */
     private fun close(world: World, owner: Player, shaft: Shaft, store: Store, hole: Block) {
-        if (!shaft.mayGiveWay(hole)) throw Ends("${hole.describe()} is beside it, and it may be somebody's", hole)
-        if (!world.isLoadedAround(hole.x, hole.z, Shaft.AROUND)) throw Waits("the land around its shaft is not loaded, because nobody is near")
-        shaft.signOfPlayers(hole)?.let { throw Ends("there is a hole at ${hole.place()}, and ${it.describe()} near it may be somebody's", it) }
+        if (!shaft.mayGiveWay(hole)) throw Ends("${hole.describe()} is right beside the shaft and may belong to somebody", hole)
+        if (!world.isLoadedAround(hole.x, hole.z, Shaft.AROUND)) throw Waits("the land around the shaft is not loaded, because nobody is near")
+        shaft.signOfPlayers(hole)?.let { throw Ends("there is a hole at ${hole.place()}, and ${it.describe()} near it may belong to somebody", it) }
         if (hands.count(Material.COBBLESTONE) == 0) {
-            if (inStore(store).count(COBBLESTONE) == 0) throw Ends("it needs cobblestone to close the hole at ${hole.place()}")
+            if (inStore(store).count(COBBLESTONE) == 0) throw Ends("the miner needs cobblestone to close the hole at ${hole.place()}")
             wanted = COBBLESTONE
             return
         }

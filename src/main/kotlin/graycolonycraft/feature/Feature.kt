@@ -237,8 +237,8 @@ internal class Call(val brief: String, val words: String, val todo: String? = nu
  */
 internal fun Server.whyPaused(colony: Colony, building: Building): String? {
     if (getPlayer(colony.owner) == null) return "you are not on the server"
-    val world = worlds.find { it.key.toString() == building.corner.world } ?: return "its world is not loaded"
-    return if (building.design?.let { world.hasLoaded(building.site, it) } == false) "its hut is not loaded, because nobody is near" else null
+    val world = worlds.find { it.key.toString() == building.corner.world } ?: return "the world of the hut is not loaded"
+    return if (building.design?.let { world.hasLoaded(building.site, it) } == false) "the hut is not loaded, because nobody is near" else null
 }
 
 /** By which a colony knows that there is danger. While it is on, everybody goes inside who is not [Running.onDuty]. Not stored. */

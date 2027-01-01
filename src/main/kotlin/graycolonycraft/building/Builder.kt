@@ -65,7 +65,7 @@ internal fun letGo(plugin: Plugin, release: () -> Unit) {
 /** The colony has nobody who can build, because somebody has died. The building waits; the job asks for another builder each time. */
 object NobodyBuilds : Builder {
     override val ticksOnTheWay get() = 0
-    override val remark get() = " It waits until somebody in the colony is free to build."
+    override val remark get() = " Work starts when somebody in the colony is free to build."
     override val calledAway get() = "is missing, because nobody in the colony is free for this work"
 
     override fun goTo(place: BlockPosition, answer: (Boolean) -> Unit) = answer(false)

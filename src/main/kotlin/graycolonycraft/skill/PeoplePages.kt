@@ -128,7 +128,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
     private fun about(colony: Colony, who: Colonist): Map<Int, MenuEntry> {
         val back = BACK to MenuEntry(picture(Material.ARROW, "Back to everybody", emptyList())) { showAll(it, colony) }
         val job = colonies.jobsOf(colony).find { it.first.id == who.id }?.second
-            ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "${who.name} does not live here any more", emptyList())), back)
+            ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "${who.name} no longer lives here", emptyList())), back)
         val needed = shared.neededNowBy(who)
         val sorted = Skill.entries.sortedBy { if (it == needed?.main) 0 else if (it == needed?.second) 1 else 2 }
         val tool = tool(colony, who)
@@ -191,12 +191,12 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
         val next = if (kind.hasLimit) nextMaterialAfter(limit.level) else null
         val best = bestMaterialAt(limit.level)
         val may = when {
-            !kind.hasLimit -> "Any $what is good enough for ${who.name}, and ${who.name} for any."
+            !kind.hasLimit -> "${who.name} can use any $what."
             best == null -> "${who.name} may use every $what there is."
             best == SIMPLE -> "${who.name} may use a $what of wood, gold, stone or copper."
-            else -> "${who.name} may use a $what of up to $best."
+            else -> "${who.name} may use any $what up to $best."
         }
-        val then = next?.let { (material, level) -> "Of $material from ${skills.neededBy(who)?.main?.title} $level on. It is ${limit.level} now." }
+        val then = next?.let { (material, level) -> "Can use $material from ${skills.neededBy(who)?.main?.title} $level on (now ${limit.level})." }
         val name = inUse?.type?.key?.key?.replace('_', ' ')
         val lines = may.inLines() + then?.inLines().orEmpty().map { it.color(NamedTextColor.AQUA) } + tooGood.flatMap { "$it.".inLines() }.map { it.color(NamedTextColor.YELLOW) }
         val title = if (name != null) "Works with: $name" else if (isBuilder) "Tools" else "Has no $what now"
@@ -229,7 +229,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
 
     /** What [skill] is good for. */
     private fun usesOf(skill: Skill): List<String> {
-        if (skill == Skill.INTELLIGENCE) return listOf("Whoever has more of it learns everything faster.")
+        if (skill == Skill.INTELLIGENCE) return listOf("The higher this skill, the faster a colonist learns everything.")
         fun names(which: (JobSkills) -> Skill) = allTrades().filter { which(it.skills) == skill }.joinToString { it.title }.ifEmpty { null }
         val uses = listOfNotNull(names(JobSkills::main)?.let { "Main skill for: $it" }, names(JobSkills::second)?.let { "Second skill for: $it" })
         return uses.ifEmpty { listOf("No job needs this skill.") }
@@ -237,7 +237,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
 
     private fun speed(who: Colonist, needed: JobSkills?): ItemStack {
         val life = colonies.lifeOf(who)
-        if (needed == null) return picture(Material.CLOCK, "Speed of work", "${who.name} has no work to be fast at.".inLines())
+        if (needed == null) return picture(Material.CLOCK, "Speed of work", "${who.name} has no job right now.".inLines())
         val level = skills.levelOf(who, needed.main)
         val factor = shared.workFactorOf(who)
         val all = speedOf(life, factor)

@@ -87,6 +87,6 @@ class WayTest {
         val way = Way(goal)
         assertEquals(Arrival.STUCK, ends(way))
         assertTrue(goal !in body.puts)
-        assertEquals("it finds no way to its work on foot, and nobody is put there, because magma block at 1, 69, 0 is right beside it", way.whyNot)
+        assertEquals("there is no way to the workplace on foot, and nobody can appear there, because magma block at 1, 69, 0 is right beside it", way.whyNot)
     }
 }

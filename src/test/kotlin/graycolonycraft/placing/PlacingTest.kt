@@ -242,7 +242,7 @@ abstract class PlacingTest : HutTest() {
         take()
         use()
         press(BUTTON_CONFIRM)
-        assertTrue(next(player).startsWith("The Builder's Hut goes up"))
+        assertTrue(next(player).startsWith("The Builder's Hut is being built"))
     }
 
     protected fun menuIsOpen(by: PlayerMock = player) = (by.openInventory.topInventory as Inventory?)?.holder is Outline

@@ -60,8 +60,19 @@ internal fun sentence(words: String) = words.replaceFirstChar(Char::uppercase)
 internal fun wordsOf(call: Call) = call.words + call.todo?.let { " $it." }.orEmpty()
 
 /** What [who] does just now, without the word for the [job]: the [work], or what goes on in the [place] where it is done. */
-internal fun Shared.doingOf(who: Colonist, job: Job, work: WorkNow?, place: Building?): String = people.personOf(who)?.calledAway
-    ?: (work?.state ?: place?.let(builds::state) ?: "has nothing to do").removePrefix("the ${job.title.lowercase()} ")
+internal fun Shared.doingOf(who: Colonist, job: Job, work: WorkNow?, place: Building?): String = stateOf(who, job, work, place).removePrefix(job.subject)
+
+/** The same as a whole sentence, for a menu. */
+internal fun Shared.rightNow(who: Colonist, job: Job, work: WorkNow?, place: Building?): String = rightNow(who.name, job, stateOf(who, job, work, place))
+
+/** As in "Right now Ada waits: there is nothing to cook". A [state] that is not about the one with the [job] stands behind a colon. */
+internal fun rightNow(name: String, job: Job, state: String): String =
+    if (state.startsWith(job.subject)) "Right now $name ${state.removePrefix(job.subject)}" else "Right now: $state"
+
+private val Job.subject get() = "the ${title.lowercase()} "
+
+private fun Shared.stateOf(who: Colonist, job: Job, work: WorkNow?, place: Building?): String =
+    people.personOf(who)?.calledAway?.let { job.subject + it } ?: work?.state ?: place?.let(builds::state) ?: "${job.subject}has nothing to do"
 
 /** What others say in one long sentence. A sign gets [brief], or as many of its clauses as fit, or says that a click tells the rest. */
 internal fun long(words: String, brief: String? = null): Entry {
@@ -210,7 +221,7 @@ internal class Topics(private val shared: Shared) {
         val lives = people.map(colonies::lifeOf)
         val all = mutableListOf<Entry>()
         val calls = callsOf(colony)
-        if (!colonies.canWrite()) all += Entry("Nothing can be stored any more. Please tell an administrator.", "Nothing is stored")
+        if (!colonies.canWrite()) all += Entry("Nothing can be saved any more. Please tell an administrator.", "Nothing is saved")
         if (lives.any(::isHungry) && hasNoFood(colony, world)) {
             all += Entry("Your colonists have nothing to eat. Put food into the ${Blueprints.BUILDERS_HUT.title}.", "Put food into the store", "No food left")
         }
@@ -255,7 +266,7 @@ internal class Topics(private val shared: Shared) {
         return SignText(
             "Food", mood,
             Entry("Enough for $shown days: ${some(there.values.sum(), "piece")} for ${some(people, "colonist")}", "For $shown days"),
-            if (lacking.isEmpty()) Entry("All kinds are there") else Entry("Not there: ${lacking.joinToString()}. Each kind is good for your colonists", "No ${lacking.joinToString()}", "${lacking.size} kinds missing"),
+            if (lacking.isEmpty()) Entry("All kinds are there") else Entry("Missing: ${lacking.joinToString()}. Each kind is good for your colonists", "No ${lacking.joinToString()}", "${lacking.size} kinds missing"),
             Entry("Brought in today: ${came.first}, the day before: ${came.second}", "Brought today: ${came.first}", "Came in: ${came.first}"),
         )
     }
@@ -266,7 +277,7 @@ internal class Topics(private val shared: Shared) {
 
     /** Where the workers bring things to. */
     private fun store(colony: Colony, world: World): SignText {
-        val store = shared.stores.ofColony(world, colony) ?: return SignText("Store", Mood.WELL, Entry("There is no store before the Builder's Hut is finished", "No store yet"))
+        val store = shared.stores.ofColony(world, colony) ?: return SignText("Store", Mood.WELL, Entry("There is no store until the Builder's Hut is finished", "No store yet"))
         store.whyNot?.let { return SignText("Store", Mood.NEEDS_OWNER, long(it.replaceFirstChar(Char::uppercase))) }
         val slots = store.into.flatMap { emptySlots(world, it.chest) }
         val full = slots.count { !it } * 100 / slots.size.coerceAtLeast(1)
@@ -337,8 +348,8 @@ internal class Topics(private val shared: Shared) {
         val refused = shut.mapNotNull { it.second.refusal }.distinct().map { long(it) }
         val entries = ready + lacking + refused
         return when {
-            all.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Nothing: every building has its highest level", "Nothing more"))
-            entries.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Looks at the buildings"))
+            all.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Nothing: every building is at its highest level", "Nothing more"))
+            entries.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Checking the buildings"))
             else -> SignText("Can be upgraded", if (ready.isNotEmpty()) Mood.WELL else Mood.COULD_DO, entries)
         }
     }

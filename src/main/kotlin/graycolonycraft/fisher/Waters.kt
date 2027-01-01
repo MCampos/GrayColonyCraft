@@ -47,12 +47,12 @@ internal class Waters(private val world: World, private val site: Site, private 
         val water = largeWaters()
         if (water.isEmpty()) {
             val hidden = xs.any { x -> zs.any { z -> claim.containsBlock(site.world, x, z) && !isLoaded(x, z) } }
-            return Found(null, if (hidden) "the land around its hut is not loaded, because nobody is near" else NO_WATER)
+            return Found(null, if (hidden) "the land around the hut is not loaded, because nobody is near" else NO_WATER)
         }
-        val start = beside() ?: return Found(null, "nobody can stand beside the barrel of its hut")
+        val start = beside() ?: return Found(null, "nobody can stand beside the barrel of the hut")
         var isTaken = false
         val way = wayTo(start) { place -> floatFrom(place, water) != null && (place !in taken).also { if (!it) isTaken = true } }
-            ?: return Found(null, if (isTaken) "others fish already wherever it could stand" else NO_WAY)
+            ?: return Found(null, if (isTaken) "other fishers have already taken every good spot" else NO_WAY)
         return Found(Spot(way, floatFrom(way.last(), water)!!), null)
     }
 
@@ -168,7 +168,7 @@ internal class Waters(private val world: World, private val site: Site, private 
         const val CAST = 4
         const val BANK = 2
 
-        const val NO_WATER = "there is no water to fish in within $RANGE blocks of its hut: it needs $ENOUGH blocks of still water in one piece, under the open sky and on the land of the colony"
-        const val NO_WAY = "it finds no dry way from its hut to a place beside the water"
+        const val NO_WATER = "there is no water to fish in within $RANGE blocks of the hut: it takes at least $ENOUGH connected blocks of still water, under the open sky and on the land of the colony"
+        const val NO_WAY = "there is no dry way from the hut to a place beside the water"
     }
 }

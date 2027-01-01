@@ -31,7 +31,7 @@ import org.bukkit.entity.Player
  */
 internal open class Crafter(at: Workshop, private val shared: Shared, private val desk: Desk) : Labourer(at) {
     private val craft = desk.trade
-    final override var doing = "the ${at.title} looks at what is wanted"
+    final override var doing = "the ${at.title} checks what is needed"
         protected set
     private var lookedAt: Int? = null
 
@@ -83,7 +83,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         if (lacking != null) return get(world, task, lacking.key, lacking.value)
         val design = at.building.design!!
         val table = tableIn(world) ?: throw Waits(
-            "the ${craft.table.replace('_', ' ')} of the ${design.title} is gone", told = true, advice = ". Put one there again", brief = "its table is gone", todo = "Put a ${craft.table.replace('_', ' ')} there",
+            "the ${craft.table.replace('_', ' ')} of the ${design.title} is gone", told = true, advice = ". Put a new one there", brief = "the table is gone", todo = "Put a ${craft.table.replace('_', ' ')} there",
         )
         doing = "the ${at.title} makes ${product.words}"
         if (!isAt(world, table) { from -> world.placeFor(table, at.building.site, design, from) }) return
@@ -144,13 +144,13 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
     }
 
     private fun putAway(world: World, store: Store, task: Task?) {
-        doing = "the ${at.title} puts its things into the chest"
+        doing = "the ${at.title} puts things into the chest"
         source = null
         if (desk.putAway { deliver(world, store) } && task != null) lookedAt = null
     }
 
     private fun waitForMore(owner: Player) {
-        doing = "the ${at.title} looks at what is wanted"
+        doing = "the ${at.title} checks what is needed"
         val hut = desk.hut
         val title = shared.builds.title(hut)
         val untaught = Demand.of(shared).untaught(at.colony, craft, hut).map { it.product }
@@ -159,18 +159,18 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
             hasTold = false
             if (desk.lacking.isEmpty()) {
                 val enough = desk.readyInWarehouse()
-                if (enough.isEmpty()) waits("nobody asks for anything that it can make", brief = "nothing to make")
-                waits("nothing to make: the Warehouse has enough ${enough.inWords()}", brief = "store has enough")
+                if (enough.isEmpty()) waits("nobody needs anything that can be made here", brief = "nothing to make")
+                waits("there is nothing to make: the Warehouse has enough ${enough.inWords()}", brief = "store has enough")
             }
-            waits("it needs ${desk.lacking.toList().inWords()}, and nobody can spare any", brief = "no ${desk.lacking.first().words}")
+            waits("the work needs ${desk.lacking.toList().inWords()}, and nobody can spare any", brief = "no ${desk.lacking.first().words}")
         }
         if (!hasTold) {
-            val what = if (untaught.isEmpty()) "." else ", and this is wanted: ${untaught.inWords()}."
-            val why = if (knowsNothing) "The ${at.title} of the $title knows no recipe yet$what" else "Nobody has taught the $title what is wanted: ${untaught.inWords()}."
-            owner.sendMessage(text("$why You teach it at the sign beside its door or at the Town Hall, under \"$title: recipes\" or under \"Requests\".", NamedTextColor.YELLOW))
+            val what = if (untaught.isEmpty()) "." else ". The colony needs: ${untaught.inWords()}."
+            val why = if (knowsNothing) "The ${at.title} in the $title does not know any recipes yet$what" else "Nobody has taught the $title what the colony needs: ${untaught.inWords()}."
+            owner.sendMessage(text("$why You can teach recipes at the sign beside the door or at the Town Hall, under \"$title: recipes\" or under \"Requests\".", NamedTextColor.YELLOW))
             hasTold = true
         }
-        waits(if (untaught.isEmpty()) "it knows no recipe yet" else "nobody has taught it what is wanted: ${untaught.inWords()}", brief = "must be taught")
+        waits(if (untaught.isEmpty()) "no recipes have been taught yet" else "these recipes have not been taught yet: ${untaught.inWords()}", brief = "needs recipes")
     }
 
     private fun tableIn(world: World): BlockPosition? = at.building.design!!.parts.entries.filter { it.value.block == craft.table }

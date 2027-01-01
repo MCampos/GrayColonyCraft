@@ -343,7 +343,7 @@ internal class DeathTest {
         val from = body.location!!
         val creeper = world.spawn(from.clone().add(1.0, 0.0, 0.0), Creeper::class.java)
         assertTrue(hurt(body.being!!, 6.0, DamageCause.ENTITY_ATTACK, creeper))
-        until("it runs") { crew.stateOf(pump)!!.startsWith("the pumper waits: it runs from danger") }
+        until("it runs") { crew.stateOf(pump)!!.startsWith("the pumper waits: the pumper runs from danger") }
         until("it is away") { body.location!!.distance(creeper.location) > 4 }
         assertEquals(listOf("Health: 14 of 20"), mortals.about(who).map { it.replace("15", "14") })
         until("it is well") { mortals.about(who).isEmpty() }
