@@ -343,7 +343,7 @@ internal class TunnelTest {
     @Test
     fun `without material nothing is dug, it says what is lacking, and it begins by itself when it is there`() {
         begin()
-        until("it says so") { state.contains("lacks") }
+        until("it says so") { state.contains("tunnel needs") }
         assertEquals("the miner digs at the bottom, at height 47. The shaft ends there: that is as deep as a mine of level 1 goes. " +
             "The tunnel needs 4 oak fences, 3 oak slabs and 1 torch for the next support", state)
         val call = running.calls(service.all().single()).single()
@@ -992,7 +992,7 @@ internal class TunnelTest {
         // Before it has looked it asks for nothing, and what is there stays.
         assertTrue(asks().isEmpty())
         assertEquals(64, running.keeps(mine, Material.OAK_FENCE))
-        until("it says what it needs") { state.contains("lacks") }
+        until("it says what it needs") { state.contains("tunnel needs") }
         assertEquals(mapOf("oak_fence" to 16, "oak_slab" to 12, "torch" to 4), asks())
         assertEquals(16, running.keeps(mine, Material.OAK_FENCE))
         give(1)

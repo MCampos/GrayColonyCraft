@@ -214,7 +214,7 @@ internal class WarehousesTest {
         assertEquals(64, house()[2].has(Material.OAK_LOG))
         assertFalse(store(lodge).hasRoom(Material.OAK_LOG))
         assertEquals("the chest of the Lumberjack's Hut, with the warehouse,", store(lodge).name)
-        assertEquals("0 of 81 slots are empty. Until then, workers use the chests in their own huts", warehouses.stateOf(warehouse))
+        assertEquals("0 of 81 slots are empty. For now, workers use the chests in their own huts", warehouses.stateOf(warehouse))
         assertEquals(0, chestOf(hut).has(Material.OAK_LOG))
     }
 

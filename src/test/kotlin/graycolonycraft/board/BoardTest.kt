@@ -260,7 +260,7 @@ internal class BoardTest : HallTest() {
         lookHoused()
         assertEquals("Everybody has all they need", attention().joinToString(" "))
         assertEquals(Mood.WELL, moodOf("Attention"))
-        calls = listOf(Call("Farmer: no seeds", "The farmer waits: there are no seeds in the barrel of the Farm.", "Put seeds into the Farm"))
+        calls = listOf(Call("Farmer: no seeds", "The farmer waits: more seeds are needed in the barrel of the Farm.", "Put seeds into the Farm"))
         lookHoused()
         assertEquals("Put seeds into the Farm", attention().joinToString(" "))
         assertEquals(Mood.NEEDS_OWNER, moodOf("Attention"))
@@ -269,7 +269,7 @@ internal class BoardTest : HallTest() {
         lookHoused()
         assertEquals("Put a pickaxe into the Mine", attention().joinToString(" "))
         assertEquals(Mood.COULD_DO, moodOf("Attention"))
-        calls = listOf(calls.single(), Call("Farmer: no seeds", "The farmer waits: there are no seeds in the barrel of the Farm.", "Put seeds into the Farm"))
+        calls = listOf(calls.single(), Call("Farmer: no seeds", "The farmer waits: more seeds are needed in the barrel of the Farm.", "Put seeds into the Farm"))
         lookHoused()
         assertEquals(Mood.NEEDS_OWNER, moodOf("Attention"))
         calls = List(5) { calls.last() }

@@ -137,7 +137,7 @@ internal class Farmer(
     private fun nothingToDo(grows: Boolean, barrel: Store, ticks: Int): Waits = when {
         awaitsSeeds && !grows -> awaits("seeds", ticks)
         lacking > 0 && !grows ->
-            Waits("there are no seeds in ${barrel.name}", told = true, ticks = ticks, advice = ". Wheat seeds, carrots, potatoes or beetroot seeds will do", brief = "no seeds", todo = "Put seeds into $house")
+            Waits("more seeds are needed in ${barrel.name}", told = true, ticks = ticks, advice = ". Wheat seeds, carrots, potatoes or beetroot seeds will do", brief = "no seeds", todo = "Put seeds into $house")
         leftAlone.isNotEmpty() ->
             Waits("another plugin or a protected area does not allow work on ${leftAlone.size} of the blocks of the field", told = true, ticks = ticks)
         lacking > 0 -> Waits("the crops are growing, but the field needs $lacking more seeds", ticks = ticks)

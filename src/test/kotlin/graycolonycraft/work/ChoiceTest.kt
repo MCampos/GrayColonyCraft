@@ -181,7 +181,7 @@ class ChoiceTest {
         refused("builder stays", farmer, builders, builder)
         refused("a child", child, mine, miner)
         refused("already works there", farmer, farm, null)
-        refused("Somebody works there", farmer, mine, null)
+        refused("Somebody else has taken that job", farmer, mine, null)
         refused("no longer works there", farmer, mine, builder)
         refused("no longer in the colony", Colonist(UUID.randomUUID(), home.id, "Nobody", Instant.EPOCH), mine, miner)
         assertEquals(emptyList<Colonist>(), left)

@@ -19,7 +19,7 @@ import org.bukkit.block.Container
 /** The type of the building. The database holds it. */
 internal const val WAREHOUSE = "warehouse"
 
-private const val INSTEAD = "Until then, workers use the chests in their own huts"
+private const val INSTEAD = "For now, workers use the chests in their own huts"
 
 /** For each slot of the container at [place] whether it is empty. Of a double chest only its own half, as in [Stock]. */
 internal fun emptySlots(world: World, place: BlockPosition): List<Boolean> {

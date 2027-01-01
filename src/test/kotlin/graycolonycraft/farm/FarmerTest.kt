@@ -382,7 +382,7 @@ internal class FarmerTest {
     @Test
     fun `without seeds it says so once, and goes on when there are some`() {
         work()
-        assertEquals(listOf("there are no seeds in the barrel of the farm. Wheat seeds, carrots, potatoes or beetroot seeds will do"), told)
+        assertEquals(listOf("more seeds are needed in the barrel of the farm. Wheat seeds, carrots, potatoes or beetroot seeds will do"), told)
         assertEquals(7, farmer.lacking)
         // It does not till what it cannot sow: the earth would only dry out again.
         assertEquals(emptyList<Any>(), changed)
