@@ -495,8 +495,10 @@ class MovesTest : HallTest() {
         hutChest().clear()
         design.steps.drop(1).take(40).groupingBy { it.item }.eachCount().forEach { (item, count) -> hutChest().addItem(ItemStack.of(Material.matchMaterial(item)!!, count)) }
         val paid = inHut()
-        builds.start(player, colony, design, Site.around(position(there), Look.SOUTH, design), null, { error(it) }, row(old.id)!!) {}
-        until("ordered") { colonies.otherPlaceOf(old) != null }
+        // It is in the list at once, but nobody builds before the database has it.
+        var isStarted = false
+        builds.start(player, colony, design, Site.around(position(there), Look.SOUTH, design), null, { error(it) }, row(old.id)!!) { isStarted = true }
+        until("started") { isStarted }
         val new = colonies.otherPlaceOf(old)!!
         tick(STEP * 30)
         assertTrue(standing(new) > 10)
@@ -788,8 +790,10 @@ class MovesTest : HallTest() {
         add(old)
         val design = design(HOUSE, 1)
         hutChest().clear()
-        builds.start(player, colony, design, Site.around(position(there), Look.SOUTH, design), null, { error(it) }, row(old.id)!!) {}
-        until("ordered") { colonies.otherPlaceOf(old) != null }
+        // It is in the list at once, but nobody builds before the database has it.
+        var isStarted = false
+        builds.start(player, colony, design, Site.around(position(there), Look.SOUTH, design), null, { error(it) }, row(old.id)!!) { isStarted = true }
+        until("started") { isStarted }
         val new = colonies.otherPlaceOf(old)!!
         fun supplySome() = builds.needs(world, row(new.id)!!)!!.filter { it.missing > 0 }.forEach { need -> hutChest().addItem(ItemStack.of(need.picture().type, minOf(64, need.missing))) }
         supplySome()
