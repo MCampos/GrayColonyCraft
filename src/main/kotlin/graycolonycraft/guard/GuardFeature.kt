@@ -15,17 +15,29 @@ import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
+import graycolonycraft.feature.Wanted
 import graycolonycraft.feature.isShotByColonist
+import graycolonycraft.feature.whereaboutsOf
+import graycolonycraft.feature.whyPaused
 import graycolonycraft.life.isFoe
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
+import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
+import graycolonycraft.skill.ARMOUR
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.SIMPLE
 import graycolonycraft.skill.TOP_LEVEL
 import graycolonycraft.skill.anyOf
+import graycolonycraft.skill.bestMaterialAt
 import graycolonycraft.skill.fits
+import graycolonycraft.skill.isArmour
 import graycolonycraft.skill.levelFor
+import graycolonycraft.skill.nextMaterialAfter
 import graycolonycraft.skill.tierOf
+import graycolonycraft.skill.words
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.World
@@ -37,6 +49,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.entity.EntityDamageEvent
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause
+import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.RecipeChoice
 import org.bukkit.persistence.PersistentDataType
 import java.util.logging.Level
@@ -55,8 +68,8 @@ internal object GuardFeature : Feature {
 
     override fun start(shared: Shared): Running {
         val guards = mutableListOf<Guard>()
-        val armoury = Armoury(shared.stores)
-        return Guards(shared, Crew(shared, TYPE) { place -> Guard(place, shared, armoury).also { guards += it } }, guards)
+        val armoury = Armoury(shared)
+        return Guards(shared, Crew(shared, TYPE) { place -> Guard(place, shared, armoury).also { guards += it } }, guards, armoury)
     }
 }
 
@@ -74,14 +87,22 @@ internal object Weapons {
     }
 }
 
+/** Who can show what somebody wears. */
+internal interface ShowsArmour {
+    /** Null: [who] is no guard, or its tower is not loaded. */
+    fun armourOf(who: Colonist): MenuEntry?
+}
+
 /** [all] are the guards since the start. Server thread only. */
-internal class Guards(private val shared: Shared, private val crew: Crew, private val all: MutableList<Guard>) : Running by crew, Listener {
+internal class Guards(private val shared: Shared, private val crew: Crew, private val all: MutableList<Guard>, private val armoury: Armoury) :
+    Running by crew, Listener, ShowsArmour {
     private val server = shared.plugin.server
     private var failed = false
     private var looks = 0
 
     init {
         server.pluginManager.registerEvents(this, shared.plugin)
+        shared.goods.staying = { place -> if (place.type == GuardFeature.TYPE) worldOf(place)?.let { armoury.staying(it, place) }.orEmpty() else emptyList() }
         server.scheduler.runTaskTimer(shared.plugin, Runnable(::look), LOOK_TICKS.toLong(), LOOK_TICKS.toLong())
     }
 
@@ -89,6 +110,11 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val isSecond = ++looks % LOOKS_FOR_FOES == 0
         // A tower that is gone, or taken up anew after its world was away, has other ones.
         if (isSecond) all.removeAll { guard -> shared.colonies.all().flatMap(shared.colonies::buildingsOf).none { it.id == guard.building.id && it.isInUse } }
+        if (isSecond) for (colony in shared.colonies.all()) for (tower in towersOf(colony)) try {
+            lookAtArmour(colony, tower)
+        } catch (e: Exception) {
+            fails(e)
+        }
         for (guard in all) {
             try {
                 guard.looksAround()
@@ -102,8 +128,14 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         }
     }
 
+    private fun lookAtArmour(colony: Colony, tower: Building) {
+        val world = worldOf(tower) ?: return
+        armoury.remember(world, tower)
+        if (looks % LOOKS_FOR_ARMOUR == 0 && server.whyPaused(colony, tower) == null) armoury.asksCouriers(world, tower)
+    }
+
     private fun fails(cause: Throwable) {
-        if (!failed) shared.plugin.logger.log(Level.SEVERE, "A guard cannot look for monsters. Further errors are not logged", cause)
+        if (!failed) shared.plugin.logger.log(Level.SEVERE, "A guard cannot look for monsters, or for its armor. Further errors are not logged", cause)
         failed = true
     }
 
@@ -153,8 +185,22 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         }
         val arrows = if (guards.any { it.shoots } || wantsBow) ARROWS - own.sumOf { it.count("arrow") } else 0
         val others = listOf(Request("bow", bows, "$NAME. ${anyOf(Tool.BOW, TOP_LEVEL)}", tower, Tool.BOW), Request("arrow", arrows, NAME, tower))
-        swords + others.filter { it.count > 0 }
+        swords + others.filter { it.count > 0 } + armourFor(world, tower)
     }
+
+    /** One of each kind for everybody who has none. A better one is only brought, and not made, see [Armoury.asksCouriers]. */
+    private fun armourFor(world: World, tower: Building): List<Request> {
+        val wishes = armoury.wishes(world, tower).filter { it.bare.isNotEmpty() }.ifEmpty { return emptyList() }
+        val reports = armoury.reports(world, tower)
+        return wishes.map { wish ->
+            val why = wish.bare.mapNotNull { reports[it.id]?.tooGood?.get(wish.kind) }.distinct().joinToString("") { ". $it" }
+            val item = (if (wish.level >= levelFor(Material.IRON_HELMET)) "iron_" else "leather_") + wish.kind.name.lowercase()
+            Request(item, wish.bare.size, "$NAME. ${anyOf(wish.kind, wish.level)}$why", tower, wish.kind, level = wish.level)
+        }
+    }
+
+    /** What nobody wears there any more. */
+    override fun givesTool(building: Building, tool: ItemStack): Boolean = building.type == GuardFeature.TYPE && ARMOUR.any { it.all.isTagged(tool.type) }
 
     // ---- The menu
 
@@ -166,7 +212,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
 
     private fun page(colony: Colony) = ClickMenu(server, "Guards", colony.owner) { towersOf(colony).flatMap(::menuOf) }
 
-    override fun menuOf(building: Building): List<MenuEntry> = if (building.type == GuardFeature.TYPE && building.isInUse) listOfNotNull(entry(building)) else emptyList()
+    override fun menuOf(building: Building): List<MenuEntry> = if (building.type == GuardFeature.TYPE && building.isInUse) listOfNotNull(entry(building), armourIn(building)) else emptyList()
 
     private fun entry(tower: Building): MenuEntry? {
         val world = worldOf(tower) ?: return null
@@ -182,15 +228,53 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
             else -> Material.BOW
         }
         val at = tower.corner
-        val lacksArmour = all.any { it.building.id == tower.id && it.who != null && it.lacksArmour }
-        val armour = "There is not enough armor in the chest for a full set. Guards put on what they find there.".takeIf { lacksArmour }
-        val lines = listOfNotNull("At ${at.x}, ${at.y}, ${at.z}", words, crew.stateOf(tower).orEmpty().replaceFirstChar(Char::uppercase), armour, "Click to change the weapon.")
+        val lines = listOfNotNull("At ${at.x}, ${at.y}, ${at.z}", words, crew.stateOf(tower).orEmpty().replaceFirstChar(Char::uppercase), "Click to change the weapon.")
         return MenuEntry(picture(icon, "Guard Tower, level ${tower.level}", lines.flatMap { it.inLines() })) {
             Weapons.choose(world, tower, CHOICES[(CHOICES.indexOf(Weapons.of(world, tower)) + 1) % CHOICES.size])
         }
     }
 
+    // ---- What they wear, for the owner
+
+    private fun armourIn(tower: Building): MenuEntry? {
+        val reports = worldOf(tower)?.let { armoury.reports(it, tower) }.orEmpty()
+        val guards = shared.colonies.workersOf(tower).filter { it.id in reports }.ifEmpty { return null }
+        val lacking = lackingIn(tower)
+        val lines = guards.flatMap { who -> listOf(line(who.name, NamedTextColor.AQUA)) + linesOf(reports.getValue(who.id), lacking) }
+        return MenuEntry(picture(Material.IRON_CHESTPLATE, "Armor of the guards", lines))
+    }
+
+    override fun armourOf(who: Colonist): MenuEntry? {
+        val life = shared.colonies.lifeOf(who)
+        val tower = shared.colonies.all().flatMap(::towersOf).find { it.id == life.workplace } ?: return null
+        val report = worldOf(tower)?.let { armoury.reports(it, tower) }?.get(who.id) ?: return null
+        val best = bestMaterialAt(report.limit.level)
+        val may = "${who.name} may wear " + if (best == null) "all armor there is." else if (best == SIMPLE) "armor of leather, gold, copper or chain." else "armor of up to $best."
+        val skill = report.limit.skill
+        val next = if (skill == null) null else nextMaterialAfter(report.limit.level)?.let { (material, level) -> "Of $material from ${skill.title} $level on. It is ${report.limit.level} now." }
+        val lines = may.inLines() + next?.inLines().orEmpty().map { it.color(NamedTextColor.AQUA) } + linesOf(report, lackingIn(tower))
+        return MenuEntry(picture(report.worn.values.firstOrNull()?.type ?: Material.LEATHER_CHESTPLATE, "Wears ${report.worn.size} of ${ARMOUR.size} pieces of armor", lines))
+    }
+
+    private fun lackingIn(tower: Building): List<Pair<Wanted.Standing, String>> {
+        val colony = shared.colonies.all().find { it.id == tower.colony } ?: return emptyList()
+        return shared.wanted.lackingIn(colony, tower, age = 20).filter { it.request.kind?.isArmour == true }
+            .map { one -> one to shared.whereaboutsOf(colony, one).joinToString(", ") { if (one.request.count > 1) "${it.count} ${it.words}" else it.words } }
+    }
+
+    private fun linesOf(report: Armoury.Report, lacking: List<Pair<Wanted.Standing, String>>): List<Component> = ARMOUR.flatMap { kind ->
+        val title = kind.words.replaceFirstChar(Char::uppercase)
+        val worn = report.worn[kind]
+        val where = lacking.find { (one, _) -> one.request.kind == kind && one.request.level == tierOf(report.limit.level) }
+        val first = if (worn != null) "$title: ${worn.type.key.key.replace('_', ' ')}".inLines().map { it.color(NamedTextColor.GREEN) }
+        else "$title: none${where?.let { (_, words) -> ". Lacking: $words" }.orEmpty()}".inLines().map { it.color(if (where?.first?.nobody == 0) NamedTextColor.YELLOW else NamedTextColor.RED) }
+        first + report.tooGood[kind]?.let { "$it.".inLines() }.orEmpty().map { it.color(NamedTextColor.YELLOW) }
+    }
+
     private companion object {
+        /** Every five seconds: the couriers forget after ten what nobody asks for. */
+        const val LOOKS_FOR_ARMOUR = 100 / LOOK_TICKS
+
         /** Once a second. */
         const val LOOKS_FOR_FOES = 20 / LOOK_TICKS
         const val NAME = "the Guard Tower"

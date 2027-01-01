@@ -6,6 +6,7 @@ import graycolonycraft.craft.Need
 import graycolonycraft.craft.Recipe
 import graycolonycraft.craft.Trade
 import graycolonycraft.feature.Request
+import graycolonycraft.skill.isArmour
 import graycolonycraft.skill.levelFor
 import org.bukkit.Material
 
@@ -33,9 +34,10 @@ private val ofIron = tools("iron", Material.IRON_INGOT) + (Tool.SHEARS to make(M
 private val ofStone = tools("stone", Material.COBBLESTONE, Material.COBBLED_DEEPSLATE, Material.BLACKSTONE)
 private val ofDiamond = tools("diamond", Material.DIAMOND, from = DIAMOND_FROM, precious = "diamonds")
 
-/** Nobody can ask for armour yet, and nobody brings it: so it is no part of the trade, and the owner cannot teach it. */
-internal val ARMOUR = listOf(
-    make(Material.IRON_CHESTPLATE, iron(8)), make(Material.IRON_LEGGINGS, iron(7)), make(Material.IRON_HELMET, iron(5)), make(Material.IRON_BOOTS, iron(4)),
+/** For guards who may wear it and have none. Armour is made of iron only. */
+private val armour = mapOf(
+    Tool.HELMET to make(Material.IRON_HELMET, iron(5)), Tool.CHESTPLATE to make(Material.IRON_CHESTPLATE, iron(8)),
+    Tool.LEGGINGS to make(Material.IRON_LEGGINGS, iron(7)), Tool.BOOTS to make(Material.IRON_BOOTS, iron(4)),
 )
 
 private val planks = listOf(
@@ -62,14 +64,14 @@ private val things = listOf(
 /** From this level on diamond is worked, when the owner has taught it. */
 internal const val DIAMOND_FROM = 4
 
-internal object BLACKSMITHS_HUT : Trade("blacksmiths_hut", Job.BLACKSMITH, "smithing_table", ofIron.values + things + ofStone.values + ofDiamond.values) {
+internal object BLACKSMITHS_HUT : Trade("blacksmiths_hut", Job.BLACKSMITH, "smithing_table", ofIron.values + armour.values + things + ofStone.values + ofDiamond.values) {
     /**
      * A tool of any kind of iron, then of stone, then of diamond: nobody waits for iron with bare hands, and diamond is the last that is used up. Only what
      * the one who asks may use.
      */
     override fun recipesFor(request: Request): List<Recipe> =
-        request.kind?.let { kind -> listOfNotNull(ofIron[kind], ofStone[kind], ofDiamond[kind]).filter { levelFor(it.product) <= request.level } } ?: super.recipesFor(request)
+        request.kind?.let { kind -> listOfNotNull(ofIron[kind], armour[kind], ofStone[kind], ofDiamond[kind]).filter { levelFor(it.product) <= request.level } } ?: super.recipesFor(request)
 
-    /** Tools of those who have none come before all other things. In each of the two the order stays. */
-    override fun inTurn(wanted: List<Request>): List<Request> = wanted.sortedBy { if (it.kind != null) 0 else 1 }
+    /** Tools of those who have none come before all other things, and armour is one of these. In each of the two the order stays. */
+    override fun inTurn(wanted: List<Request>): List<Request> = wanted.sortedBy { if (it.kind != null && !it.kind.isArmour) 0 else 1 }
 }

@@ -53,6 +53,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         PLATFORM("the guard keeps watch on the platform"),
         FIGHT("the guard fights"),
         FETCH("the guard gets a weapon ready"),
+        DRESS("the guard fetches armor"),
         REST("the guard is badly hurt and recovers in the tower"),
     }
 
@@ -194,18 +195,15 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         get() {
             if (tick < wornUntil) return worn
             wornUntil = tick + ARMOUR_TICKS
-            worn = world()?.let { armoury.of(it, building, number) }.orEmpty()
+            worn = world()?.let { who?.let { me -> armoury.of(it, building, me) } }.orEmpty()
             return worn
         }
-
-    /** For the owner: it could wear more than there is in the chest. */
-    val lacksArmour: Boolean get() = armour.size < PIECES
 
     /** A blow of so much [damage] wears its armour as that of a player. [by]: whose it is, also when an arrow was shot. */
     fun isHit(damage: Double, place: Location, by: Entity?) {
         by?.let(lookout::isHitBy)
         unhealed = FULL
-        armoury.wear(place.world, building, number, (damage / 4).toInt().coerceAtLeast(1), place)
+        who?.let { armoury.wear(place.world, building, it, (damage / 4).toInt().coerceAtLeast(1), place) }
         wornUntil = 0
     }
 
@@ -268,6 +266,31 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         return true
     }
 
+    /** Until then it looks for no better armour. */
+    private var dressedUntil = 0
+
+    /** True: it is on its way to a better piece of armour that no courier brings. */
+    private fun dresses(world: World): Boolean {
+        if (tick < dressedUntil) return false
+        dressedUntil = tick + CHOOSE_TICKS
+        val me = who ?: return false
+        val goalOfArmour = storeOrNull(world)?.let { armoury.goalOf(world, building, me, it) } ?: return false
+        dressedUntil = 0
+        now = Doing.DRESS
+        try {
+            if (!canWalkToChest(world) || !isAt(world, goalOfArmour.place)) return true
+        } catch (_: Waits) {
+            // It goes on guarding without that.
+            dressedUntil = tick + NO_WAY_TICKS
+            return false
+        }
+        swingAt(world, goalOfArmour.place.chest)
+        armoury.putsOn(world, building, me, goalOfArmour, at.personOf()?.body?.location ?: tower()!!.middle(world))
+        wornUntil = 0
+        goal = null
+        return true
+    }
+
     // ---- Its work
 
     override fun work(world: World, owner: Player) {
@@ -303,8 +326,8 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         }
         if (foe != null) return meet(world, tower, body, foe)
         if (now != Doing.PLATFORM) now = Doing.FETCH
-        if (!isUpFor(tower, body) && arms(world, owner)) return
-        if (now == Doing.FETCH) now = Doing.PATROL
+        if (!isUpFor(tower, body) && (arms(world, owner) || dresses(world))) return
+        if (now == Doing.FETCH || now == Doing.DRESS) now = Doing.PATROL
         patrol(world, tower, body)
     }
 
@@ -569,7 +592,6 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         const val BOW_WORTH = 5.5
 
         const val FULL = 20.0
-        const val PIECES = 4
 
         /** By the clock of the world. */
         const val MIDNIGHT = 18000L
@@ -577,6 +599,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         // In ticks.
         const val ARMOUR_TICKS = 20
         const val CHOOSE_TICKS = 100
+        const val NO_WAY_TICKS = 1200
         const val HIDE_TICKS = 200
         const val REST_TICKS = 1200
 

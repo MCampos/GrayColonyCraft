@@ -46,6 +46,7 @@ import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
+import graycolonycraft.skill.isArmour
 import graycolonycraft.skill.pointsAt
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.WarehouseFeature
@@ -239,8 +240,8 @@ internal class CouriersTest {
 
     private fun at(x: Int, z: Int) = BlockPosition(world.key.toString(), x, 70, z)
 
-    private fun building(type: String, x: Int, z: Int, state: BuildingState = BuildingState.FINISHED) =
-        Building(UUID.randomUUID(), colony.id, type, 1, at(x, z), Look.SOUTH, state, Instant.EPOCH).also { building ->
+    private fun building(type: String, x: Int, z: Int, state: BuildingState = BuildingState.FINISHED, level: Int = 1) =
+        Building(UUID.randomUUID(), colony.id, type, level, at(x, z), Look.SOUTH, state, Instant.EPOCH).also { building ->
             storage.buildings += building
             if (state == BuildingState.FINISHED) for (place in places(building)) world.blockAt(place).type =
                 Material.matchMaterial(building.blueprint!!.parts.getValue(building.blueprint!!.parts.keys.first { building.site.at(it) == place }).block)!!
@@ -330,6 +331,8 @@ internal class CouriersTest {
         val now = inBoxes()
         for ((place, inside) in now) {
             if (inside == before[place]) continue
+            // A guard puts on what he finds elsewhere: then it lies in the chest of his tower at once.
+            if (guardsGo && place in places(keep)) continue
             val who = bodies.filter { body -> body.at?.let { max(abs(it.x - place.x - 0.5), abs(it.z - place.z - 0.5)) <= 2.0 } == true }
             assertTrue(who.isNotEmpty(), "somebody reached into $place from afar: ${bodies.map { it.name to it.at }}")
             visits += (who.singleOrNull()?.name ?: "several") to place
@@ -1151,6 +1154,132 @@ internal class CouriersTest {
         ticks(2400)
         assertEquals(things.toSet(), boxes(tower).flatMap { it.contents.filterNotNull() }.filter { it in things }.toSet())
         assertEquals(128, counts(tower, Material.ARROW))
+    }
+
+    /** The guards of a tower of this [level], each with its level in the main skill. */
+    private fun beginWithGuards(level: Int, vararg levels: Int, isCarried: Boolean = true) {
+        storage.colonists += Colonist.NAMES.take(8).mapIndexed { i, name -> Colonist(UUID.randomUUID(), colony.id, name, Instant.EPOCH.plusSeconds(i.toLong())) }
+        keep = building(GuardFeature.TYPE, -30, 30, level = level)
+        if (isCarried) begin(warehouse, hut, keep) else begin(warehouse, keep)
+        until("the guards are there") { service.workersOf(keep).size == levels.size }
+        service.workersOf(keep).zip(levels.toList()).forEach { (who, its) -> service.skills.set(who, Skills(mapOf(Skill.STRENGTH to pointsAt(its)), Skill.FOCUS, Skill.MANA)) }
+        ticks(40)
+    }
+
+    private lateinit var keep: Building
+    private var guardsGo = false
+    private val set = listOf(Material.IRON_HELMET, Material.IRON_CHESTPLATE, Material.IRON_LEGGINGS, Material.IRON_BOOTS)
+
+    private fun store(vararg things: Material) {
+        boxes(warehouse)[0].addItem(*things.map { ItemStack.of(it) }.toTypedArray())
+        counted()
+    }
+
+    /** Nobody carries anything for a while: nothing goes to and fro. */
+    private fun assertStill() {
+        ticks(400)
+        val before = visits.size
+        ticks(3000)
+        assertEquals(before, visits.size, "$visits")
+    }
+
+    @Test
+    fun `a set out of the warehouse reaches the guard who may wear it, and what is too good stays there`() {
+        beginWithGuards(1, 8)
+        store(*set.toTypedArray(), Material.DIAMOND_HELMET)
+        // Nobody is to make what lies there already.
+        until("all is there", 400) {
+            assertTrue(shared.wanted.toMake(colony).none { it.kind?.isArmour == true })
+            // On his round the guard may come by where the courier stands, but he does not go for any of it himself.
+            assertFalse("fetches armor" in stateOf(keep), stateOf(keep))
+            set.all { counts(keep, it) == 1 }
+        }
+        assertEquals(List(4) { places(warehouse) to places(keep) }.flatMap { (from, to) -> listOf(from, to) }, visits.map { (_, place) -> listOf(places(warehouse), places(keep)).single { place in it } })
+        assertStill()
+        assertEquals(1, counts(warehouse, Material.DIAMOND_HELMET))
+    }
+
+    @Test
+    fun `a better piece that comes later is brought, and the old one goes to the warehouse and stays there`() {
+        beginWithGuards(1, 20)
+        boxes(keep)[0].addItem(ItemStack.of(Material.IRON_HELMET))
+        counted()
+        ticks(600)
+        assertEquals(1, counts(keep, Material.IRON_HELMET))
+        store(Material.DIAMOND_HELMET)
+        until("it is there") { counts(keep, Material.DIAMOND_HELMET) == 1 }
+        until("the old one is put away") { counts(warehouse, Material.IRON_HELMET) == 1 }
+        assertStill()
+        assertEquals(1 to 1, counts(keep, Material.DIAMOND_HELMET) to counts(warehouse, Material.IRON_HELMET))
+    }
+
+    @Test
+    fun `when another guard takes over, a piece that is too good for him stays in the tower, and he gets his own`() {
+        beginWithGuards(1, 20)
+        store(Material.DIAMOND_HELMET)
+        until("it is there") { counts(keep, Material.DIAMOND_HELMET) == 1 }
+        ticks(60)
+        val first = service.workerOf(keep)!!
+        val next = service.colonistsOf(colony).first { service.lifeOf(it).workplace == null && service.lifeOf(it).job != Job.BUILDER.id }
+        service.skills.set(next, Skills(mapOf(Skill.STRENGTH to pointsAt(8)), Skill.FOCUS, Skill.MANA))
+        assertEquals(null, service.send(next, keep, first) { leaving -> running.forEach { it.handsOver(leaving) } })
+        store(Material.IRON_HELMET)
+        until("he has his own") { counts(keep, Material.IRON_HELMET) == 1 }
+        assertStill()
+        assertEquals(1 to 1, counts(keep, Material.IRON_HELMET) to counts(keep, Material.DIAMOND_HELMET))
+    }
+
+    @Test
+    fun `of two guards each keeps its own and only what is left over goes, never to and fro`() {
+        beginWithGuards(3, 20, 8)
+        boxes(keep)[0].addItem(*List(3) { ItemStack.of(Material.IRON_HELMET) }.toTypedArray(), ItemStack.of(Material.LEATHER_BOOTS), ItemStack.of(Material.NETHERITE_BOOTS))
+        store(Material.IRON_BOOTS)
+        until("the third one is away") { counts(warehouse, Material.IRON_HELMET) == 1 }
+        until("the boots are there") { counts(keep, Material.IRON_BOOTS) == 1 }
+        assertStill()
+        assertEquals(listOf(2, 1, 1, 1), listOf(Material.IRON_HELMET, Material.IRON_BOOTS, Material.LEATHER_BOOTS, Material.NETHERITE_BOOTS).map { counts(keep, it) })
+    }
+
+    @Test
+    fun `of two guards who lack the same one gets the only set, and the other one's is made`() {
+        beginWithGuards(3, 8, 8)
+        store(*set.toTypedArray())
+        assertEquals(set.map { it.key.key to 1 }, shared.wanted.toMake(colony).filter { it.kind?.isArmour == true }.map { it.item to it.count })
+        until("all is there", 400) { set.all { counts(keep, it) == 1 } }
+        assertEquals(set.map { it.key.key to 1 }, shared.wanted.toMake(colony).filter { it.kind?.isArmour == true }.map { it.item to it.count })
+        assertStill()
+    }
+
+    @Test
+    fun `without a courier the guard goes to the warehouse himself, and with a full chest the two pieces change places`() {
+        beginWithGuards(1, 20, isCarried = false)
+        guardsGo = true
+        store(Material.IRON_HELMET)
+        until("he has it") { counts(keep, Material.IRON_HELMET) == 1 }
+        boxes(keep).forEach { it.fill() }
+        store(Material.DIAMOND_HELMET, Material.DIAMOND_BOOTS)
+        until("they have changed places") { counts(keep, Material.DIAMOND_HELMET) == 1 }
+        assertStill()
+        // For the boots there is no room, and none of what he wears goes for them.
+        assertEquals(listOf(1, 0, 0), listOf(Material.DIAMOND_HELMET, Material.DIAMOND_BOOTS, Material.IRON_HELMET).map { counts(keep, it) })
+        assertEquals(1 to 1, counts(warehouse, Material.IRON_HELMET) to counts(warehouse, Material.DIAMOND_BOOTS))
+    }
+
+    @Test
+    fun `a stop while the courier has a piece in his hands neither loses nor doubles it`() {
+        beginWithGuards(1, 8)
+        store(Material.IRON_HELMET)
+        until("he has it") { handsOf(hut).tool?.type == Material.IRON_HELMET }
+        running.forEach { it.close() }
+        people.close()
+        server.scheduler.cancelTasks(plugin)
+        bodies.clear()
+        hands.clear()
+        startWork()
+        while (hut.id !in hands) server.scheduler.performOneTick()
+        until("it has come") { counts(keep, Material.IRON_HELMET) == 1 }
+        assertStill()
+        assertEquals(1, all()[Material.IRON_HELMET])
     }
 
     @Test
