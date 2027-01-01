@@ -3,6 +3,7 @@ package graycolonycraft.storage
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
+import graycolonycraft.building.changedOver
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Claim
 import graycolonycraft.colony.Colonies
@@ -262,21 +263,36 @@ class SqliteColonyStorage internal constructor(
     @Synchronized
     override fun add(building: Building) {
         val sql = "INSERT INTO building (id, colony_id, type, level, world, corner_x, corner_y, corner_z, direction, state, " +
-            "created_at, style, ordered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "created_at, style, ordered_at, replaces) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''))"
         write {
             change(
                 sql, building.id, building.colony, building.type, building.level, building.corner.world, building.corner.x,
                 building.corner.y, building.corner.z, building.look, building.state, building.createdAt.toEpochMilli(),
-                building.style, microsOf(building.orderedAt),
+                building.style, microsOf(building.orderedAt), building.replaces ?: "",
             )
         }
     }
 
     @Synchronized
     override fun update(building: Building) = write {
-        val sql = "UPDATE building SET state = ?, level = ?, ordered_at = ? WHERE id = ?"
-        val rows = change(sql, building.state, building.level, microsOf(building.orderedAt), building.id)
-        check(rows == 1) { "there is no such building" }
+        if (!storedAs(building).isAtPlaceOf(building)) throw PassingStorageException(IllegalStateException("the building ${building.id} has moved to another place"))
+        change("UPDATE building SET state = ?, level = ?, ordered_at = ? WHERE id = ?", building.state, building.level, microsOf(building.orderedAt), building.id)
+        Unit
+    }
+
+    private fun storedAs(building: Building): Building = checkNotNull(loadBuildings().find { it.id == building.id }) { "there is no such building" }
+
+    @Synchronized
+    override fun changeOver(old: Building, new: Building, at: Instant) = write {
+        for (building in listOf(old, new)) {
+            val stored = storedAs(building)
+            if (stored.isAtPlaceOf(building) && stored.state == building.state && stored.level == building.level) continue
+            throw PassingStorageException(IllegalStateException("the building ${building.id} is stored as level ${stored.level}, ${stored.state}, and not as ${building.level}, ${building.state}"))
+        }
+        for (building in old.changedOver(new, at).toList()) {
+            val sql = "UPDATE building SET state = ?, level = ?, ordered_at = ?, style = ?, world = ?, corner_x = ?, corner_y = ?, corner_z = ?, direction = ? WHERE id = ?"
+            building.run { change(sql, state, level, microsOf(orderedAt), style, corner.world, corner.x, corner.y, corner.z, look, id) }
+        }
     }
 
     @Synchronized
@@ -358,6 +374,7 @@ class SqliteColonyStorage internal constructor(
         createdAt = Instant.ofEpochMilli(getLong("created_at")),
         style = getString("style"),
         orderedAt = Instant.EPOCH.plus(getLong("ordered_at"), ChronoUnit.MICROS),
+        replaces = getString("replaces")?.let(UUID::fromString),
     )
 
     private fun ResultSet.toColonist() = Colonist(

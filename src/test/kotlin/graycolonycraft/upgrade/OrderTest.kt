@@ -163,7 +163,7 @@ class OrderTest : UpgradeTest() {
             sql {
                 it.execute(
                     "INSERT INTO building SELECT 'aaaaaaaa-0000-4000-8000-000000000000', colony_id, 'residence', 1, world, corner_x, corner_y, " +
-                        "corner_z + 30, direction, 'FINISHED', created_at + 1, style, ordered_at + 1000 FROM building WHERE type = 'town_hall'",
+                        "corner_z + 30, direction, 'FINISHED', created_at + 1, style, ordered_at + 1000, replaces FROM building WHERE type = 'town_hall'",
                 )
                 it.execute("UPDATE building SET state = 'UNDER_CONSTRUCTION' WHERE type = 'depot'")
                 it.execute("UPDATE building SET state = 'UNDER_CONSTRUCTION', ordered_at = ordered_at + 90000000000 WHERE type = 'builders_hut'")

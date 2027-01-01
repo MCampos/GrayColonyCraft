@@ -685,6 +685,7 @@ class Builds internal constructor(
     fun state(building: Building): String {
         val job = jobs[building.id]
         return when (building.state) {
+            BuildingState.TAKEN_DOWN -> "being taken down" + ((job?.waiting ?: idle[building.id])?.let { ", waits: $it" } ?: "")
             BuildingState.FINISHED -> "finished" +
                 ((workIn(building) ?: if (isBuildersHut(building)) orders.postsOf(colonyOf(building)).find { it.hut?.id == building.id }?.let(loads::stateOf) else null)?.let { ", $it" } ?: "")
             BuildingState.UNDER_CONSTRUCTION, BuildingState.UNDER_REPAIR ->

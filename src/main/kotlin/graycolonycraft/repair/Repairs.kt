@@ -185,7 +185,7 @@ internal class Repairs(private val shared: Shared) : Running {
     /** As it is now, without waiting for the next look. Null beside a building that is mended already. */
     private fun onPage(colony: Colony): List<Pair<Building, Damage?>> = shared.colonies.buildingsOf(colony).mapNotNull { building ->
         when (building.state) {
-            BuildingState.UNDER_CONSTRUCTION -> null
+            BuildingState.UNDER_CONSTRUCTION, BuildingState.TAKEN_DOWN -> null
             BuildingState.UNDER_REPAIR -> building to null
             BuildingState.FINISHED -> damageNow(building)?.takeIf { it.lost.isNotEmpty() }?.let { building to it }
         }

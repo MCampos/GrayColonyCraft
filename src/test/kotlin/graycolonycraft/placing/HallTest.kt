@@ -82,7 +82,7 @@ abstract class HallTest : PlacingTest() {
     protected fun addASecondHut() = sql {
         it.execute(
             "INSERT INTO building SELECT 'aaaaaaaa-0000-4000-8000-000000000000', colony_id, type, level, world, corner_x, corner_y, " +
-                "corner_z - 9, direction, 'UNDER_CONSTRUCTION', created_at + 1, style, ordered_at + 1000 FROM building WHERE type = 'builders_hut'",
+                "corner_z - 9, direction, 'UNDER_CONSTRUCTION', created_at + 1, style, ordered_at + 1000, replaces FROM building WHERE type = 'builders_hut'",
         )
     }
 

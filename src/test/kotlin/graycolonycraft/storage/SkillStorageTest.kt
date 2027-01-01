@@ -132,7 +132,7 @@ class SkillStorageTest {
             assertEquals(listOf(builder, miner, farmer, guard, cowhand).associate { who -> who.id to lives.getValue(who.id).workplace.toString() }, it.loadHadWork())
         }
         assertEquals(rows, rows())
-        assertEquals(before + 1, sql { it.executeQuery("SELECT max(version) FROM schema_version").getInt(1) })
+        assertEquals(MIGRATIONS.size, sql { it.executeQuery("SELECT max(version) FROM schema_version").getInt(1) })
     }
 
     @Test
@@ -233,6 +233,6 @@ class SkillStorageTest {
 
     private companion object {
         val TABLES = listOf("colony", "building", "colonist", "dead_name", "kept_food", "taught_recipe", "no_slaughter")
-        val NEW = setOf("gift", "weakness", "had_work")
+        val NEW = setOf("gift", "weakness", "had_work", "replaces")
     }
 }
