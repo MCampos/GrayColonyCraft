@@ -17,9 +17,14 @@ private val speeds = mapOf("netherite" to 9.0, "diamond" to 8.0, "iron" to 6.0, 
 
 private val ItemStack.efficiency: Int get() = getEnchantmentLevel(Enchantment.EFFICIENCY)
 
-/** The higher the better, among tools of one kind. Lure and Luck of the Sea are on fishing rods only. */
+/** What armour is made of, the best last. What is not in here, such as leather, counts for less. */
+private val armours = listOf("golden", "copper", "chainmail", "iron", "diamond", "netherite")
+private val pieces = listOf("_helmet", "_chestplate", "_leggings", "_boots")
+
+/** The higher the better, among tools or armour of one kind, and always more than 0. Lure and Luck of the Sea are on fishing rods only. */
 internal val ItemStack.worth: Double
-    get() = (speeds[type.key.key.substringBefore('_')] ?: 2.0) + getEnchantmentLevel(Enchantment.LURE) + getEnchantmentLevel(Enchantment.LUCK_OF_THE_SEA) +
+    get() = if (pieces.any(type.key.key::endsWith)) armours.indexOf(type.key.key.substringBefore('_')) + 2 + getEnchantmentLevel(Enchantment.PROTECTION) * 0.4
+    else (speeds[type.key.key.substringBefore('_')] ?: 2.0) + getEnchantmentLevel(Enchantment.LURE) + getEnchantmentLevel(Enchantment.LUCK_OF_THE_SEA) +
         if (efficiency > 0) efficiency * efficiency + 1 else 0
 
 /** How often it can still be used. */

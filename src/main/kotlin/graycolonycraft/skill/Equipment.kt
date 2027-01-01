@@ -5,6 +5,7 @@ import graycolonycraft.building.Tool
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.worth
 import graycolonycraft.colony.Colonist
+import graycolonycraft.feature.Shared
 import org.bukkit.Material
 import org.bukkit.inventory.ItemStack
 
@@ -13,6 +14,12 @@ import org.bukkit.inventory.ItemStack
 /** Whoever takes, brings, makes or counts a tool for somebody asks this: whether [tool] is of this kind, can still be used, and is allowed at [level]. */
 internal fun Tool.fits(tool: ItemStack, level: Int): Boolean = all.isTagged(tool.type) && tool.isUsable && levelFor(tool.type) <= level
 
+/** What a guard can wear, from head to foot. */
+internal val ARMOUR = listOf(Tool.HELMET, Tool.CHESTPLATE, Tool.LEGGINGS, Tool.BOOTS)
+
+/** It is worn, and nobody works with it. */
+internal val Tool.isArmour: Boolean get() = this in ARMOUR
+
 /** Whether it is made of better and worse materials. The others are for everybody. */
 internal val Tool.hasLimit: Boolean get() = this != Tool.BOW && this != Tool.FISHING_ROD && this != Tool.SHEARS
 
@@ -20,12 +27,13 @@ internal val Tool.hasLimit: Boolean get() = this != Tool.BOW && this != Tool.FIS
 internal val Tool.words: String get() = name.lowercase().replace('_', ' ')
 
 /** What [who] may use with so much of [skill]: everything up to [level]. Without a name nobody is meant, and there is no limit. */
-class ToolLimit internal constructor(internal val level: Int, private val who: String? = null, private val skill: Skill? = null) {
+class ToolLimit internal constructor(internal val level: Int, private val who: String? = null, internal val skill: Skill? = null) {
     internal fun allows(type: Material): Boolean = levelFor(type) <= level
 
     /** Why this one does not work with a [tool] that is there. Without a full stop at its end. */
     internal fun whyNot(tool: Material): String {
         val name = tool.key.key.replace('_', ' ')
+        if (name.endsWith("s")) return "There are $name, but $who needs ${skill?.title} ${levelFor(tool)} for them and has $level"
         return "There is ${if (name.first() in "aeiou") "an" else "a"} $name, but $who needs ${skill?.title} ${levelFor(tool)} for it and has $level"
     }
 
@@ -60,10 +68,18 @@ internal fun Learning.toolLimitOf(who: Colonist, kind: Tool): ToolLimit {
     return ToolLimit(levelOf(who, skill), who.name, skill)
 }
 
+/** Which armour [who] may wear: that goes by the skill of the weapon that it has in its hand. As in [toolLimitOf], who had work before has no limit at first. */
+internal fun Shared.armourLimitOf(who: Colonist): ToolLimit {
+    val skills = colonies.skills
+    if (skills.of(who).hadWork != null) return ToolLimit.NONE
+    val skill = neededNowBy(who)?.main ?: return ToolLimit.NONE
+    return ToolLimit(skills.levelOf(who, skill), who.name, skill)
+}
+
 /** Which tools of this [kind] will do for who is at [level], as in "Any pickaxe up to iron will do". */
 internal fun anyOf(kind: Tool, level: Int): String {
     val best = if (kind.hasLimit) bestMaterialAt(level) else null
-    return "Any ${kind.words} ${if (best == null) "" else if (best == SIMPLE) "of wood, gold, stone or copper " else "up to $best "}will do"
+    return "Any ${kind.words} ${if (best == null) "" else if (best == SIMPLE) "of ${if (kind.isArmour) "leather, gold, copper or chain" else "wood, gold, stone or copper"} " else "up to $best "}will do"
 }
 
 /** What the owner should put there, as in "a stone pickaxe": one that everybody at [level] may use. */

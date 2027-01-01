@@ -21,6 +21,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.cook.COOKHOUSE
 import graycolonycraft.cook.Dish
+import graycolonycraft.skill.ARMOUR
 import graycolonycraft.skill.fits
 import graycolonycraft.skill.tierOf
 import graycolonycraft.warehouse.WAREHOUSE
@@ -101,6 +102,15 @@ internal class Goods(private val shared: Shared) {
 
     /** How much of something stays in a hut because it was just brought there, whoever asks for it. */
     var stays: (Building, Material) -> Int = { _, _ -> 0 }
+
+    /** What lies in the chests of a building and is in use all the same, piece by piece, so that it does not leave them: the armour of the guards. */
+    var staying: (Building) -> List<ItemStack> = { emptyList() }
+
+    /** The tools and the armour in each of the [chests] of [building], without what is [staying] there. Of two that are alike, one may stay and one go. */
+    fun toolsIn(building: Building, chests: List<Stock>): List<Pair<Stock, List<ItemStack>>> {
+        val stays = staying(building).toMutableList()
+        return chests.map { chest -> chest to chest.tools().filterNot(stays::remove) }
+    }
 
     /** The huts without room, by their ids, and since when. */
     private val fullSince = HashMap<UUID, Int>()
@@ -280,7 +290,7 @@ internal class Goods(private val shared: Shared) {
         val shorts by lazy(LazyThreadSafetyMode.NONE) { shortsIn(colony, ::inHut) }
         // Many may ask for tools, and all of them look at the same chests.
         val tools by lazy(LazyThreadSafetyMode.NONE) {
-            shared.colonies.buildingsOf(colony).map { place -> place to containersOf(world, place).map { it.chest to it.tools() }.filter { (_, tools) -> tools.isNotEmpty() } }
+            shared.colonies.buildingsOf(colony).map { place -> place to toolsIn(place, shared.stores.containersOf(world, place)).map { (chest, tools) -> chest.chest to tools }.filter { (_, tools) -> tools.isNotEmpty() } }
                 .filter { (_, chests) -> chests.isNotEmpty() }
         }
         // Which tools those may use who ask for one of a kind, the fewest first.
@@ -465,9 +475,9 @@ internal class Goods(private val shared: Shared) {
     private companion object {
         /**
          * Swords, bows and the like stay in a hut, whatever they have been through: the guards have theirs in the chest of their tower. But not those
-         * that were made for others, see [Running.givesTool].
+         * that were made for others, see [Running.givesTool]. Armour that the owner keeps in a hut stays there too; only a tower and the smith give theirs.
          */
-        val CARRIED = Tool.entries - setOf(Tool.SWORD, Tool.BOW)
+        val CARRIED = Tool.entries - setOf(Tool.SWORD, Tool.BOW) - ARMOUR.toSet()
 
         /** In ticks. */
         const val FULL_FOR = 2 * 20 * 60

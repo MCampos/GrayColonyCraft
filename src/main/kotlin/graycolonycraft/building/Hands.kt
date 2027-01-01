@@ -14,9 +14,12 @@ interface Payer {
     fun take(item: String, count: Int = 1): Boolean
 }
 
-/** The kinds of tools that a worker can have. */
+/**
+ * The kinds of tools that a worker can have in its hand. The last four are armour: nobody works with it, but it is asked for, brought and made as tools
+ * are, see [graycolonycraft.skill.isArmour].
+ */
 enum class Tool {
-    AXE, PICKAXE, HOE, SHOVEL, SWORD, BOW, FISHING_ROD, SHEARS;
+    AXE, PICKAXE, HOE, SHOVEL, SWORD, BOW, FISHING_ROD, SHEARS, HELMET, CHESTPLATE, LEGGINGS, BOOTS;
 
     /** The game's own list of them. It is there only while a server runs. */
     val all: Tag<Material>
@@ -29,6 +32,10 @@ enum class Tool {
             BOW -> Tag.ITEMS_ENCHANTABLE_BOW
             FISHING_ROD -> Tag.ITEMS_ENCHANTABLE_FISHING
             SHEARS -> OnlyShears
+            HELMET -> Tag.ITEMS_HEAD_ARMOR
+            CHESTPLATE -> Tag.ITEMS_CHEST_ARMOR
+            LEGGINGS -> Tag.ITEMS_LEG_ARMOR
+            BOOTS -> Tag.ITEMS_FOOT_ARMOR
         }
 }
 

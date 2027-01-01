@@ -14,12 +14,11 @@ import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.inventory.ItemStack
 
-/** The containers of one [building] as they were at the [Survey]. [spare] is what may be fetched there. */
-internal class Place(val building: Building, private val chests: List<Stock>, val spare: Map<Material, Int>) {
+/** The containers of one [building] as they were at the [Survey]. [spare] is what may be fetched there, and [tools] are those that are not in use there. */
+internal class Place(val building: Building, private val chests: List<Stock>, val spare: Map<Material, Int>, val tools: List<ItemStack>) {
     private val slots = chests.flatMap { it.emptySlots() }
     val empty = slots.count { it }
     val isAlmostFull = empty * 4 <= slots.size
-    val tools: List<ItemStack> = chests.flatMap { it.tools() }
 
     fun count(type: Material) = chests.sumOf { it.count(type.key.key) }
 
@@ -50,7 +49,7 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
     init {
         // Only for now: it knows nothing of what is carried later.
         val tally = shared.goods.Tally(world, colony)
-        fun look(building: Building): Place? = tally.chestsOf(building).takeIf { it.isNotEmpty() }?.let { Place(building, it, tally.spare(building)) }
+        fun look(building: Building): Place? = tally.chestsOf(building).takeIf { it.isNotEmpty() }?.let { Place(building, it, tally.spare(building), shared.goods.toolsIn(building, it).flatMap { (_, tools) -> tools }) }
         house = look(warehouse)
         huts = tally.huts.mapNotNull(::look)
         builders = shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }?.let(::look)

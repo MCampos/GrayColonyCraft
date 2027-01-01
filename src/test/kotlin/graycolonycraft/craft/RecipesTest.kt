@@ -9,7 +9,6 @@ import graycolonycraft.feature.Features
 import graycolonycraft.smelt.IN_BLAST
 import graycolonycraft.smelt.SMELTERY
 import graycolonycraft.smelt.SMELTS
-import graycolonycraft.smith.ARMOUR
 import graycolonycraft.smith.BLACKSMITHS_HUT
 import org.bukkit.Material
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -31,7 +30,7 @@ internal class RecipesTest {
 
     @Test
     fun `every recipe is one of the game, with its yield, whatever is chosen where it leaves a choice`() {
-        for ((type, recipes) in trades.map { it.type to it.recipes } + ("armour" to ARMOUR)) for (recipe in recipes) {
+        for ((type, recipes) in trades.map { it.type to it.recipes }) for (recipe in recipes) {
             val rows = game[recipe.product.key.key].orEmpty().filter { (it.type == "stonecutting") == (recipe.atOnce > 1) && it.makes == recipe.makes }
             // One option for each need, and the first of the others: that finds every wrong one.
             for ((i, need) in recipe.needs.withIndex()) for (option in need.any) {
@@ -40,7 +39,7 @@ internal class RecipesTest {
                 assertTrue(fits, "$type: ${recipe.makes} ${recipe.product} out of $takes")
             }
         }
-        assertEquals(listOf(162, 87, 8, 27), trades.map { it.recipes.size })
+        assertEquals(listOf(162, 87, 8, 31), trades.map { it.recipes.size })
     }
 
     @Test

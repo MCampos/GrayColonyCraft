@@ -3,6 +3,7 @@ package graycolonycraft.smith
 import graycolonycraft.building.Tool
 import graycolonycraft.craft.SAWMILL
 import graycolonycraft.feature.Request
+import graycolonycraft.skill.ARMOUR
 import org.bukkit.Material
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -42,7 +43,11 @@ internal class ForgeTest {
     }
 
     @Test
-    fun `armour cannot be taught, because nobody could ask for it`() {
-        assertTrue(ARMOUR.none { it in BLACKSMITHS_HUT.recipes || BLACKSMITHS_HUT.recipeFor(it.product.key.key) != null })
+    fun `armour is of iron only, for who may wear that, and tools come before it`() {
+        fun madeFor(level: Int) = ARMOUR.flatMap { kind -> BLACKSMITHS_HUT.recipesFor(Request("iron_helmet", 1, "a", kind = kind, level = level)) }.map { it.product }
+        val iron = listOf(Material.IRON_HELMET, Material.IRON_CHESTPLATE, Material.IRON_LEGGINGS, Material.IRON_BOOTS)
+        assertEquals(listOf(emptyList(), emptyList(), iron, iron, iron), listOf(1, 7, 8, 20, 35).map(::madeFor))
+        val wanted = listOf(Request("iron_helmet", 1, "a", kind = Tool.HELMET), Request("lantern", 1, "b"), Request("stone_sword", 1, "c", kind = Tool.SWORD))
+        assertEquals("cab", BLACKSMITHS_HUT.inTurn(wanted).joinToString("") { it.who })
     }
 }
