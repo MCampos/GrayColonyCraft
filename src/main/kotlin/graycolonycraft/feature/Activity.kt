@@ -110,6 +110,9 @@ internal enum class Arrival { THERE, ON_THE_WAY, STUCK }
 internal class Way(val place: Location, val hurried: Boolean = false) {
     private var trip = Trip(place, hurried)
 
+    /** Since it set off. */
+    private var ticks = 0
+
     /** For how many ticks it has been put there. Null: it walks. */
     private var put: Int? = null
     private var landing = Landing()
@@ -122,10 +125,12 @@ internal class Way(val place: Location, val hurried: Boolean = false) {
     /** Call it again and again until it is there; [since] is how many ticks the last call is ago. */
     fun look(body: Body, since: Int): Arrival {
         val here = body.location ?: return Arrival.ON_THE_WAY
+        ticks += since
         // First, so that it does not set off again in the air.
         if (here.world == place.world && landing.isAwaited(body, here, place, since)) return Arrival.ON_THE_WAY
         if (here.world == place.world && max(abs(here.x - place.x), abs(here.z - place.z)) < NEAR && abs(here.y - place.y) < 0.6 && !body.walking) {
             trip = Trip(place, hurried)
+            ticks = 0
             put = null
             landing = Landing()
             isNear = false
@@ -133,7 +138,7 @@ internal class Way(val place: Location, val hurried: Boolean = false) {
         }
         val before = put
         if (before == null && trip.goesOn(body, here, since)) return Arrival.ON_THE_WAY
-        if (before != null && before > GRACE) return Arrival.STUCK
+        if (before != null && before > GRACE && ticks > PATIENCE) return Arrival.STUCK
         if (body.putSafely(place)) {
             if (before == null) body.hasFailedToWalk(here, place)
             put = (before ?: 0) + since
@@ -151,8 +156,10 @@ internal class Way(val place: Location, val hurried: Boolean = false) {
     }
 
     private companion object {
-        /** In ticks. */
+        // In ticks. So long it is put there again and again at least, and so long it all takes before it is [Arrival.STUCK], also when the walk has ended
+        // at once: who can leave this place alone for another one does that sooner.
         const val GRACE = 100
+        const val PATIENCE = 460
 
         const val NEAR = 0.8
     }
