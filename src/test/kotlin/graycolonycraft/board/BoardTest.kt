@@ -486,6 +486,38 @@ internal class BoardTest : HallTest() {
     }
 
     @Test
+    fun `two boards say the same, each as much as it has signs for, and both are kept`() {
+        found()
+        finishHut()
+        for (x in 1..6) for (z in -7..0) world.loadChunk(x, z)
+        val small = Building(UUID.randomUUID(), colony().id, STATUS_BOARD_LEVELS[0].name, 1, BlockPosition(world.key.toString(), 60, 70, -60), Look.SOUTH, BuildingState.FINISHED, Instant.now(), "standard")
+        fun of(cell: Cell) = small.site.at(cell).let { world.getBlockAt(it.x, it.y, it.z) }
+        for ((cell, part) in small.blueprint!!.parts) of(cell).setBlockData(server.createBlockData(small.site.blockString(part)), false)
+        stand(4, small)
+        // The one of level 1 has no signs in its back.
+        fun linesOfSmall() = frontSignsOf(small.blueprint!!).map { cell -> (of(cell).state as Sign).getSide(Side.FRONT).lines().map(PlainTextComponentSerializer.plainText()::serialize) }
+        assertEquals(12, front().size)
+        assertTrue(back().any { it.first().isNotEmpty() })
+        assertEquals(frontSignsOf(design).take(6).map(::linesOf), linesOfSmall())
+        assertTrue(colonies.buildingsOf(colony()).filter { it.type == small.type }.all { "it shows what is going on" in builds.state(it) })
+        hutChest().addItem(ItemStack.of(Material.BREAD, 8))
+        look()
+        assertEquals("For 2.0 days", front("Food")[0])
+        assertEquals(frontSignsOf(design).take(6).map(::linesOf), linesOfSmall())
+        for (block in listOf(at(frontSignsOf(design).first()), of(frontSignsOf(small.blueprint!!).first()))) {
+            assertTrue(BlockBreakEvent(block, player).also { it.callEvent() }.isCancelled)
+        }
+        // Only one of them lacks a sign.
+        of(frontSignsOf(small.blueprint!!).first()).type = Material.AIR
+        look()
+        assertEquals(1, colonies.buildingsOf(colony()).count { it.type == small.type && "missing signs: 1" in builds.state(it) })
+        player.inventory.setItemInMainHand(null)
+        drain()
+        use(of(frontSignsOf(small.blueprint!!)[2]))
+        assertTrue(said()!!.startsWith("Attention\n"))
+    }
+
+    @Test
     fun `a click opens the page that belongs to the sign, or says all of it in the chat`() {
         found()
         finishHut()

@@ -12,6 +12,8 @@ import org.bukkit.inventory.RecipeChoice
 
 /** The Warehouse with these [designs]. Nobody works there: the workers of the other buildings bring and take. */
 internal open class WarehouseWith(final override val designs: List<Blueprint>) : Feature {
+    override val most = mapOf(WAREHOUSE to 4)
+
     override fun recipes() = designs.take(1).map { CoreRecipe(it, RecipeChoice.MaterialChoice(Tag.PLANKS)) }
 
     override fun start(shared: Shared): Running = Warehouses(shared.plugin.server, shared.colonies, shared.stores, shared.goods::othersFor, shared.goods::bringsItself)

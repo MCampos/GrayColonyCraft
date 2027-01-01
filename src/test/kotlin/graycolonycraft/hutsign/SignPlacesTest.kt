@@ -48,6 +48,8 @@ internal class SignPlacesTest {
         for (design in designs) {
             assertTrue(fits(HutSigns.titleForms(design.title, design.level).first(::fits)))
             assertTrue(HutSigns.titleForms(design.title, design.level).take(2).any(::fits), "${design.title} ${design.level} has no room")
+            // Several of a kind can be told apart.
+            assertTrue("#8" in HutSigns.titleForms("${design.title} #8", design.level).first(::fits), design.title)
         }
         assertEquals(setOf("oak_wall_sign", "dark_oak_wall_sign", "spruce_wall_sign"), designs.map { it.signBlock() }.toSet())
         assertTrue(fits(HutSigns.CLICK))

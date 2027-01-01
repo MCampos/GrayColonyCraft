@@ -30,6 +30,10 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
 
     private val demand = Demand.of(shared)
     private var asks: Map<Material, Ask> = emptyMap()
+
+    /** What it asks for the material of, see [Demand.asksFor], and the material that another hut of the trade asks for. */
+    private var asksFor: Set<String> = emptySet()
+    private var askedByOthers: Set<Material> = emptySet()
     val hut: Building get() = hutNow()
 
     /** What it is at. */
@@ -42,11 +46,11 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
 
     /** There is something for [begin]. */
     val hasNext: Boolean get() = next != null
-    val lacking: Set<Material> get() = asks.keys
+    val lacking: Set<Material> get() = asks.keys + askedByOthers
 
     private class Choice(val request: Request, val recipe: Recipe, val takes: Map<Material, Int>, val times: Int)
 
-    /** Of one material: how many are [free] for this hut, and how many lie in its own chest. */
+    /** Of one material: how many are [free] for this hut, and how many lie in its own chest, see [ownOf]. */
     private class Count(val free: Int, val own: Int)
 
     /** A look at the list as it was [wanted] then: what of it is [left] to count, and in which tick it went on last. */
@@ -61,6 +65,7 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
      * the last one. What can be made first is for [begin] then, and what is lacking is asked for.
      */
     fun look(world: World): Boolean {
+        demand.looks(hut)
         val now = shared.plugin.server.currentTick
         var round = round?.takeIf { now - it.at <= OLD }
         if (round == null) {
@@ -104,6 +109,8 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
         val needs = LinkedHashMap<Material, Int>()
         val heldFor = HashMap<Material, Int>()
         var first: Choice? = null
+        val mine = HashSet<String>()
+        val others = HashSet<Material>()
         for (all in trade.inTurn(round.wanted).groupBy { it.what }.values) {
             val known = knownFor(all.first())
             // The first that can be made now. When none can, its material is asked for.
@@ -117,10 +124,19 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
                 continue
             }
             val short = takes.filter { (type, count) -> freeOf(type) < count }
-            short.forEach { (type, count) -> needs.merge(type, count * times, Int::plus) }
+            val what = all.first().what
+            if (demand.asksFor(colony, trade, hut, what)) {
+                mine += what
+                short.forEach { (type, count) -> needs.merge(type, count * times, Int::plus) }
+            } else {
+                others += short.keys
+            }
             // It waits for this alone, so what is there of it stays for it. Else those behind could take it away again and again.
             short.keys.singleOrNull()?.let { heldFor.merge(it, freeOf(it), Int::plus); free[it] = 0 }
         }
+        demand.keepOnly(hut, mine)
+        asksFor = mine
+        askedByOthers = others
         asks = needs.mapValues { (type, need) ->
             val own = round.counted[type]?.own ?: 0
             Ask(need, own - minOf(own, freeOf(type) + (heldFor[type] ?: 0)))
@@ -197,10 +213,19 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
         return isEmpty
     }
 
-    private fun ownOf(world: World, type: Material) = shared.stores.containersOf(world, hut).sumOf { it.count(type.item) }
+    /**
+     * In its own chest, and what a courier has lately brought to another hut of the trade, which that one has no use for now: for who asks it is not there,
+     * see [graycolonycraft.feature.Goods.stays], but this hut may take it. So it is not brought or made a second time when this one goes on in its place.
+     */
+    private fun ownOf(world: World, type: Material): Int = countIn(world, hut, type) + demand.hutsOf(colony, trade).filter { it.id != hut.id }.sumOf { other ->
+        val stays = shared.goods.stays(other, type)
+        if (stays <= 0) 0 else minOf(stays, countIn(world, other, type) - shared.running.maxOf { it.keeps(other, type) }).coerceAtLeast(0)
+    }
 
-    /** What it lacks in its own chest. It must not ask [demand]. */
-    fun requests(world: World): List<Request> = if (shared.colonies.workerOf(hut) == null) emptyList() else asks.mapNotNull { (type, ask) ->
+    private fun countIn(world: World, building: Building, type: Material) = shared.stores.containersOf(world, building).sumOf { it.count(type.item) }
+
+    /** What it lacks in its own chest. It must not ask for the list of [demand]. */
+    fun requests(world: World): List<Request> = if (shared.colonies.workerOf(hut) == null || !demand.stillAsksFor(hut, asksFor)) emptyList() else asks.mapNotNull { (type, ask) ->
         val left = ask.need - maxOf(0, ownOf(world, type) - ask.others)
         if (left <= 0) null else Request(type.item, left, "the ${shared.builds.title(hut)}", hut, usesUp = true)
     }

@@ -6,8 +6,10 @@ import graycolonycraft.colony.Colony
 import graycolonycraft.colony.Life
 import graycolonycraft.cook.COOKHOUSE
 import graycolonycraft.feature.Shared
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
+import java.util.UUID
 
 /** How much [Life.food] goes in a day of the game, 20 minutes. So a full colonist is hungry after one day and starves after two. */
 internal const val DAY = 10.0
@@ -76,7 +78,7 @@ internal fun Shared.worldOf(colony: Colony): World? = plugin.server.worlds.find 
 internal fun Shared.storeOf(world: World, colony: Colony): Store? = stores.ofColony(world, colony)?.takeIf { it.whyNot == null }
 
 /**
- * The containers out of which the colonists of [colony] eat, each once: those of the Cookhouse, then those of its store. Empty when its store cannot
+ * The containers out of which the colonists of [colony] eat, each once: those of all Cookhouses, then those of its store. Empty when its store cannot
  * be used now.
  */
 internal fun Shared.pantriesOf(world: World, colony: Colony): List<Store> {
@@ -97,10 +99,18 @@ internal fun foodIn(contents: Map<Material, Int>, kept: Set<String>): Double =
 internal class Bite(val store: Store, val type: Material)
 
 /** What a colonist of [colony] who lives like [life] eats next, or null when there is nothing. */
-internal fun Shared.nextBite(world: World, colony: Colony, life: Life): Bite? {
+internal fun Shared.nextBite(world: World, colony: Colony, life: Life): Bite? = bitesFor(world, colony, life, null, null).firstOrNull()
+
+/**
+ * The same for who is [here], in each Cookhouse that has it, the nearest first, but for the one where he eats already, by its id: he [stays] there. When no
+ * Cookhouse has it, it is in the store of the colony.
+ */
+internal fun Shared.bitesFor(world: World, colony: Colony, life: Life, here: Location?, stays: UUID?): List<Bite> {
     val there = pantriesOf(world, colony).map { it to it.contents() }
-    val food = nextFood(life, there.flatMap { it.second.keys }.toSet(), colonies.keptFoodOf(colony)) ?: return null
-    return Bite(there.first { food in it.second }.first, food)
+    val food = nextFood(life, there.flatMap { it.second.keys }.toSet(), colonies.keptFoodOf(colony)) ?: return emptyList()
+    val (kitchens, stores) = there.filter { food in it.second }.map { it.first }.distinctBy { it.building.id }.partition { it.building.type == COOKHOUSE }
+    fun way(store: Store): Double = if (store.building.id == stays || here == null) 0.0 else store.chest.run { (x - here.x) * (x - here.x) + (z - here.z) * (z - here.z) }
+    return (kitchens.sortedBy(::way).ifEmpty { stores.take(1) }).map { Bite(it, food) }
 }
 
 /**

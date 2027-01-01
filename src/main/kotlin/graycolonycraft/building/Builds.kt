@@ -525,7 +525,7 @@ class Builds internal constructor(
     private fun from(hut: Building, store: Store) =
         Supply.From(store) { place, item -> place?.building?.id != hut.id && stores.carrier.brings(hut, item, 1) }
 
-    fun title(building: Building): String = Blueprints.all[building.type]?.title ?: building.type
+    fun title(building: Building): String = colonies.titleOf(building)
 
     /** One line for the owner: what it is, where it stands and how far it is. */
     fun describe(building: Building): String {

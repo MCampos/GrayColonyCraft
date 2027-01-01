@@ -243,6 +243,10 @@ internal class Stock(
         return true
     }
 
+    /** Of what a stack lies in it that is not full. */
+    fun partlyFull(): Set<Material> =
+        inventory().stacks().filter { it.amount < it.maxStackSize && ItemStack.of(it.type).isSimilar(it) }.mapTo(HashSet()) { it.type }
+
     /** For each slot whether it is empty. */
     fun emptySlots(): List<Boolean> = inventory()?.contents.orEmpty().map { it == null || it.isEmpty }
 
@@ -369,7 +373,7 @@ internal class Stores(private val colonies: ColonyService) {
 
     private fun nameOf(building: Building): String {
         val design = building.lowest
-        return "the ${design?.let(::storageIn)?.value?.block ?: "chest"} of the ${design?.title ?: building.type}"
+        return "the ${design?.let(::storageIn)?.value?.block ?: "chest"} of the ${colonies.titleOf(building)}"
     }
 
     /** Its first chest or barrel, the core before the others; a furnace only when it is the core and there is nothing else. */
@@ -383,8 +387,9 @@ internal class Stores(private val colonies: ColonyService) {
     fun containersOf(world: World, building: Building): List<Stock> {
         val design = (if (building.isUpgraded) Blueprints.of(building.type, building.level - 1, building.style) else building.blueprint) ?: return emptyList()
         if (!building.isInUse || world.key.toString() != building.corner.world || !world.hasLoaded(building.site, design)) return emptyList()
+        val name = "the ${colonies.titleOf(building)}"
         return placesIn(building, design)
-            .filter { world.blockAt(it).getState(false).run { this is Chest || this is Barrel } }.map { Stock(world, building, it, "the ${design.title}") }
+            .filter { world.blockAt(it).getState(false).run { this is Chest || this is Barrel } }.map { Stock(world, building, it, name) }
     }
 
     /** Where [design] has the chests and barrels of [building], its core first. */

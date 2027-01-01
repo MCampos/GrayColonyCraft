@@ -16,6 +16,7 @@ import graycolonycraft.skill.fits
 import graycolonycraft.skill.levelFor
 import graycolonycraft.skill.tierOf
 import graycolonycraft.warehouse.WAREHOUSE
+import graycolonycraft.warehouse.warehousesOf
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
@@ -58,7 +59,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
     /** What was not there when a courier came for it, and until when nobody goes there for it. */
     private val inVain = HashMap<Pair<UUID, Material>, Int>()
 
-    /** From where to where a courier has brought something, and until when that counts. */
+    /** From where to where a courier has brought something, see [endOf], and until when that counts. */
     private val ways = HashMap<Triple<UUID, UUID, Material>, Int>()
 
     private val now: Int get() = shared.plugin.server.currentTick
@@ -75,9 +76,8 @@ internal class Couriers(private val shared: Shared) : Carrier {
     fun isCarried(colony: Colony): Boolean = all.values.any { it.colony.id == colony.id && it.isAble }
 
     /** What they have in their hands and where it goes: without a way to the Warehouse. Not of one who does not get on, or somebody would wait for ever. */
-    fun onTheWay(colony: Colony): List<Goods.Load> = of(colony).mapNotNull { it.loadFor(it.errand?.to ?: warehouseOf(colony) ?: return@mapNotNull null) }
-
-    fun warehouseOf(colony: Colony): Building? = shared.colonies.buildingsOf(colony).find { it.type == WAREHOUSE && it.isInUse }
+    fun onTheWay(colony: Colony): List<Goods.Load> =
+        of(colony).mapNotNull { it.loadFor(it.errand?.to ?: shared.colonies.warehousesOf(colony).firstOrNull() ?: return@mapNotNull null) }
 
     /** What [who] does as a courier, for the menu of the Town Hall. Null: he is none. */
     fun lineOf(who: Colonist): String? = all.values.find { it.isColonist(who) }?.state?.removePrefix("the courier ")?.replaceFirstChar(Char::uppercase)
@@ -89,7 +89,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
     /** Not older than [atMost]. However many ask, there is one for all. */
     private fun survey(colony: Colony, world: World, atMost: Int = AGAIN): Survey? {
         surveys[colony.id]?.takeIf { now - it.at < atMost }?.let { return it }
-        return warehouseOf(colony)?.let { Survey(shared, world, colony, it, now) }?.also { surveys[colony.id] = it }
+        return shared.colonies.warehousesOf(colony).ifEmpty { null }?.let { Survey(shared, world, colony, it, now) }?.also { surveys[colony.id] = it }
     }
 
     // ---- What somebody lacks
@@ -165,10 +165,13 @@ internal class Couriers(private val shared: Shared) : Carrier {
     /** False: the same kind has come the other way lately, so it is carried to and fro. */
     private fun isOnward(errand: Errand, type: Material): Boolean {
         ways.values.removeIf { it <= now }
-        if (Triple(errand.to.id, errand.from.id, type) in ways) return false
-        ways[Triple(errand.from.id, errand.to.id, type)] = now + DAY
+        if (Triple(endOf(errand.to), endOf(errand.from), type) in ways) return false
+        ways[Triple(endOf(errand.from), endOf(errand.to), type)] = now + DAY
         return true
     }
+
+    /** All Warehouses of a colony are one end of a way: out of one of them and back into another is to and fro too. */
+    private fun endOf(building: Building): UUID = if (building.type == WAREHOUSE) building.colony else building.id
 
     private fun noteCome(errand: Errand, type: Material, count: Int) {
         wants.remove(errand.to.id to type.key.key)
@@ -216,7 +219,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
     fun next(courier: Courier, world: World): Errand? = survey(courier.colony, world)?.let { Choice(it, courier).next() }
 
     private inner class Choice(private val survey: Survey, private val courier: Courier) {
-        private val house = survey.house
+        private val houses = survey.houses
         private val here: Location = courier.place ?: courier.hut.corner.run { Location(null, x.toDouble(), y.toDouble(), z.toDouble()) }
 
         /** They do not change while this one chooses. */
@@ -224,7 +227,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
         private val waiting = wants.values.filter { it.to.colony == courier.colony.id && !it.goesHimself && now - it.asked <= FORGOTTEN }
 
         fun next(): Errand? {
-            if (house == null) return null
+            if (houses.isEmpty()) return null
             val full = (survey.huts + listOfNotNull(survey.builders)).sortedBy { it.awayFrom(here) }.partition { it.isAlmostFull }
             return bring(survey.orders.firstOrNull().orEmpty().filterNot(::goesHimself)) ?: tool()
                 ?: bring(waiting.mapNotNull(::lackOf) + survey.asked)
@@ -261,17 +264,19 @@ internal class Couriers(private val shared: Shared) : Carrier {
             return (if (stays == 0) spare else minOf(spare, place.count(type) - stays)) - gone
         }
 
+        private fun nearestTo(place: Place, which: (Place) -> Boolean): Place? = houses.filter(which).minByOrNull { it.awayFrom(place) }
+
         /** The first of [lacks] that somebody has, with whatever else the same place has for the same building. [leftFree] slots stay empty there. */
         private fun bring(lacks: List<Lack>, leftFree: Int = 0): Errand? {
             val open = lacks.map { Lack(it.to, it.type, it.count - promised(it.to, it.type, others)) }.filter { it.count > 0 }
             return open.firstNotNullOfOrNull { lack ->
                 val to = survey.all.find { it.building.id == lack.to.id } ?: return@firstNotNullOfOrNull null
-                val from = survey.giversOf(lack.type).filter { it !== to && free(it, lack.type) > 0 }.minWithOrNull(compareBy({ it !== house }, { it.awayFrom(here) }))
+                val from = survey.giversOf(lack.type).filter { it !== to && free(it, lack.type) > 0 }.minWithOrNull(compareBy({ it !in houses }, { it.awayFrom(here) }))
                     ?: return@firstNotNullOfOrNull null
                 val isRoom = to.hasRoom(lack.type) && (leftFree == 0 || to.empty > leftFree)
                 // The builder can fetch it out of the Warehouse.
-                val goal = if (isRoom) to else house!!.takeIf { to === survey.builders && from !== house && it.hasRoom(lack.type) && leftFree == 0 }
-                    ?: return@firstNotNullOfOrNull null
+                val isForHouse = to === survey.builders && from !in houses && leftFree == 0
+                val goal = if (isRoom) to else (if (isForHouse) nearestTo(from) { it.hasRoom(lack.type) } else null) ?: return@firstNotNullOfOrNull null
                 val slots = if (leftFree == 0) courier.slots else minOf(courier.slots, to.empty - leftFree)
                 val items = pack(open.filter { it.to.id == lack.to.id }.map { it.type to minOf(it.count, free(from, it.type)) }, slots)
                 items.takeIf { it.isNotEmpty() }?.let { Errand(from.building, goal.building, it) }
@@ -305,13 +310,13 @@ internal class Couriers(private val shared: Shared) : Carrier {
                 ?.let { (place, tool) -> Errand(place.building, want.to, mutableMapOf(), tool) }
         }
 
-        /** To the Warehouse what one of [places] has over. What is hardly worth the way comes last. */
+        /** To the nearest Warehouse with room what one of [places] has over. What is hardly worth the way comes last. */
         private fun clear(places: List<Place>): Errand? {
             val errands = places.mapNotNull { place ->
-                val things = place.spare.keys.map { it to free(place, it) }.filter { (type, count) -> count > 0 && house!!.hasRoom(type) }.sortedByDescending { it.second }
-                val tool = place.tools.find { place !== survey.builders && house!!.empty > 0 && survey.isForWarehouse(place, it) && !isTaken(place, it) }
-                val items = pack(things, courier.slots)
-                if (items.isEmpty() && tool == null) null else Errand(place.building, house!!.building, items, tool)
+                val things = place.spare.keys.map { it to free(place, it) }.filter { (type, count) -> count > 0 && houses.any { it.hasRoom(type) } }.sortedByDescending { it.second }
+                val tool = place.tools.find { place !== survey.builders && houses.any { house -> house.empty > 0 } && survey.isForWarehouse(place, it) && !isTaken(place, it) }
+                val goal = nearestTo(place) { if (tool != null) it.empty > 0 else things.isNotEmpty() && it.hasRoom(things.first().first) } ?: return@mapNotNull null
+                Errand(place.building, goal.building, pack(things.filter { (type, _) -> goal.hasRoom(type) }, courier.slots), tool)
             }
             return errands.find { it.tool != null || it.items.values.sum() >= WORTH_IT } ?: errands.firstOrNull()
         }

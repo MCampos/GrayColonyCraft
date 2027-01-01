@@ -22,6 +22,7 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.FOODS
 import graycolonycraft.food.FoodFeature
+import graycolonycraft.food.bitesFor
 import graycolonycraft.food.pantriesOf
 import graycolonycraft.npc.Population
 import graycolonycraft.skill.Act
@@ -143,6 +144,17 @@ internal class CookTest {
 
     private fun building(type: String, x: Int, level: Int = 1, state: BuildingState = BuildingState.FINISHED) =
         Building(UUID.randomUUID(), colony.id, type, level, BlockPosition(world.key.toString(), x, 70, 10), Look.SOUTH, state, Instant.EPOCH)
+
+    /** Another Cookhouse, with a cook of its own unless [who] is null. */
+    private fun secondKitchen(x: Int, who: Int? = 1): Building = building(COOKHOUSE, x).also { new ->
+        for ((cell, part) in new.design!!.parts.filterValues { it.block in setOf("furnace", "smoker", "barrel", "crafting_table") }) {
+            world.getBlockAt(place(new.site.at(cell))).type = Material.matchMaterial(part.block)!!
+        }
+        reload {
+            storage.buildings += new
+            who?.let { storage.lives[storage.colonists[it].id] = Life("cook", new.id) }
+        }
+    }
 
     private fun begin() {
         service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
@@ -276,6 +288,57 @@ internal class CookTest {
         barrel.removeItem(ItemStack.of(Material.BREAD, 3))
         ticks(600)
         assertEquals(12, barrel.count(Material.BREAD))
+    }
+
+    @Test
+    fun `two cooks together make meals for three days and no more`() {
+        val second = secondKitchen(0)
+        chest.put(Material.WHEAT, 640)
+        ticks(3000)
+        fun made() = listOf(kitchen, second).map { one -> containers(one).sumOf { it.count(Material.BREAD) } }
+        // Four people, a bread a day for each, as with one cook.
+        assertEquals(12, made().sum(), "${made()}")
+        for (one in listOf(kitchen, second)) assertEquals("the cook waits: there are enough meals for 3 days", cookhouse.stateOf(one))
+        containers(second).forEach { it.clear() }
+        containers(kitchen).forEach { it.clear() }
+        ticks(3000)
+        assertEquals(12, made().sum(), "${made()}")
+    }
+
+    @Test
+    fun `what one cook has in its ovens counts for the other`() {
+        val second = secondKitchen(0)
+        // Enough raw meat for a week, and no fire that burns by itself.
+        chest.put(Material.BEEF, 60)
+        chest.put(Material.COAL, 16)
+        ticks(2000)
+        val inOvens = listOf(kitchen, second).sumOf { one ->
+            one.design!!.parts.filterValues { it.block == "furnace" || it.block == "smoker" }.keys.sumOf { inventory(one.site.at(it)).count(Material.BEEF) }
+        }
+        assertEquals(8, inOvens)
+        assertEquals(52, chest.count(Material.BEEF))
+    }
+
+    @Test
+    fun `who is hungry goes to the nearest Cookhouse that has food, and stays there`() {
+        val second = secondKitchen(30, who = null)
+        ticks(100)
+        fun eatFrom(here: Location?, stays: UUID? = null) = shared.bitesFor(world, colony, service.lifeOf(people.last()).copy(food = 9.0), here, stays).map { it.store.building.id }
+        containers(kitchen).first().put(Material.BREAD, 8)
+        val near = Location(world, 30.5, 70.0, 5.5)
+        assertEquals(listOf(kitchen.id), eatFrom(near))
+        containers(second).first().put(Material.BREAD, 8)
+        assertEquals(listOf(second.id, kitchen.id), eatFrom(near))
+        assertEquals(listOf(kitchen.id, second.id), eatFrom(Location(world, -20.5, 70.0, 5.5)))
+        // On its way it does not turn round.
+        assertEquals(listOf(kitchen.id, second.id), eatFrom(near, stays = kitchen.id))
+        chest.put(Material.BREAD, 8)
+        people.forEach { who -> service.change(who) { it.copy(food = 9.0) } }
+        ticks(100)
+        assertEquals(8 to 12, chest.count(Material.BREAD) to (containers(kitchen) + containers(second)).sumOf { it.count(Material.BREAD) })
+        containers(kitchen).forEach { it.clear() }
+        containers(second).forEach { it.clear() }
+        assertEquals(listOf(hut.id), eatFrom(near))
     }
 
     @Test

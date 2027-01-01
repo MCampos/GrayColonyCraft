@@ -25,6 +25,8 @@ import graycolonycraft.skill.ARMOUR
 import graycolonycraft.skill.fits
 import graycolonycraft.skill.tierOf
 import graycolonycraft.warehouse.WAREHOUSE
+import graycolonycraft.warehouse.nearestTo
+import graycolonycraft.warehouse.warehousesOf
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.inventory.ItemStack
@@ -133,7 +135,7 @@ internal class Goods(private val shared: Shared) {
         val now = shared.plugin.server.currentTick
         val since = fullSince[building.id] ?: now.also { if (!isOnlyAsked) fullSince[building.id] = it }
         if (now - since > FULL_FOR) return true
-        val house = shared.colonies.buildingsOf(colony).find { it.type == WAREHOUSE && it.isInUse }?.let { containersOf(world, it) }.orEmpty()
+        val house = shared.colonies.warehousesOf(colony).flatMap { containersOf(world, it) }
         return spare(world, building).keys.none { type -> house.any { it.hasRoom(type) } }
     }
 
@@ -413,10 +415,10 @@ internal class Goods(private val shared: Shared) {
         }, { shared.stores.of(world, building)?.into.orEmpty() })
     }
 
-    /** Every container that he may take from, his own first and those of the builder last. What other huts keep is not in it. */
+    /** Every container that he may take from, his own first, then those of the nearest Warehouse, and those of the builder last. What other huts keep is not in it. */
     private fun inReach(world: World, building: Building): List<Store> {
         val all = shared.colonies.all().find { it.id == building.colony }?.let(shared.colonies::buildingsOf).orEmpty().filter { it.id != building.id }
-        fun of(type: String) = all.filter { it.type == type }.flatMap { containersOf(world, it) }
+        fun of(type: String) = all.filter { it.type == type }.nearestTo(building.corner).flatMap { containersOf(world, it) }
         return containersOf(world, building) + of(WAREHOUSE) + othersFor(world, building) + of(Blueprints.BUILDERS_HUT.name)
     }
 

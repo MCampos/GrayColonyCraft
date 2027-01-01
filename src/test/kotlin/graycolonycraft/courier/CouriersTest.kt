@@ -675,6 +675,69 @@ internal class CouriersTest {
         assertEquals(3 to 7, counts(mill, Material.IRON_INGOT) to counts(warehouse, Material.IRON_INGOT), "$visits")
     }
 
+    // ---- More than one Warehouse
+
+    /** Nearer to the Mill than the other one. */
+    private val nearer by lazy { building(WAREHOUSE, 0, 14) }
+
+    @Test
+    fun `it brings things to the nearest Warehouse, and to the next one when that is full`() {
+        begin(mill, warehouse, nearer, hut)
+        give(mill, Material.OAK_LOG, 200)
+        counted()
+        until("all is there") { counts(nearer, Material.OAK_LOG) == 200 }
+        assertEquals(0, counts(warehouse, Material.OAK_LOG))
+        boxes(nearer).forEach { it.fill() }
+        give(mill, Material.OAK_LOG, 200)
+        counted()
+        until("all is in the other one") { counts(warehouse, Material.OAK_LOG) == 200 }
+        // Nothing goes from one to the other, also when there is room again.
+        boxes(nearer).forEach { it.remove(Material.STONE) }
+        counted()
+        val before = visits.size
+        ticks(3000)
+        assertEquals(before, visits.size, "$visits")
+        assertEquals("the courier waits: there is nothing to carry", stateOf(hut))
+    }
+
+    @Test
+    fun `it takes things from the nearest Warehouse that has them`() {
+        begin(mill, warehouse, nearer, hut)
+        give(warehouse, Material.IRON_INGOT, 5)
+        Sheds.asked = listOf(Request("iron_ingot", 3, "the Mill", mill))
+        counted()
+        until("it has come") { counts(mill, Material.IRON_INGOT) == 3 }
+        Sheds.asked = emptyList()
+        until("it is brought back or stays") { stateOf(hut).endsWith("nothing to carry") }
+        give(nearer, Material.GOLD_INGOT, 5)
+        give(warehouse, Material.GOLD_INGOT, 5)
+        Sheds.asked = listOf(Request("gold_ingot", 3, "the Mill", mill))
+        counted()
+        until("the gold has come") { counts(mill, Material.GOLD_INGOT) == 3 }
+        assertEquals(2 to 5, counts(nearer, Material.GOLD_INGOT) to counts(warehouse, Material.GOLD_INGOT))
+    }
+
+    @Test
+    fun `a Warehouse that is being built is left out, and one without chests too`() {
+        val rising = building(WAREHOUSE, 0, 14, BuildingState.UNDER_CONSTRUCTION)
+        begin(mill, warehouse, rising, hut)
+        give(mill, Material.OAK_LOG, 64)
+        counted()
+        until("it is in the finished one") { counts(warehouse, Material.OAK_LOG) == 64 }
+        assertFalse("no Warehouse" in stateOf(hut))
+    }
+
+    @Test
+    fun `when the Warehouse it walks to has gone it brings its load to the other one`() {
+        begin(mill, warehouse, nearer, hut)
+        give(mill, Material.OAK_LOG, 64)
+        counted()
+        until("it has the logs") { handsOf(hut).count(Material.OAK_LOG) == 64 }
+        places(nearer).forEach { world.blockAt(it).type = Material.AIR }
+        until("all is there") { counts(warehouse, Material.OAK_LOG) == 64 }
+        assertEquals(emptyList<String>(), messages())
+    }
+
     // ---- What needs not be made, see Goods.notReady: only what a courier brings
 
     @Test
@@ -689,7 +752,7 @@ internal class CouriersTest {
             shared.goods.isCarried = { isCarried }
             boxes(place)[0].addItem(tool)
             Sheds.asked = listOf(Request("something", 1, "the Mill", mill, kind))
-            val isBrought = isCarried && Survey(shared, world, colony, warehouse, 0).toolsFor(mill, kind, 0.0).isNotEmpty()
+            val isBrought = isCarried && Survey(shared, world, colony, listOf(warehouse), 0).toolsFor(mill, kind, 0.0).isNotEmpty()
             val isFetched = shared.stores.of(world, mill)!!.bestTool(kind) != null
             // Without a courier it stays in the other hut, and one that is made now would not get there either.
             val isStuck = !isCarried && place.id == forge.id && tool.isUsable

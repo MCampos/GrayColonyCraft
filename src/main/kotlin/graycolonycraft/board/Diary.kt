@@ -1,6 +1,6 @@
 package graycolonycraft.board
 
-import graycolonycraft.building.Blueprints
+import graycolonycraft.building.titleOf
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.food.FOODS
@@ -81,7 +81,7 @@ internal class Diary private constructor(private val colony: UUID) {
         val before = levels
         if (before != null) {
             val built = buildings.filter { nowLevels.getValue(it.id) > (before[it.id] ?: 0) }.map {
-                "${Blueprints.all[it.type]?.title ?: it.type} ${nowLevels[it.id]} is built"
+                "${colonies.titleOf(it)} ${nowLevels[it.id]} is built"
             }
             val changed = nowPeople.mapNotNull { (id, now) ->
                 val then = people[id]

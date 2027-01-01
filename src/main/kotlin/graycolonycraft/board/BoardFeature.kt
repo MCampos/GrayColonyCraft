@@ -60,6 +60,7 @@ import java.util.logging.Level
 /** The Status Board: signs that say what goes on in the colony. Nobody works there. */
 internal object BoardFeature : Feature {
     override val designs = STATUS_BOARD_LEVELS
+    override val most = mapOf(STATUS_BOARD to 4)
 
     override fun recipes() = designs.take(1).map { CoreRecipe(it, RecipeChoice.MaterialChoice(Tag.ITEMS_SIGNS)) }
 
@@ -68,11 +69,11 @@ internal object BoardFeature : Feature {
 
 /**
  * Looks at each colony that has a board, at some of its signs every [STEP_TICKS] and at each every [LOOK_TICKS], and writes those whose text has
- * changed. It keeps these signs from everybody and
+ * changed. Several boards say the same, each as much as it has signs for, and that is worked out once. It keeps these signs from everybody and
  * loads no chunk. Server thread only.
  */
 internal class Boards(private val shared: Shared) : Running, Listener {
-    /** The board of [colony] as it stands: a level that is still being built does not count. */
+    /** A board of [colony] as it stands: a level that is still being built does not count. */
     private class Board(val colony: Colony, val building: Building, val design: Blueprint, val world: World) {
         val front = frontSignsOf(design)
         val back = backSignsOf(design)
@@ -85,8 +86,10 @@ internal class Boards(private val shared: Shared) : Running, Listener {
     private val plugin = shared.plugin
     private val topics = Topics(shared)
 
-    /** What the signs say now. While the colony pauses it does not [work]. */
-    private class Shown(val works: Boolean, val front: List<SignText>, val back: List<SignText>)
+    /** What the signs say now. While the colony pauses it does not [work]. [front] is for the largest board, and [back] for each number of signs in a back. */
+    private class Shown(val works: Boolean, val front: List<SignText>, val back: Map<Int, List<SignText>>) {
+        fun of(board: Board) = front.take(board.front.size) + back[board.back.size].orEmpty()
+    }
 
     /** By the id of the colony. */
     private val shown = HashMap<UUID, Shown>()
@@ -94,7 +97,7 @@ internal class Boards(private val shared: Shared) : Running, Listener {
     /** Counts the steps. */
     private var step = 0
 
-    /** The colonies that work and whose board tells what can be upgraded. */
+    /** The colonies that work and of which a board tells what can be upgraded. */
     private val withUpgrades = HashSet<UUID>()
 
     /** The chunks of all boards. */
@@ -122,8 +125,9 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         Diary.count(world, colony, what, count)
     }
 
-    private fun boardOf(colony: Colony): Board? {
-        val building = shared.colonies.buildingsOf(colony).find { it.type == STATUS_BOARD } ?: return null
+    private fun boardsOf(colony: Colony): List<Board> = shared.colonies.buildingsOf(colony).filter { it.type == STATUS_BOARD }.mapNotNull { boardAt(colony, it) }
+
+    private fun boardAt(colony: Colony, building: Building): Board? {
         val world = plugin.server.worlds.find { it.key.toString() == building.corner.world } ?: return null
         return Board(colony, building, homeDesignOf(building) ?: return null, world)
     }
@@ -137,7 +141,7 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         withUpgrades -= colony.id
         guarded(colony) {
             val world = shared.worldOf(colony) ?: return@guarded
-            val board = boardOf(colony)
+            val boards = boardsOf(colony)
             // Another player may keep the land loaded, and then they work on.
             val goes = colony.id in letGo && watchers(colony).also { if (colony.owner in it) letGo -= colony.id }.isEmpty()
             val works = !stops && !goes && isAtWork(colony)
@@ -145,27 +149,28 @@ internal class Boards(private val shared: Shared) : Running, Listener {
             // Also without a board: what has happened before it stood is on it at once.
             val diary = if (works) Diary.change(world, colony.id) { compare(shared.colonies, colony); seen = now } else Diary.of(world, colony.id)
             if (stops && isAtWork(colony)) Diary.change(world, colony.id) { seen = now }
-            if (board == null) {
-                shown -= colony.id
-                spots = spots.filterValues { it != colony.id }
-                return@guarded
-            }
-            remember(board)
-            if (!board.isLoaded) return@guarded
-            if (works && topics.showsUpgrades(board.front.size)) withUpgrades += colony.id
-            val last = shown[colony.id]?.takeIf { some != null && works && it.works && it.front.size == board.front.size }
+            if (boards.isEmpty()) shown -= colony.id
+            remember(colony, boards)
+            val loaded = boards.filter { it.isLoaded }.ifEmpty { return@guarded }
+            val size = loaded.maxOf { it.front.size }
+            val backs = loaded.map { it.back.size }.distinct()
+            if (works && topics.showsUpgrades(size)) withUpgrades += colony.id
+            val last = shown[colony.id]?.takeIf { some != null && works && it.works && it.front.size == size && it.back.keys.containsAll(backs) }
             fun isNew(sign: Int) = last == null || sign % STEPS == some
             // The workers together cost less than most signs in front.
             val newBack = isNew(0)
             val (front, back) = if (works) {
-                topics.front(colony, world, diary, board.front.size) { if (isNew(it)) null else last?.front?.get(it) } to
-                    if (newBack) topics.back(colony, board.back.size) else last!!.back
+                topics.front(colony, world, diary, size) { if (isNew(it)) null else last?.front?.get(it) } to
+                    if (newBack) backs.associateWith { topics.back(colony, it) } else last!!.back
             } else {
-                topics.paused(colony, board.front.size, board.back.size, Diary.of(world, colony.id).seen?.let(Instant::ofEpochMilli))
+                val since = Diary.of(world, colony.id).seen?.let(Instant::ofEpochMilli)
+                topics.paused(colony, size, 0, since).first to backs.associateWith { topics.paused(colony, 0, it, since).second }
             }
             shown[colony.id] = Shown(works, front, back)
-            board.front.forEachIndexed { i, cell -> if (isNew(i)) write(board.block(cell), front.getOrNull(i)) }
-            if (newBack) board.back.forEachIndexed { i, cell -> write(board.block(cell), back.getOrNull(i)) }
+            for (board in loaded) {
+                board.front.forEachIndexed { i, cell -> if (isNew(i)) write(board.block(cell), front.getOrNull(i)) }
+                if (newBack) board.back.forEachIndexed { i, cell -> write(board.block(cell), back.getValue(board.back.size).getOrNull(i)) }
+            }
         }
     }
 
@@ -178,8 +183,8 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         }
     }
 
-    private fun remember(board: Board) {
-        spots = spots.filterValues { it != board.colony.id } + spotsOf(board.world, board.building, board.design).associateWith { board.colony.id }
+    private fun remember(colony: Colony, boards: List<Board>) {
+        spots = spots.filterValues { it != colony.id } + boards.flatMap { spotsOf(it.world, it.building, it.design) }.associateWith { colony.id }
     }
 
     private fun spotsOf(world: World, building: Building, design: Blueprint): List<Spot> {
@@ -219,7 +224,7 @@ internal class Boards(private val shared: Shared) : Running, Listener {
 
     override fun stateOf(building: Building): String? {
         if (building.type != STATUS_BOARD) return null
-        val board = shared.colonies.all().find { it.id == building.colony }?.let(::boardOf)?.takeIf { it.isLoaded } ?: return "nobody is near to read it"
+        val board = shared.colonies.all().find { it.id == building.colony }?.let { boardAt(it, building) }?.takeIf { it.isLoaded } ?: return "nobody is near to read it"
         val gone = (board.front + board.back).filter { board.block(it).getState(false) !is Sign }
         if (gone.isEmpty()) return "it shows what is going on in the colony"
         val at = board.building.site.at(gone.first())
@@ -263,7 +268,8 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         event.isCancelled = true
         if (event.hand != EquipmentSlot.HAND || player.uniqueId != board.colony.owner) return
         val index = (board.front + board.back).indexOfFirst { board.block(it) == block }
-        val text = shown[board.colony.id]?.let { it.front + it.back }?.getOrNull(index) ?: return
+        // While it goes up it has signs of the new level that say nothing yet.
+        val text = shown[board.colony.id]?.of(board)?.getOrNull(index) ?: return
         if (index >= board.front.size || !open(player, board.colony, topics.pageOf(index))) player.sendMessage(text.inFull)
     }
 
@@ -283,9 +289,9 @@ internal class Boards(private val shared: Shared) : Running, Listener {
     private fun at(block: Block): Pair<Board, Cell>? {
         val place = BlockPosition(block.world.key.toString(), block.x, block.y, block.z)
         val colony = shared.colonies.at(place.world, place.x, place.z) ?: return null
-        val building = shared.colonies.buildingsOf(colony).find { it.type == STATUS_BOARD && it.corner.world == place.world } ?: return null
-        val design = building.blueprint ?: return null
-        val cell = design.cells.find { building.site.at(it) == place } ?: return null
+        val (building, cell) = shared.colonies.buildingsOf(colony).filter { it.type == STATUS_BOARD && it.corner.world == place.world }
+            .firstNotNullOfOrNull { one -> one.blueprint?.cells?.find { one.site.at(it) == place }?.let { one to it } } ?: return null
+        val design = building.blueprint!!
         val board = Board(colony, building, design, block.world)
         val signs = board.front + board.back
         val holds = listOf(Side.TOWARDS, Side.AWAY).any { cell + Cell(it.dx, 0, it.dz) in signs }

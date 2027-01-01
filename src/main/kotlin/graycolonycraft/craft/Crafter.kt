@@ -2,6 +2,7 @@ package graycolonycraft.craft
 
 import graycolonycraft.building.Store
 import graycolonycraft.building.blockAt
+import graycolonycraft.building.hasSeveral
 import graycolonycraft.building.placeFor
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.feature.LOOK_TICKS
@@ -12,6 +13,7 @@ import graycolonycraft.feature.Workshop
 import graycolonycraft.food.item
 import graycolonycraft.mine.workingLevel
 import graycolonycraft.skill.Act
+import graycolonycraft.warehouse.WAREHOUSE
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -78,7 +80,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         if (lacking != null) return get(world, task, lacking.key, lacking.value)
         val design = at.building.design!!
         val table = tableIn(world) ?: throw Waits(
-            "the ${craft.table.replace('_', ' ')} of the ${design.title} is gone", told = true, advice = ". Put a new one there", brief = "the table is gone", todo = "Put a ${craft.table.replace('_', ' ')} there",
+            "the ${craft.table.replace('_', ' ')} of $house is gone", told = true, advice = ". Put a new one there", brief = "the table is gone", todo = "Put a ${craft.table.replace('_', ' ')} there",
         )
         doing = "the ${at.title} makes ${product.words}"
         if (!isAt(world, table) { from -> world.placeFor(table, at.building.site, design, from) }) return
@@ -155,7 +157,8 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
             if (desk.lacking.isEmpty()) {
                 val enough = desk.readyInWarehouse()
                 if (enough.isEmpty()) waits("nobody needs anything that can be made here", brief = "nothing to make")
-                waits("there is nothing to make: the Warehouse has enough ${enough.inWords()}", brief = "store has enough")
+                val house = if (shared.colonies.hasSeveral(at.colony, WAREHOUSE)) "the Warehouses have" else "the Warehouse has"
+                waits("there is nothing to make: $house enough ${enough.inWords()}", brief = "store has enough")
             }
             waits("the work needs ${desk.lacking.toList().inWords()}, and nobody can spare any", brief = "no ${desk.lacking.first().words}")
         }

@@ -5,6 +5,7 @@ import graycolonycraft.colony.Colony
 import graycolonycraft.feature.LOOK_TICKS
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Shared
+import graycolonycraft.mine.workingLevel
 import org.bukkit.Material
 import java.util.UUID
 
@@ -22,6 +23,17 @@ internal class Demand private constructor(private val shared: Shared) {
     private val lists = HashMap<UUID, Seen>()
     private val lines = HashMap<UUID, Line>()
     private val trades = mutableListOf<Trade>()
+
+    /** What [trade] makes [what] for a colony. Its material is asked for once, however many huts could make it. */
+    private data class Work(val colony: UUID, val trade: String, val what: String)
+
+    /** The [hut] asks for the material of a [Work]. Since [quietSince] it has not looked at its list, as another one saw it at [seenAt] the last time. */
+    private class Claim(val hut: UUID, var quietSince: Int? = null, var seenAt: Int = 0)
+
+    private val claims = HashMap<Work, Claim>()
+
+    /** When each hut has looked at its list the last time. */
+    private val looks = HashMap<UUID, Int>()
 
     fun add(trade: Trade) {
         trades += trade
@@ -52,22 +64,36 @@ internal class Demand private constructor(private val shared: Shared) {
         return shared.wanted.toMake(colony).also { lists[colony.id] = Seen(it, now) }
     }
 
-    /** The building of this [trade], when somebody could work there. */
-    fun hutOf(colony: Colony, trade: Trade): Building? = shared.colonies.buildingsOf(colony).find { it.type == trade.type && it.isInUse }
+    /** The buildings of this [trade] where somebody could work, the oldest first. Each has its own recipes. */
+    fun hutsOf(colony: Colony, trade: Trade): List<Building> = shared.colonies.buildingsOf(colony).filter { it.type == trade.type && it.isInUse }
+
+    /** What has been taught in any hut of this [trade]: one that knows how to make something is enough. */
+    fun taughtIn(colony: Colony, trade: Trade): Set<String> = hutsOf(colony, trade).flatMapTo(HashSet(), shared.colonies::taughtIn)
+
+    /**
+     * The hut of this [trade] that the owner should teach something new, so that he is told of one only: the oldest with a worker and room for another
+     * recipe, else the oldest with room, else the oldest. Null: there is none.
+     */
+    fun hutToTeach(colony: Colony, trade: Trade): Building? {
+        val huts = hutsOf(colony, trade)
+        if (huts.size < 2) return huts.firstOrNull()
+        val withRoom = huts.filter { shared.colonies.taughtIn(it).size < trade.roomAt(it.workingLevel) }
+        return withRoom.find { shared.colonies.workerOf(it) != null } ?: withRoom.firstOrNull() ?: huts.first()
+    }
 
     /** Who could make [item], with its recipe, also when nobody has taught it. Null: there is no such building. */
     fun makerOf(colony: Colony, item: String): Pair<Trade, Recipe>? =
-        trades.firstNotNullOfOrNull { trade -> trade.recipeFor(item)?.let { trade to it } }?.takeIf { (trade, _) -> hutOf(colony, trade) != null }
+        trades.firstNotNullOfOrNull { trade -> trade.recipeFor(item)?.let { trade to it } }?.takeIf { (trade, _) -> hutsOf(colony, trade).isNotEmpty() }
 
     /** By which recipe somebody makes [type] here. Null: nobody does. */
     fun knownFor(colony: Colony, type: Material): Recipe? = makerOf(colony, type.key.key)?.takeIf { (trade, recipe) ->
-        val hut = hutOf(colony, trade)!!
-        recipe.key in shared.colonies.taughtIn(hut) && shared.colonies.workerOf(hut) != null
+        hutsOf(colony, trade).any { recipe.key in shared.colonies.taughtIn(it) && shared.colonies.workerOf(it) != null }
     }?.second
 
-    /** What is wanted of [trade] and it has not been taught, the most urgent first. */
+    /** What is wanted of [trade], no hut of it has been taught, and this [hut] should be, the most urgent first. See [hutToTeach]. */
     fun untaught(colony: Colony, trade: Trade, hut: Building, age: Int = SECOND): List<Recipe> {
-        val taught = shared.colonies.taughtIn(hut)
+        if (hutToTeach(colony, trade)?.id != hut.id) return emptyList()
+        val taught = taughtIn(colony, trade)
         return of(colony, age).mapNotNull { toTeachFor(trade, it, taught) }.distinct()
     }
 
@@ -75,8 +101,54 @@ internal class Demand private constructor(private val shared: Shared) {
     fun toTeachFor(trade: Trade, request: Request, taught: Collection<String>): Recipe? =
         trade.recipesFor(request).filter { it.precious == null }.takeIf { all -> all.none { it.key in taught } }?.firstOrNull()
 
+    // ---- Who asks for the material
+
+    /** The worker of [hut] looks at its list now. */
+    fun looks(hut: Building) {
+        looks[hut.id] = shared.plugin.server.currentTick
+    }
+
+    /**
+     * Whether [hut] is the one that asks for the material of [what], which several huts of the [trade] can make: else each of them would, and twice as much
+     * would be made or brought. The first one that lacks it does, until it [lets go][keepOnly] of it. Another one takes its place only when that one has not
+     * looked at its list for [QUIET] ticks while the other did: at night all rest, and in the morning it is the same one as before.
+     */
+    fun asksFor(colony: Colony, trade: Trade, hut: Building, what: String): Boolean {
+        val work = Work(colony.id, trade.type, what)
+        val claim = claims.getOrPut(work) { Claim(hut.id) }
+        if (claim.hut == hut.id) {
+            claim.quietSince = null
+            return true
+        }
+        val now = shared.plugin.server.currentTick
+        val other = hutsOf(colony, trade).find { it.id == claim.hut }
+        val isThere = other != null && shared.colonies.workerOf(other) != null
+        if (isThere && now - (looks[claim.hut] ?: now) <= AWAKE) {
+            claim.quietSince = null
+            return false
+        }
+        val since = claim.quietSince?.takeIf { now - claim.seenAt <= AWAKE } ?: now
+        claim.quietSince = since
+        claim.seenAt = now
+        if (isThere && now - since < QUIET) return false
+        claims[work] = Claim(hut.id)
+        return true
+    }
+
+    /** Of all that [hut] was to ask the material for it still needs only that of [whats]. */
+    fun keepOnly(hut: Building, whats: Set<String>) {
+        claims.entries.removeIf { (work, claim) -> claim.hut == hut.id && work.what !in whats }
+    }
+
+    /** False: another hut has taken the place of [hut] for one of [whats], so what it asks for is old. */
+    fun stillAsksFor(hut: Building, whats: Set<String>): Boolean = whats.all { what -> claims[Work(hut.colony, hut.type, what)]?.hut == hut.id }
+
     companion object {
         const val SECOND = 20
+
+        /** In ticks. Who works looks at its list more often than that, also when it has to wait for its turn. */
+        private const val AWAKE = 200
+        private const val QUIET = 600
         private var last: Demand? = null
 
         /** One for all features that run together. */

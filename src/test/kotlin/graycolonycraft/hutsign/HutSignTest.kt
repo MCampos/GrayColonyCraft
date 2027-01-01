@@ -288,6 +288,25 @@ internal class HutSignTest : ClaimTest() {
         assertEquals(1, newsOf(mill).count { "damaged" in it })
     }
 
+    @Test
+    fun `a second building of a kind gives both a number, and that is no news`() {
+        val first = new("sawmill")
+        stand(first)
+        first.at(first.blueprint!!.steps.last().cell).setType(Material.AIR, false)
+        tick(1300)
+        val news = newsOf(first)
+        assertEquals("The Sawmill is damaged: 1 block is missing", news.first())
+        assertEquals("Sawmill 1", linesOf(signOf(first)!!).first())
+        val second = new("sawmill", z = -80).copy(createdAt = first.createdAt.plusSeconds(5))
+        stand(second)
+        tick(1300)
+        assertEquals(news, newsOf(first).filterNot { "working here" in it })
+        assertEquals(listOf("Sawmill #1 1", "Sawmill #2 1"), listOf(first, second).map { linesOf(signOf(it)!!).first() })
+        open(signOf(second)!!)
+        assertEquals("Sawmill #2", titleOf())
+        assertTrue(pictures().any { (_, item) -> nameOf(item) == "Sawmill #2: recipes" }, "${pictures().map { nameOf(it.second) }}")
+    }
+
     // ---- The hand of a player
 
     @Test
