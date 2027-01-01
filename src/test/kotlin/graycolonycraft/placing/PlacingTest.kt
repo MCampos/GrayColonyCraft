@@ -38,6 +38,7 @@ import org.mockbukkit.mockbukkit.block.state.SignStateMock
 import org.mockbukkit.mockbukkit.entity.BlockDisplayMock
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
+import java.nio.file.Path
 import java.util.UUID
 import java.util.function.Consumer
 
@@ -124,6 +125,10 @@ class SeeingWorld(private val mock: ServerMock, private val ground: Int = 4) : W
     /** With true the server comes back when all is on the disk. */
     override fun save(flush: Boolean) = onSave(flush)
     var onSave: (Boolean) -> Unit = {}
+
+    /** Where its files are. Null: nowhere, as the mock has it. */
+    var folder: Path? = null
+    override fun getWorldPath(): Path = folder ?: super.getWorldPath()
 
     /** For how long it has gone on besides. */
     var passed = 0L

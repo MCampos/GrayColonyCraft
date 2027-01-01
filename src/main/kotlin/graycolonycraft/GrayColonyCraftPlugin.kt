@@ -38,6 +38,7 @@ import graycolonycraft.skill.ToolLimit
 import graycolonycraft.skill.toolLimitOf
 import graycolonycraft.skill.toolsLastFor
 import graycolonycraft.storage.SqliteColonyStorage
+import graycolonycraft.worlddata.WorldCopies
 import org.bukkit.World
 import org.bukkit.entity.LivingEntity
 import org.bukkit.plugin.IllegalPluginAccessException
@@ -54,13 +55,19 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
     private var builds: Builds? = null
     private var placing: Placing? = null
     private var population: Population? = null
+    private var copies: WorldCopies? = null
 
     /** The features that run. */
     private var running: List<Running> = emptyList()
 
     override fun onEnable() {
+        // Before anything reads the data of a world.
+        val copies = WorldCopies(this, ::autosaveTicks).also { it.start() }
+        this.copies = copies
+        server.pluginManager.registerEvents(copies, this)
         val service = openColonies()
         colonies = service
+        service?.let(copies::tellOwners)
         val holds = ChunkHolds(this)
         population = service?.let {
             Population(this, it, { running.flatMap { feature -> feature.activities } }) { colonist, name, place ->
@@ -140,6 +147,8 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         population = null
         colonies?.close()
         colonies = null
+        copies?.close()
+        copies = null
     }
 
     private fun citizensRuns() = server.pluginManager.isPluginEnabled(CITIZENS)
