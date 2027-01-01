@@ -1134,7 +1134,7 @@ internal class CouriersTest {
         counted()
         until("he waits for it") { "the courier brings it" in stateOf(kitchen) }
         stored { service.keepFood(colony, "beef", true, it) }
-        until("he does not want it any more") { "there is nothing that it can cook" in stateOf(kitchen) }
+        until("he does not want it any more") { "there is nothing to cook" in stateOf(kitchen) }
         ticks(300)
         isStuck = false
         ticks(1200)

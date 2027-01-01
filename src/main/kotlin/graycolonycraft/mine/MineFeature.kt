@@ -76,7 +76,7 @@ internal object MineFeature : Feature {
                 val toBring = miner.toBring ?: return emptyList()
                 val lacking = shared.wanted.lackingIn(colony, building, age = 100)
                 if (lacking.isNotEmpty() && lacking.none { it.nobody > 0 }) return emptyList()
-                return listOf(Call("Miner: no supports", "The miner digs no tunnel. ${miner.lacking}.", "Put $toBring into the Mine", stops = false))
+                return listOf(Call("Miner: no supports", "The miner cannot go on with the tunnel. ${miner.lacking}.", "Put $toBring into the Mine", stops = false))
             }
 
             override fun menu(colony: Colony) = crew.menu(colony) + menu.entries(colony) { miners[it.id] }

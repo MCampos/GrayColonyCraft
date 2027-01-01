@@ -48,7 +48,7 @@ internal fun String.inLines(): List<Component> =
 
 /** What is still missing of it, with the numbers. */
 internal fun Need.missingPicture(): ItemStack {
-    val special = if (special == 0) null else line("$special with a name or the like do not count")
+    val special = if (special == 0) null else line("Not counted, with a name or the like: $special")
     val lines = listOfNotNull(
         line("Needed: $needed"),
         line("In the chest: $inChest"),

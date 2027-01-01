@@ -140,7 +140,7 @@ internal class Way(val place: Location) {
                 } else {
                     val near = if (isNear) null else place.safePlace()
                     if (near == null) {
-                        whyNot = "it finds no way to its work on foot, and nobody is put there, because ${place.harmBeside()?.describe()} is right beside it"
+                        whyNot = "there is no way to the workplace on foot, and nobody can appear there, because ${place.harmBeside()?.describe()} is right beside it"
                         return Arrival.STUCK
                     }
                     isNear = true

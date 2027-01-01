@@ -229,7 +229,7 @@ class TownHallTest : HallTest() {
         tick(STEP * 2)
         assertEquals(NO_HUT, hallWaits())
         assertEquals(
-            "Building the Town Hall stopped after 1 of 223 steps: you cancelled it. The plugin removes none of the placed blocks. Break its " +
+            "Building the Town Hall stopped after 1 of 223 steps: you cancelled it. The blocks that are already placed stay there. Break its " +
                 "lectern to get the Town Hall back.",
             reply("colony build cancel"),
         )
@@ -296,7 +296,7 @@ class TownHallTest : HallTest() {
         orderHall()
         tick(STEP)
         val alone = menu()
-        assertEquals(Material.LECTERN to listOf("Owner: Player0", "Level: 1", "Centre: 100, 70, -19 in ${world.key}"), alone[0])
+        assertEquals(Material.LECTERN to listOf("Owner: Player0", "Level: 1", "Center: 100, 70, -19 in ${world.key}"), alone[0])
         assertEquals(listOf("Builder", "Colonist", "Colonist", "Colonist"), (2..5).map { alone[it]!!.second.first() })
         val names = colonies.colonistsOf(colonies.all().single()).map { it.name }
         assertEquals(names, (2..5).map { itemName(player.openInventory.topInventory.getItem(it)!!) })

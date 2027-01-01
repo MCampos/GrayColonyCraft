@@ -62,7 +62,7 @@ internal class Farmer(
 ) : Labourer(at) {
     override val tool = Tool.HOE
 
-    override var doing = "the farmer looks at its field"
+    override var doing = "the farmer checks the field"
         private set
 
     /** So many places are empty because there are no seeds. */
@@ -91,7 +91,7 @@ internal class Farmer(
     private var field: Pair<Blueprint, List<BlockPosition>>? = null
 
     override fun work(world: World, owner: Player) {
-        val design = at.building.blueprint ?: throw Waits("this version of the plugin does not know its building", ticks = Waits.SLOW)
+        val design = at.building.blueprint ?: throw Waits("this version of the plugin does not know the building", ticks = Waits.SLOW)
         val now = at.plugin.server.currentTick
         leftAlone.values.removeIf { it <= now }
         val field = fieldIn(design)
@@ -137,12 +137,12 @@ internal class Farmer(
     private fun nothingToDo(grows: Boolean, barrel: Store, ticks: Int): Waits = when {
         awaitsSeeds && !grows -> awaits("seeds", ticks)
         lacking > 0 && !grows ->
-            Waits("it needs seeds in ${barrel.name}", told = true, ticks = ticks, advice = ": wheat seeds, carrots, potatoes or beetroot seeds", brief = "no seeds", todo = "Put seeds into $house")
+            Waits("there are no seeds in ${barrel.name}", told = true, ticks = ticks, advice = ". Wheat seeds, carrots, potatoes or beetroot seeds will do", brief = "no seeds", todo = "Put seeds into $house")
         leftAlone.isNotEmpty() ->
-            Waits("its work is refused at ${leftAlone.size} places of the field, by another plugin or a protected area", told = true, ticks = ticks)
-        lacking > 0 -> Waits("the crops grow, and $lacking places are empty because it has no more seeds", ticks = ticks)
-        grows -> Waits("the crops grow", ticks = ticks, brief = "crops are growing")
-        else -> Waits("there is no earth in its field that it can sow", told = true, ticks = ticks)
+            Waits("another plugin or a protected area does not allow work on ${leftAlone.size} of the blocks of the field", told = true, ticks = ticks)
+        lacking > 0 -> Waits("the crops are growing, but the field needs $lacking more seeds", ticks = ticks)
+        grows -> Waits("the crops are growing", ticks = ticks, brief = "crops are growing")
+        else -> Waits("there is no soil in the field to plant on", told = true, ticks = ticks)
     }
 
     // ---- The field
@@ -197,7 +197,7 @@ internal class Farmer(
 
     /** Breaks the ice where the water of the farm has frozen, before the plugin kept it from that. As in the game, water is left. */
     private fun thaw(world: World, owner: Player, place: BlockPosition) {
-        doing = "the farmer breaks the ice on its water"
+        doing = "the farmer breaks the ice on the water"
         val ice = world.blockAt(place)
         if (!breaks(ice)) return
         var refused: String? = null
@@ -267,7 +267,7 @@ internal class Farmer(
 
     /** All of the farm's own ones, and only those. */
     private fun barrel(world: World): Store {
-        val barrel = at.stores.ownOf(world, at.building, "the barrel of the farm") ?: throw Waits("its farm has no barrel", ticks = Waits.SLOW)
+        val barrel = at.stores.ownOf(world, at.building, "the barrel of the farm") ?: throw Waits("the farm has no barrel", ticks = Waits.SLOW)
         barrel.whyNot?.let { throw Waits(it, told = true) }
         return barrel
     }
@@ -306,10 +306,10 @@ internal class Farmer(
         if (place == null) {
             val tooMany = Crop.entries.map { it.seed }.find { barrel.count(it.key.key) > sowing }
             if (tooMany != null && hands.contents.keys.none(store::hasRoom)) {
-                val seeds = tooMany.key.key.replace('_', ' ')
+                val seeds = tooMany.key.key.replace('_', ' ').let { if (it.endsWith("s")) it else if (it.endsWith("o")) "${it}es" else "${it}s" }
                 // With a warehouse, full or not in use now, the name of the store says so.
-                val advice = ". Take some of them out" + if (store.name == at.stores.ownOf(world, at.building)?.name) ", or build a warehouse" else ""
-                throw full(store, "${store.name} is full, with more $seeds than it needs", advice)
+                val advice = ". Take some of them out" + if (store.name == at.stores.ownOf(world, at.building)?.name) ", or build a Warehouse" else ""
+                throw full(store, "${store.name} is full, with more $seeds than the farm needs", advice)
             }
             deliver(world, store)
             return

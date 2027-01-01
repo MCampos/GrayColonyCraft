@@ -236,7 +236,7 @@ class RepairsTest : UpgradeTest() {
         assertTrue(inside(barrel).isEmpty)
         assertTrue(inside(at(0, 0, 0)).contains(Material.DIAMOND, 2))
         assertEquals(1 to BuildingState.FINISHED, depot.run { level to state })
-        assertTrue("Your Depot is repaired. 1 place has something else and stays as it is." in drain())
+        assertTrue("Your Depot is repaired. 1 spot has a different block and stays as it is." in drain())
     }
 
     @Test
@@ -417,7 +417,7 @@ class RepairsTest : UpgradeTest() {
         assertNull(builds.repairRefusal(world, depot))
         repair()
         val depot = this.depot
-        assertEquals("The Depot is being repaired already.", builds.repairRefusal(world, depot))
+        assertEquals("The Depot is already being repaired.", builds.repairRefusal(world, depot))
         val old = depot.copy(id = UUID.randomUUID(), type = "hut", state = BuildingState.FINISHED)
         val far = depot.copy(id = UUID.randomUUID(), state = BuildingState.FINISHED, corner = depot.corner.copy(x = 5000))
         var stored = 0
@@ -465,7 +465,7 @@ class RepairsTest : UpgradeTest() {
         click("Repairs")
         assertTrue(player.openInventory.topInventory.holder is ClickMenu)
         val words = words("Depot, level 1")
-        for (part in listOf("3 blocks are missing.", "1 barrel, there: 0", "2 oak planks, there: 1", "1 place has something else and stays as it is.", "What you have taken out yourself")) {
+        for (part in listOf("3 blocks are missing.", "1 barrel, in store: 0", "2 oak planks, in store: 1", "1 spot has a different block and stays as it is.", "Blocks that you have taken out yourself")) {
             assertTrue(part in words, words)
         }
         assertTrue(words.endsWith("Click to order the repair."), words)

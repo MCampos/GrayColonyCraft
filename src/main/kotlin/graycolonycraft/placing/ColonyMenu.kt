@@ -57,7 +57,7 @@ internal class ColonyMenu(
         menu = server.createInventory(this, firstNeed + if (needs.isEmpty()) 0 else rowsFor(needs.size), text(colony.name))
 
         val owner = server.getOfflinePlayer(colony.owner).name ?: "unknown"
-        val about = listOf("Owner: $owner", "Level: ${colony.level}", "Centre: ${colony.centre.describe()}")
+        val about = listOf("Owner: $owner", "Level: ${colony.level}", "Center: ${colony.centre.describe()}")
         menu.setItem(0, picture(Material.LECTERN, colony.name, about.map { line(it) }))
         // No heads: for those the client or the server would ask for a skin.
         val colonists = colonies.jobsOf(colony)

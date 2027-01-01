@@ -47,7 +47,7 @@ import java.util.UUID
 private const val STANDARD = BUTTON_STYLES
 private const val MEDIEVAL = BUTTON_STYLES + 1
 private const val NORDIC = BUTTON_STYLES + 2
-private const val PICKED = "New buildings are now shown in the style Nordic first. Buildings that stand keep theirs."
+private const val PICKED = "New buildings are now shown in the style Nordic first. Existing buildings keep theirs."
 
 /** The styles in the menu of the outline and on the page of the Town Hall, through the whole plugin. */
 class StyleMenuTest : HallTest() {
@@ -121,7 +121,7 @@ class StyleMenuTest : HallTest() {
         val seen = outline()
         val cost = material()
         press(BUTTON_CONFIRM)
-        assertTrue(answer().startsWith("The Residence goes up behind its chest at 100, 70, -19"))
+        assertTrue(answer().startsWith("The Residence is being built behind its chest at 100, 70, -19"))
         val home = colonies.buildingsOf(colony).last()
         assertEquals("residence" to "medieval", home.type to home.style)
         cost.forEach { (type, count) -> assertTrue(hutChest().addItem(ItemStack.of(type, count)).isEmpty()) }
@@ -190,7 +190,7 @@ class StyleMenuTest : HallTest() {
         press(BUTTON_CONFIRM)
         assertTrue(next(player).startsWith("Your colony \"Colony of Player0\" is founded."))
         val answer = next(player)
-        assertTrue(answer.startsWith("The Town Hall goes up behind its lectern") && answer.contains("Use the lectern to see how far it is."), answer)
+        assertTrue(answer.startsWith("The Town Hall is being built behind its lectern") && answer.contains("Use the lectern to see the progress."), answer)
         assertEquals("nordic", colonies.buildingsOf(colony).single().style)
         use(spot)
         assertTrue(menu.holder is ColonyMenu)
@@ -201,7 +201,7 @@ class StyleMenuTest : HallTest() {
         found()
         show(hut)
         press(MEDIEVAL)
-        assertEquals("This takes one Builder's Hut from you. Below is what you then put into its chest.", confirmSays())
+        assertEquals("This uses up one Builder's Hut. Below is what you have to put into its chest afterwards.", confirmSays())
         press(BUTTON_CONFIRM)
         assertTrue("Put the material into the chest." in next(player))
     }
@@ -259,7 +259,7 @@ class StyleMenuTest : HallTest() {
         orderHall()
         openPage()
         assertEquals(listOf("Standard", "Medieval", "Nordic"), menu.contents.filterNotNull().map(::name))
-        val rule = "New buildings are shown in it first. Buildings that stand keep theirs, also when they are upgraded."
+        val rule = "New buildings are shown in this style first. Existing buildings keep theirs, even when they are upgraded."
         assertEquals("$rule The style of your colony", words(0))
         assertEquals("$rule Click to pick it", words(2))
         click("Nordic")
@@ -310,7 +310,7 @@ class StyleMenuTest : HallTest() {
         player.closeInventory()
         lookFrom(110, 70, -32, 0f)
         show(Pump.level1, world.getBlockAt(110, 70, -30))
-        assertEquals("The Pump is not there in the style of your colony, Nordic. Picked", words(STANDARD))
+        assertEquals("There is no Pump in the style of your colony, Nordic. Picked", words(STANDARD))
         assertNull(menu.getItem(MEDIEVAL))
         assertNull(menu.getItem(NORDIC))
         assertEquals(Pump.level1.parts.size, countShown())
@@ -341,7 +341,7 @@ class StyleMenuTest : HallTest() {
         found()
         show(residence)
         assertEquals(if (warns) "There is no water near." else "", yellow())
-        assertTrue(confirmSays().startsWith("This takes one Residence from you. "))
+        assertTrue(confirmSays().startsWith("This uses up one Residence. "))
         assertEquals(if (warns) confirmSays().substringBefore(" There is no water near.") + " There is no water near." else confirmSays(), confirmSays())
         // Asked again for what is shown now, and not in between.
         val asked = warner.asked.size
@@ -394,7 +394,7 @@ class StyleMenuTest : HallTest() {
         show(large, spot)
         assertEquals(listOf("Standard", "Medieval", "Nordic"), (9 until 18).mapNotNull(menu::getItem).map(::name))
         assertEquals(large.parts.size, countShown())
-        assertEquals("This takes one Farm from you. Below is what it costs, out of the chest of your Builder's Hut.", confirmSays())
+        assertEquals("This uses up one Farm. Below is what it costs, paid from the chest of your Builder's Hut.", confirmSays())
         press(BUTTON_CONFIRM)
         assertTrue(next(player).startsWith("The Farm goes up"))
         assertEquals(listOf(Styles.SMALL, Blueprint.STYLE), colonies.buildingsOf(colony).map { it.style })
@@ -402,7 +402,7 @@ class StyleMenuTest : HallTest() {
         // Another large one may stand beside it: there may be 8, see NumbersTest.
         lookFrom(100, 70, -21, 180f)
         show(large, world.getBlockAt(100, 70, -23))
-        assertTrue(confirmSays().startsWith("This takes one Farm from you."), confirmSays())
+        assertTrue(confirmSays().startsWith("This uses up one Farm."), confirmSays())
     }
 
     @Test

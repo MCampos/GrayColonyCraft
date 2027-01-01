@@ -265,7 +265,7 @@ class BuilderTest {
     }
 
     private fun assertWaits(reason: String) {
-        assertEquals("The hut waits: $reason. It goes on by itself as soon as it can.", said())
+        assertEquals("The hut waits: $reason. Work goes on by itself as soon as possible.", said())
         assertNull(said())
     }
 

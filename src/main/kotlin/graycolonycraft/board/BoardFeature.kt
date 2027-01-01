@@ -221,9 +221,9 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         if (building.type != STATUS_BOARD) return null
         val board = shared.colonies.all().find { it.id == building.colony }?.let(::boardOf)?.takeIf { it.isLoaded } ?: return "nobody is near to read it"
         val gone = (board.front + board.back).filter { board.block(it).getState(false) !is Sign }
-        if (gone.isEmpty()) return "it says what goes on in the colony"
+        if (gone.isEmpty()) return "it shows what is going on in the colony"
         val at = board.building.site.at(gone.first())
-        return "signs that are gone: ${gone.size}. Put them there again, the first one at ${at.x}, ${at.y}, ${at.z}"
+        return "missing signs: ${gone.size}. Please put them back, the first one at ${at.x}, ${at.y}, ${at.z}"
     }
 
     /** Nobody works while the plugin is off. */

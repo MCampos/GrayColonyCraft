@@ -171,10 +171,10 @@ internal fun inPlainWords(why: String): Pair<String, String> = when {
     why.startsWith(TOO_CLOSE) -> "stands too close to a building" to "stand too close to a building"
     why.startsWith("bee_nest") -> "has a bee nest" to "have a bee nest"
     why == TOO_LARGE -> "is too large" to "are too large"
-    why == PROTECTED -> "may not be felled there" to "may not be felled there"
+    why == PROTECTED -> "is in a protected place" to "are in a protected place"
     why == NO_WAY -> "cannot be reached" to "cannot be reached"
     why == AT_LOGS || why == NO_TRUNK -> "may be part of a building" to "may be part of a building"
-    else -> "has something at it that somebody may have built" to "have something at them that somebody may have built"
+    else -> "has something attached that somebody may have built" to "have something attached that somebody may have built"
 }
 
 /** Whether something is at [log] now that did not grow there, while the tree of this [kind] that begins at [floor] is felled. */

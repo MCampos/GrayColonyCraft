@@ -221,7 +221,7 @@ class WorkMenuTest : HallTest() {
         val mine = colonies.buildingsOf(colony).single { it.type == "mine" }
         assertNull(colonies.send(people.getValue(fisher), mine, people.getValue(miner)))
         click(farmer)
-        assertEquals("$miner does not work there any more. Please choose again.", answer())
+        assertEquals("$miner no longer works there. Please choose again.", answer())
         assertEquals(farmer, who("farm"))
         click("Cookhouse, level 1")
         val slots = listOf(farmer, miner).map { one -> menu.contents.indexOfFirst { it != null && name(it) == one } }

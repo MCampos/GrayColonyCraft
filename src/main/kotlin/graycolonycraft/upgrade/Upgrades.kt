@@ -56,12 +56,12 @@ internal class Upgrades(private val shared: Shared) : Running {
         val icon = Blueprints.all[building.type]?.core?.let { Material.matchMaterial(it.item) } ?: Material.OAK_DOOR
         val title = builds.title(building)
         if (building.isUpgraded) {
-            val lines = "It goes up to level ${building.level}: ${builds.state(building)}. /colony build cancel stops what the builder builds now."
+            val lines = "Going up to level ${building.level}: ${builds.state(building)}. /colony build cancel stops the builder's current work."
             return MenuEntry(picture(icon, "$title, level ${building.level - 1}", lines.inLines()))
         }
         val name = "$title, level ${building.level}"
         if (building.state == BuildingState.UNDER_REPAIR) {
-            val lines = "It is ${builds.state(building)}. It can go up when that is done. /colony build cancel stops what the builder builds now."
+            val lines = "It is ${builds.state(building)}. It can be upgraded when that is done. /colony build cancel stops the builder's current work."
             return MenuEntry(picture(icon, name, lines.inLines()))
         }
         val lower = building.blueprint
@@ -109,9 +109,9 @@ internal class Upgrades(private val shared: Shared) : Running {
         val ordered = building.copy(level = higher.level, state = BuildingState.UNDER_CONSTRUCTION)
         val needs = world?.let { builds.needs(it, ordered) } ?: return emptyList()
         val costs = needs.map {
-            line("${it.needed} ${it.item.replace('_', ' ')}, there: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
+            line("${it.needed} ${it.item.replace('_', ' ')}, in store: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
         }
-        return "Level ${higher.level} costs, and what of it is there:".inLines() + costs + "What is taken down for it goes to the store.".inLines()
+        return "Level ${higher.level} costs, and what is already in store:".inLines() + costs + "Anything taken down for it goes into the store.".inLines()
     }
 
     private fun clicked(player: Player, colony: Colony, shown: Building, choice: Choice) {
@@ -129,7 +129,7 @@ internal class Upgrades(private val shared: Shared) : Running {
         if (server.currentTick - choice.tick < DOUBLE_CLICK_TICKS) return
         choice.building = null
         builds.upgrade(world!!, building, player::refuse) { job ->
-            val words = "The ${builds.title(building)} goes up to level ${building.level + 1}: ${job.outlook()}"
+            val words = "The ${builds.title(building)} is being upgraded to level ${building.level + 1}: ${job.outlook()}"
             player.sendMessage(text(words, NamedTextColor.GREEN))
         }
     }
@@ -151,7 +151,7 @@ internal class Upgrades(private val shared: Shared) : Running {
             else -> listOf(hall to next, hut to next)
         }
         val (first, level) = needed.find { (design, level) -> reached(colony, design) < level } ?: return null
-        return "First the ${first.title} has to be at level $level."
+        return "The ${first.title} has to reach level $level first."
     }
 
     /** The highest finished level of this [design] in the colony, 0 without one. */

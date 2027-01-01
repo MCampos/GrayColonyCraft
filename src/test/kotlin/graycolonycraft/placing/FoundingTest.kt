@@ -47,8 +47,8 @@ class FoundingTest : HallTest() {
         use()
         assertEquals(224, countShown())
         assertEquals(
-            "This founds your colony \"Colony of Player0\", with its centre here. This takes one Town Hall from you. Below is what " +
-                "it costs, out of the chest of your Builder's Hut.",
+            "This founds your colony \"Colony of Player0\", with its center here. This uses up one Town Hall. Below is what " +
+                "it costs, paid from the chest of your Builder's Hut.",
             confirmSays(),
         )
         assertEquals(
@@ -62,15 +62,15 @@ class FoundingTest : HallTest() {
         assertNotPlaced()
 
         val (founded, colonists, rename) = next(player).split("\n")
-        assertEquals("Your colony \"Colony of Player0\" is founded. Centre: 100, 70, -19 in ${world.key}.", founded)
+        assertEquals("Your colony \"Colony of Player0\" is founded. Center: 100, 70, -19 in ${world.key}.", founded)
         // Whoever suits it best builds.
         assertTrue(Regex("Colonists: [A-Z][a-z]+(, [A-Z][a-z]+){3}").matches(colonists.replaceFirst(" (builder)", "")) && " (builder)" in colonists, colonists)
         assertEquals("To give it another name: /colony rename <name>", rename)
         val message = next(player)
         assertEquals(
-            "The Town Hall goes up behind its lectern at 100, 70, -19 in ${world.key}: 223 steps, about 7 min 26 s. It waits while you " +
+            "The Town Hall is being built behind its lectern at 100, 70, -19 in ${world.key}: 223 steps, about 7 min 26 s. Work stops while you " +
                 "are offline or far away. Nobody is seen building it, because the plugin Citizens is not running here. The material comes " +
-                "out of the chest of your Builder's Hut, which is built first. Use the lectern to see how far it is. /colony build cancel " +
+                "from the chest of your Builder's Hut, which is built first. Use the lectern to see the progress. /colony build cancel " +
                 "stops it; then break the lectern to get the block back.",
             message,
         )
@@ -173,7 +173,7 @@ class FoundingTest : HallTest() {
             "not loaded" -> "This place is not loaded yet. Please try again."
             else -> "The Town Hall cannot be put down: another plugin or a protected area refuses the block at 100, 70, -19."
         }
-        assertEquals("Its Town Hall is not put down: $reason $NOTHING_TAKEN You can place it anywhere in your claim.", said())
+        assertEquals("The Town Hall was not placed: $reason $NOTHING_TAKEN You can place it anywhere in your claim.", said())
         if (what == "not loaded") assertFalse(world.isChunkLoaded(5, -1))
         world.loadChunk(5, -1)
         assertEquals(Material.AIR, spot.type)
@@ -189,7 +189,7 @@ class FoundingTest : HallTest() {
         confirm(at = spot.getRelative(0, 0, -10))
         assertTrue(next(player).startsWith("The Town Hall goes up"))
         val info = reply("colony info")
-        assertTrue("\nCentre: 100, 70, -19 in " in info && "- Town Hall, level 1, at 98, 70, -26" in info, info)
+        assertTrue("\nCenter: 100, 70, -19 in " in info && "- Town Hall, level 1, at 98, 70, -26" in info, info)
     }
 
     @Test
@@ -312,12 +312,12 @@ class FoundingTest : HallTest() {
         val at = world.getBlockAt(100 + 2 * look.dx, 70, -21 + 2 * look.dz)
         player.inventory.setItemInMainHand(BuildingItem.of(hall))
         use(at.getRelative(BlockFace.DOWN))
-        assertEquals("This takes one Town Hall from you. Below is what it costs, out of the chest of your Builder's Hut.", confirmSays())
+        assertEquals("This uses up one Town Hall. Below is what it costs, paid from the chest of your Builder's Hut.", confirmSays())
         val lectern = shown().single { it.block.material == Material.LECTERN }
         press(BUTTON_CONFIRM)
         assertTrue(next(player).startsWith("The Town Hall goes up"))
         assertEquals(lectern.location, at.location)
         assertEquals(lectern.block, at.blockData)
-        assertTrue("Colony \"Alpha\"\nLevel: 1\nCentre: 100, 70, -21 in" in reply("colony info"))
+        assertTrue("Colony \"Alpha\"\nLevel: 1\nCenter: 100, 70, -21 in" in reply("colony info"))
     }
 }

@@ -246,14 +246,14 @@ class ColonyService(
         val colony = all().find { it.id == who.colony }
         val now = buildings.find { it.id == place.id && it.colony == who.colony && it.isInUse }
         val job = now?.let { Features.workplaces[it.type]?.job }
-        if (colony == null || colonists.none { it.id == who.id }) return "${who.name} is not there any more."
+        if (colony == null || colonists.none { it.id == who.id }) return "${who.name} is no longer in the colony."
         if (now == null || job == null) return "Nobody can work there now: the building is not in use."
-        if (job == Job.BUILDER || lifeOf(who).job == Job.BUILDER.id) return "The builder stays where he is: there is only one, and nothing goes up without him."
+        if (job == Job.BUILDER || lifeOf(who).job == Job.BUILDER.id) return "The builder stays: there is only one, and nothing gets built without them."
         if (lifeOf(who).childSince != null) return "${who.name} is still a child and cannot work yet."
         val there = workersOf(now)
-        if (there.any { it.id == who.id }) return "${who.name} works there already."
-        val other = insteadOf?.let { shown -> there.find { it.id == shown.id } ?: return "${shown.name} does not work there any more. Please choose again." }
-        if (other == null && there.size >= now.posts) return "Somebody works there by now. Please choose again."
+        if (there.any { it.id == who.id }) return "${who.name} already works there."
+        val other = insteadOf?.let { shown -> there.find { it.id == shown.id } ?: return "${shown.name} no longer works there. Please choose again." }
+        if (other == null && there.size >= now.posts) return "Somebody else has taken that job in the meantime. Please choose again."
         listOfNotNull(who, other).forEach(leaving)
         val before = lifeOf(who)
         set(

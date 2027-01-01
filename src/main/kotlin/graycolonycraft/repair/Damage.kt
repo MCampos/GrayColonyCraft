@@ -43,6 +43,6 @@ internal fun missingBlocks(count: Int) = if (count == 1) "1 block is missing" el
 /** What the owner reads about the [Damage.others], or null. */
 internal fun wordsOfOthers(others: Int): String? = when (others) {
     0 -> null
-    1 -> "1 place has something else and stays as it is."
-    else -> "$others places have something else and stay as they are."
+    1 -> "1 spot has a different block and stays as it is."
+    else -> "$others spots have different blocks and stay as they are."
 }

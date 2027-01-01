@@ -188,7 +188,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
             for ((id, who) in last.workers - now.workers.keys) news += if (id in alive) "${who.name} stopped working here" else "${who.name} died"
             for ((id, who) in now.workers) {
                 val then = last.workers[id]
-                if (then == null) news += "${who.name} started to work here"
+                if (then == null) news += "${who.name} started working here"
                 else if (then.skill == who.skill && who.level > then.level) news += "${who.name}${Notebook.REACHED}${who.skill} level ${who.level}"
             }
             (now.recipes - last.recipes).mapTo(news) { "Recipe taught: ${nameOf(it)}" }
@@ -336,7 +336,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         if (workers.isEmpty()) return Mood.NEEDS_OWNER to Entry("Needs a worker", "Needs you")
         matters.firstOrNull()?.let { return Mood.COULD_DO to of(it) }
         val lacking = shared.wanted.lackingIn(colony, building, age = LOOK_TICKS.toInt()).find { it.nobody > 0 }
-        if (lacking != null) return Mood.COULD_DO to Entry("No ${lacking.request.item.replace('_', ' ')}", "Lacks something")
+        if (lacking != null) return Mood.COULD_DO to Entry("No ${lacking.request.item.replace('_', ' ')}", "Needs something")
         val who = workers.first()
         val work = shared.workNow(who)
         val job = Features.workplaces.getValue(building.type).job
@@ -365,7 +365,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
     private fun withoutPlace(colony: Colony) = colonies.buildingsOf(colony).filter { tracks[it.id]?.hasNoPlace == true }.map(shared.builds::title)
 
     private fun noPlace(colony: Colony): String? = withoutPlace(colony).ifEmpty { return null }
-        .let { "No room for a sign outside: ${it.joinToString()}. Clear a place beside the door, and it comes by itself." }
+        .let { "No room for a sign outside: ${it.joinToString()}. Clear some space beside the door, and the sign will appear by itself." }
 
     override fun info(colony: Colony): List<String> = listOfNotNull(noPlace(colony))
 

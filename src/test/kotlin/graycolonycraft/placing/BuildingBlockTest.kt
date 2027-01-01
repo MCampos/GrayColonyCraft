@@ -44,9 +44,9 @@ import kotlin.io.path.writeBytes
 import kotlin.io.path.writeText
 
 private const val BACK = " Break its chest to get the Builder's Hut back."
-private const val KEPT = " The plugin removes none of the placed blocks."
+private const val KEPT = " The blocks that are already placed stay there."
 private const val OFF = "Nothing is built: the colony database cannot be used. Please tell an administrator."
-private const val STAYS = "Its chest stays, and cannot be broken before the next start of the server: only then is it known " +
+private const val STAYS = "Its chest stays, and cannot be broken until the server has restarted: only then is it known " +
     "whether a building belongs to it."
 
 /** From the confirm on: the item, the chest in the world, its contents, and the way back. */
@@ -112,7 +112,7 @@ class BuildingBlockTest : PlacingTest() {
         assertEquals(0, carried())
         val message = next(player)
         assertTrue(
-            message.startsWith("The Builder's Hut goes up behind its chest at ${spot.x}, 70, ${spot.z} in ${world.key}: 75 steps, about 2 min 30 s."),
+            message.startsWith("The Builder's Hut is being built behind its chest at ${spot.x}, 70, ${spot.z} in ${world.key}: 75 steps, about 2 min 30 s."),
             message,
         )
         supply(spot)
@@ -622,7 +622,7 @@ class BuildingBlockTest : PlacingTest() {
         }
         val joining = what.split(' ')[1]
         assertTrue(place(joining).isCancelled)
-        assertEquals("No other chest can join the one of the Builder's Hut. Leave a block between them.", said())
+        assertEquals("This chest would join up with the one of the Builder's Hut. Leave a block between them.", said())
         assertFalse(place(if (joining == "left") "right" else "left").isCancelled)
         assertFalse(place("single").isCancelled)
         assertNull(said())

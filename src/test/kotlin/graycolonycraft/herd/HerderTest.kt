@@ -342,7 +342,7 @@ internal class HerderTest {
         seconds(60)
         assertFalse(own.isLoveMode || other.isLoveMode, state)
         assertEquals(16, inBarrel(Material.WHEAT))
-        val asks = "there are not two cows in its pen" in state
+        val asks = "there are fewer than two cows in the pen" in state
         assertEquals(why != "young", asks, state)
         assertEquals(asks, running.workOf(service.workerOf(hut)!!)?.needs?.todo == "Bring two cows into the pen")
     }
@@ -668,7 +668,7 @@ internal class HerderTest {
         // The open page follows what is stored.
         entry().at(0)!!(player)
         entry()
-        assertTrue("is being switched on" in words(), words())
+        assertTrue("being switched on" in words(), words())
         eventually("it is stored") { service.maySlaughterIn(hut) }
         assertTrue("Slaughter: ON" in words(), words())
         entry().at(0)!!(player)
@@ -677,7 +677,7 @@ internal class HerderTest {
         storage.failsToSwitch = true
         entry().at(0)!!(player)
         entry()
-        assertTrue("is being switched on" in words(), words())
+        assertTrue("being switched on" in words(), words())
         assertTrue(service.slaughtersIn(hut))
         assertFalse(service.maySlaughterIn(hut))
         eventually("it is taken back") { !service.slaughtersIn(hut) }
@@ -696,14 +696,14 @@ internal class HerderTest {
         service.remove(hut) {}
         eventually("the hut is gone") { service.buildingsOf(colony).none { it.id == hut.id } }
         old.at(0)!!(player)
-        assertTrue("not there any more" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
+        assertTrue("no longer there" in PlainTextComponentSerializer.plainText().serialize(player.nextComponentMessage()!!))
         assertEquals(emptyList<Any>(), running.menu(colony))
     }
 
     @Test
     fun `nobody dies while something lies in the pen that it cannot get to`() {
         begin(Kind.COWS, feed = 0)
-        until("it waits") { "there are not two cows" in state }
+        until("it waits") { "there are fewer than two cows" in state }
         val beef = world.dropItem(place(2, 5), ItemStack.of(Material.BEEF))
         beef.persistentDataContainer.set(NamespacedKey("graycolonycraft", "loose"), PersistentDataType.INTEGER, 0)
         until("it is in the pen") { body?.at?.let(::isInPen) == true }
@@ -954,7 +954,7 @@ internal class HerderTest {
             assertFalse(isInPen(body!!.at!!))
         }
         assertTrue((gate.blockData as Gate).isOpen)
-        assertTrue("the gate of its pen is open" in state, state)
+        assertTrue("the gate of the pen is open" in state, state)
         assertTrue(two.none { it.isLoveMode })
         val calf = animal(0, 0)
         player.location = place(0, -12)
@@ -970,10 +970,10 @@ internal class HerderTest {
     fun `in a pen that is open or that hurts it breeds nothing, and the owner reads why`(what: String) {
         begin(Kind.COWS)
         val (where, type, says) = when (what) {
-            "a gap" -> Triple(place(-4, 3), Material.AIR, "the fence of its pen is open")
-            "a gap above" -> Triple(place(-4, 3).add(0.0, 1.0, 0.0), Material.AIR, "the fence of its pen is open")
-            "another gate" -> Triple(place(-4, 3), Material.OAK_FENCE_GATE, "the fence of its pen is open")
-            "no gate" -> Triple(place(0, 0), Material.AIR, "the fence of its pen is open")
+            "a gap" -> Triple(place(-4, 3), Material.AIR, "the fence of the pen is open")
+            "a gap above" -> Triple(place(-4, 3).add(0.0, 1.0, 0.0), Material.AIR, "the fence of the pen is open")
+            "another gate" -> Triple(place(-4, 3), Material.OAK_FENCE_GATE, "the fence of the pen is open")
+            "no gate" -> Triple(place(0, 0), Material.AIR, "the fence of the pen is open")
             "fire" -> Triple(place(1, 5), Material.FIRE, "fire at")
             "magma" -> Triple(place(1, 5).subtract(0.0, 1.0, 0.0), Material.MAGMA_BLOCK, "magma block at")
             else -> Triple(place(0, 1), Material.STONE, "right behind the gate")

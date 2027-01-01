@@ -35,20 +35,20 @@ private class StylePage(private val shared: Shared) : Running {
     private fun entry(colony: Colony, style: Style): MenuEntry {
         val isPicked = colonies.styleOf(colony) == style.id
         val state = if (isPicked) line("The style of your colony", NamedTextColor.GREEN) else line("Click to pick it", NamedTextColor.YELLOW)
-        val lines = "New buildings are shown in it first. Buildings that stand keep theirs, also when they are upgraded.".inLines() + state
+        val lines = "New buildings are shown in this style first. Existing buildings keep theirs, even when they are upgraded.".inLines() + state
         return MenuEntry(picture(Material.matchMaterial(style.block)!!, style.title, lines)) { player -> pick(player, colony, style) }
     }
 
     private fun pick(player: Player, shown: Colony, style: Style) {
         // It may have changed since the picture was drawn.
-        val colony = colonies.ownedBy(player.uniqueId)?.takeIf { it.id == shown.id } ?: return player.refuse("This is not your colony any more.")
+        val colony = colonies.ownedBy(player.uniqueId)?.takeIf { it.id == shown.id } ?: return player.refuse("This is no longer your colony.")
         if (colonies.styleOf(colony) == style.id) return
         colonies.restyle(colony, style.id) { result ->
             // The one who is there now: after leaving and coming back it is another object.
             val now = shared.plugin.server.getPlayer(colony.owner) ?: return@restyle
             when (result) {
                 StoreResult.STORED -> {
-                    val words = "New buildings are now shown in the style ${style.title} first. Buildings that stand keep theirs."
+                    val words = "New buildings are now shown in the style ${style.title} first. Existing buildings keep theirs."
                     now.sendMessage(text(words, NamedTextColor.GREEN))
                 }
                 StoreResult.FAILED -> now.refuse("The style could not be saved, so nothing has changed. Please try again later.")

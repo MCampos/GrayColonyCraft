@@ -69,9 +69,9 @@ import java.util.logging.Level
 import java.util.logging.LogRecord
 
 private const val START = "the lumberjack waits: "
-private const val NO_TREE = "${START}there is no grown tree that it may fell within 32 blocks of its hut"
-private const val RUN_OUT = "The lumberjack waits: there is no grown tree that it may fell within 32 blocks of its hut. The saplings have to grow " +
-    "first; more trees near the hut give it more to do. It goes on by itself as soon as it can."
+private const val NO_TREE = "${START}there is no grown tree to cut down within 32 blocks of the hut"
+private const val RUN_OUT = "The lumberjack waits: there is no grown tree to cut down within 32 blocks of the hut. Saplings need time to grow, " +
+    "so more trees near the hut mean less waiting. Work goes on by itself as soon as possible."
 
 /**
  * The hut of the first colony reaches from x = -6 to 0 and z = 0 to 5, with its chest at -1, 70, 0. The trees are put to the east of it. The
@@ -347,7 +347,7 @@ internal class LumberjackTest {
         val far = world.growTree(25, 3)
         val near = world.growTree(10, 3, TreeKind.BIRCH)
         until("the birch is begun") { near.standing(Material.BIRCH_LOG).size < 5 }
-        assertEquals("the lumberjack fells a tree (birch)", state)
+        assertEquals("the lumberjack cuts down a tree (birch)", state)
         assertEquals(5, far.standing().size)
         until("it carries the birch") { state == "the lumberjack brings 5 logs" }
         until("the oak is home") { wood() == 5 }
@@ -658,7 +658,7 @@ internal class LumberjackTest {
         until("it has looked everywhere") { state == NO_TREE }
         // Another reason in between does not make it new.
         fillChest()
-        until("it has no room") { state == "${START}the chest of its hut has no empty slot" }
+        until("it has no room") { state == "${START}the chest of the hut has no empty slot" }
         chest.clear()
         seconds(200)
         assertEquals(1, messages().count { it == RUN_OUT })
@@ -716,7 +716,7 @@ internal class LumberjackTest {
         begin()
         world.growTree(12, 3)
         onBreak = { it.isCancelled = true }
-        until("it has looked everywhere") { state == "${START}1 tree near its hut is left alone, because it may not be felled there" }
+        until("it has looked everywhere") { state == "${START}1 tree near the hut cannot be cut down, because it is in a protected place" }
     }
 
     @Test
@@ -724,7 +724,7 @@ internal class LumberjackTest {
         begin()
         val nest = world.growTree(12, 3)
         world.getBlockAt(13, GROUND + 2, 3).type = Material.BEE_NEST
-        val one = "1 tree near its hut is left alone, because it has a bee nest"
+        val one = "1 tree near the hut cannot be cut down, because it has a bee nest"
         until("it has looked everywhere") { state == START + one }
         assertEquals(listOf(one), messages().map { it.removePrefix("The lumberjack waits: ").substringBefore(".") })
         for (z in listOf(-10, 15)) {
@@ -733,7 +733,7 @@ internal class LumberjackTest {
         }
         // A wall is no tree.
         for (x in -20..-15) for (y in 1..4) world.getBlockAt(x, GROUND + y, 3).type = Material.OAK_LOG
-        val three = "3 trees near its hut are left alone: 2 have something at them that somebody may have built, 1 has a bee nest"
+        val three = "3 trees near the hut cannot be cut down: 2 have something attached that somebody may have built, 1 has a bee nest"
         until("it has looked again") { state == START + three }
         // Longer than a refused tree is left alone.
         repeat(80) {
@@ -742,7 +742,7 @@ internal class LumberjackTest {
         }
         assertEquals(emptyList<String>(), messages())
         nest.forEach { it.type = Material.AIR }
-        until("the nest is not counted any more") { state == "${START}2 trees near its hut are left alone: 2 have something at them that somebody may have built" }
+        until("the nest is not counted any more") { state == "${START}2 trees near the hut cannot be cut down: 2 have something attached that somebody may have built" }
     }
 
     @Test
@@ -778,8 +778,8 @@ internal class LumberjackTest {
         chest.setItem(0, ItemStack.of(Material.OAK_LOG, 62))
         until("it is home") { wood() == 64 }
         seconds(200)
-        assertEquals("${START}the chest of its hut is full. It has 3 logs in its hands", state)
-        assertEquals(listOf("The lumberjack waits: the chest of its hut is full. It goes on by itself as soon as it can."), messages())
+        assertEquals("${START}the chest of the hut is full. It has 3 logs in its hands", state)
+        assertEquals(listOf("The lumberjack waits: the chest of the hut is full. Work goes on by itself as soon as possible."), messages())
         assertTrue(people.values.single().isFree())
         chest.setItem(5, null)
         until("the rest is in") { wood() == 67 }
@@ -794,7 +794,7 @@ internal class LumberjackTest {
         val logs = world.growTree(12, 3)
         seconds(60)
         assertEquals(5, logs.standing().size)
-        assertEquals("${START}the chest of its hut has no empty slot", state)
+        assertEquals("${START}the chest of the hut has no empty slot", state)
         chest.setItem(5, null)
         until("the wood is home") { wood() == 5 }
     }
@@ -925,7 +925,7 @@ internal class LumberjackTest {
         restart()
         // The tree is in one place of the data only.
         assertTrue(world.persistentDataContainer.keys.none { it.key.startsWith("owed_trees") })
-        assertEquals("${START}its world is not loaded", state)
+        assertEquals("${START}the world is not loaded", state)
         until("the wood is home") { wood() == 5 }
         assertEquals(Material.OAK_SAPLING, logs[0].type)
         assertEquals(5, broken_.size)
@@ -1233,7 +1233,7 @@ internal class LumberjackTest {
         seconds(100)
         val unseen = "it cannot be seen: the plugin Citizens does not run, or does not show it"
         assertEquals(START + unseen, state)
-        assertEquals(listOf("The lumberjack waits: $unseen. It goes on by itself as soon as it can."), messages())
+        assertEquals(listOf("The lumberjack waits: $unseen. Work goes on by itself as soon as possible."), messages())
         citizens = true
         walksAtAll = false
         canBePut = false
@@ -1308,7 +1308,7 @@ internal class LumberjackTest {
         val his = world.growTree(3, -15)
         val event = BlockPlaceEvent(his[2], his[2].state, his[1], ItemStack.of(Material.OAK_LOG), player, true, EquipmentSlot.HAND)
         server.pluginManager.callEvent(event)
-        until("it has looked everywhere") { state == "${START}3 trees near its hut are left alone: 2 stand too close to a building, 1 has something at it that somebody may have built" }
+        until("it has looked everywhere") { state == "${START}3 trees near the hut cannot be cut down: 2 stand too close to a building, 1 has something attached that somebody may have built" }
         assertEquals(15, (atHall + atUnknown + his).standing().size)
         val free = world.growTree(18, 20)
         until("the free one is home", 300) { wood() == 5 }
@@ -1382,7 +1382,7 @@ internal class LumberjackTest {
         (-48..48 step 8).flatMap { x -> (-49..47 step 8).filterNot { z -> isFree(x, z) }.map { z -> world.getBlockAt(x, GROUND + 1, z) } }
             .filter { it.isEmpty && it.getRelative(0, 1, 0).isEmpty }.flatMap(::wall)
 
-    private val owes get() = ". It still has to plant 1 tree (1 oak) and finds no place for it" in state
+    private val owes get() = ". The lumberjack still has to plant 1 tree (1 oak), but finds no place for it" in state
 
     @ParameterizedTest
     @ValueSource(
@@ -1530,7 +1530,7 @@ internal class LumberjackTest {
         world.growTree(-20, 19)
         val his = walls()
         until("both are home", 300) { wood() == 10 }
-        until("it says so", 200) { "It still has to plant 2 trees (2 oak) and finds no place for them" in state }
+        until("it says so", 200) { "The lumberjack still has to plant 2 trees (2 oak), but finds no place for them" in state }
         his.forEach { it.type = Material.AIR }
         until("both are planted", 400) { saplings().size == 2 }
         seconds(300)
@@ -1542,7 +1542,7 @@ internal class LumberjackTest {
         begin()
         val logs = world.growTree(12, 3, TreeKind.DARK_OAK)
         val his = walls()
-        until("it says so", 300) { "It still has to plant 1 tree (1 dark oak)" in state }
+        until("it says so", 300) { "The lumberjack still has to plant 1 tree (1 dark oak)" in state }
         assertEquals(0, saplings(Material.DARK_OAK_SAPLING).size)
         restart()
         seconds(30)
@@ -1657,7 +1657,7 @@ internal class LumberjackTest {
         owe(hut, 12 to 3, -20 to 19)
         begin()
         val his = walls()
-        until("it says so", 200) { "It still has to plant 2 trees (2 oak)" in state }
+        until("it says so", 200) { "The lumberjack still has to plant 2 trees (2 oak)" in state }
         his.filter { it.x in -28..-12 && it.z in 11..27 }.forEach { it.type = Material.AIR }
         // So close to another tree only a tree goes that has stood there.
         world.getBlockAt(-17, GROUND + 1, 19).type = Material.BIRCH_SAPLING
@@ -1902,7 +1902,7 @@ internal class LumberjackTest {
         // As the server does it, but with the player still in it.
         server.pluginManager.callEvent(WorldUnloadEvent(world))
         server.removeWorld(world)
-        assertEquals("${START}its world is not loaded", state)
+        assertEquals("${START}the world is not loaded", state)
         seconds(3)
         if (stop) restart()
         seconds(3)

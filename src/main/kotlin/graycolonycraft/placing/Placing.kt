@@ -51,7 +51,7 @@ private const val OUTLINE_TICKS = 5 * 60 * 20L
 
 private const val NOT_ALLOWED = "You do not have permission to build (${BuildCommand.PERMISSION})."
 private const val MAY_NOT_FOUND = "You do not have permission to found a colony (${CreateCommand.PERMISSION})."
-private const val TAKES_DOWN = "It fits, but something that may be yours is taken down. Use it again to see what"
+private const val TAKES_DOWN = "It fits, but something that may be yours will be taken down. Use it again to see what"
 private const val NOTHING_TAKEN = "Nothing was taken from you."
 
 /**
@@ -329,13 +329,13 @@ internal class Placing(
         var atOnce = true
         builds!!.start(player, colony, blueprint, site, shown, { if (atOnce) refusal = it else player.refuse(it) }) { job ->
             val core = blueprint.core!!
-            val paidByHut = "The material comes out of the chest of your Builder's Hut, which is built first."
+            val paidByHut = "The material comes from the chest of your Builder's Hut, which is built first."
             val material = when (blueprint.name) {
                 Blueprints.BUILDERS_HUT.name -> "Put the material into the chest. To see what is needed, sneak and use the chest with an empty hand."
-                Blueprints.TOWN_HALL.name -> "$paidByHut Use the lectern to see how far it is."
-                else -> "$paidByHut To see what is needed, sneak and use that one with an empty hand."
+                Blueprints.TOWN_HALL.name -> "$paidByHut Use the lectern to see the progress."
+                else -> "$paidByHut To see what is needed, sneak and use that chest with an empty hand."
             }
-            val message = "The ${blueprint.title} goes up behind its ${core.item} at ${site.at(core.cell).describe()}: ${job.outlook()} " +
+            val message = "The ${blueprint.title} is being built behind its ${core.item} at ${site.at(core.cell).describe()}: ${job.outlook()} " +
                 "$material /colony build cancel stops it; then break the ${core.item} to get the block back."
             player.sendMessage(text(message, NamedTextColor.GREEN))
         }
@@ -355,12 +355,12 @@ internal class Placing(
             val now = plugin.server.getPlayer(colony.owner) ?: return@create
             when (result) {
                 is CreateResult.Created -> {
-                    val founded = "Your colony \"${colony.name}\" is founded. Centre: ${colony.centre.describe()}.\n" +
+                    val founded = "Your colony \"${colony.name}\" is founded. Center: ${colony.centre.describe()}.\n" +
                         "${describe(colonies.jobsOf(colony))}\nTo give it another name: /colony rename <name>"
                     now.sendMessage(text(founded, NamedTextColor.GREEN))
                     val refusal = if (now.isDead) "You are dead." else whyNot(now) ?: place(now, colony, hall, site, shown)
                     if (refusal != null) {
-                        now.refuse("Its Town Hall is not put down: $refusal $NOTHING_TAKEN You can place it anywhere in your claim.")
+                        now.refuse("The Town Hall was not placed: $refusal $NOTHING_TAKEN You can place it anywhere in your claim.")
                     }
                 }
                 is CreateResult.Refused -> now.refuse("${result.refusal.explain()} $NOTHING_TAKEN")

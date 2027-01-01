@@ -45,7 +45,7 @@ internal class MadeUpFeatureTest : HallTest() {
         found()
         finishHut()
         confirm(Pump.level1)
-        assertTrue(answer().startsWith("The Pump goes up behind its chest"))
+        assertTrue(answer().startsWith("The Pump is being built behind its chest"))
         put(Material.OAK_PLANKS, 2)
         put(Material.SPRUCE_PLANKS, 1)
         tick(STEP * 6)
@@ -134,7 +134,7 @@ internal class MadeUpFeatureTest : HallTest() {
         assertEquals(listOf(false, false), events)
         assertEquals(2 to 0, count(Material.OAK_PLANKS) to count(Material.COBBLESTONE))
         assertEquals(5, (spot.state as Chest).blockInventory.getItem(3)!!.amount)
-        assertEquals("The Pump has the highest level already.", builds.upgradeRefusal(world, pump))
+        assertEquals("The Pump already has the highest level.", builds.upgradeRefusal(world, pump))
         // Stored as finished only when the blocks are on the disk: the next start looks at it again and takes nothing.
         restart()
         assertEquals(2 to BuildingState.UNDER_CONSTRUCTION, pump.run { level to state })

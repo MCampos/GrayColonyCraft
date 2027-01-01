@@ -245,7 +245,7 @@ internal class CrafterTest {
         assertEquals(listOf(44, 2, 23), listOf(Material.OAK_STAIRS, Material.OAK_PLANKS, Material.OAK_LOG).map(::all))
         assertEquals(44, chestsOf(mill).sumOf { it.count(Material.OAK_STAIRS) })
         assertTrue(Material.CRAFTING_TABLE in workedAt, "$workedAt")
-        assertEquals("the sawyer waits: nobody asks for anything that it can make", state)
+        assertEquals("the sawyer waits: nobody needs anything that can be made here", state)
         assertEquals(emptyList<String>(), messages())
     }
 
@@ -305,7 +305,7 @@ internal class CrafterTest {
         asked = listOf(Material.CHEST to 1, Material.OAK_STAIRS to 4)
         rests()
         assertEquals(7 to 0, all(Material.OAK_PLANKS) to all(Material.OAK_STAIRS))
-        assertEquals("the sawyer waits: nobody has taught it what is wanted: oak planks", state)
+        assertEquals("the sawyer waits: these recipes have not been taught yet: oak planks", state)
         inventoryOf(house).put(Material.OAK_PLANKS, 6)
         rests()
         assertEquals(listOf(1, 0, 5), listOf(Material.CHEST, Material.OAK_STAIRS, Material.OAK_PLANKS).map(::all))
@@ -897,8 +897,8 @@ internal class CrafterTest {
         ticks(6000)
         assertEquals(20, all(Material.OAK_LOG))
         val told = messages().single()
-        assertTrue("knows no recipe yet, and this is wanted: oak stairs, oak slab, oak door and 2 more." in told, told)
-        assertEquals("the sawyer waits: nobody has taught it what is wanted: oak stairs, oak slab, oak door and 2 more", state)
+        assertTrue("does not know any recipes yet. The colony needs: oak stairs, oak slab, oak door and 2 more." in told, told)
+        assertEquals("the sawyer waits: these recipes have not been taught yet: oak stairs, oak slab, oak door and 2 more", state)
         val call = sawmill.calls(colony).single()
         assertTrue(call.stops && "oak stairs" in call.words, call.words)
         val hint = hint(Material.OAK_STAIRS)!!
@@ -920,7 +920,7 @@ internal class CrafterTest {
         rests()
         asked = listOf(Material.OAK_FENCE to 1)
         ticks(3000)
-        assertEquals(listOf("Nobody has taught the Sawmill what is wanted: oak fence. You teach it at the sign beside its door or at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
+        assertEquals(listOf("Nobody has taught the Sawmill what the colony needs: oak fence. You can teach recipes at the sign beside the door or at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
     }
 
     @Test
@@ -928,7 +928,7 @@ internal class CrafterTest {
         begin()
         ticks(3000)
         assertEquals(1, messages().size)
-        assertEquals("the sawyer waits: it knows no recipe yet", state)
+        assertEquals("the sawyer waits: no recipes have been taught yet", state)
         assertFalse(sawmill.calls(colony).single().stops)
         assertNull(hint(Material.GLASS))
     }

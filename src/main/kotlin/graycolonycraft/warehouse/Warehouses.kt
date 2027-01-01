@@ -19,7 +19,7 @@ import org.bukkit.block.Container
 /** The type of the building. The database holds it. */
 internal const val WAREHOUSE = "warehouse"
 
-private const val INSTEAD = "The workers use the chests of their huts"
+private const val INSTEAD = "Until then, workers use the chests in their own huts"
 
 /** For each slot of the container at [place] whether it is empty. Of a double chest only its own half, as in [Stock]. */
 internal fun emptySlots(world: World, place: BlockPosition): List<Boolean> {
@@ -56,7 +56,7 @@ internal class Warehouses(
         // All of them may change or go while somebody holds the store, so they are looked up each time.
         fun elsewhere() = hutOf(building)?.let { stores.containersOf(world, it) }.orEmpty()
         if (warehouse == null || stores.containersOf(world, warehouse).isEmpty()) {
-            val without = if (warehouse == null || itself) own else Without(own, if (isLoaded(world, warehouse)) "has no chest any more" else "is not loaded")
+            val without = if (warehouse == null || itself) own else Without(own, if (isLoaded(world, warehouse)) "has no chests left" else "is not loaded")
             if (itself || own.whyNot != null) return without
             return Several(without.name, own, { own.from + elsewhere() + others(world, building) }, { own.into })
         }
@@ -100,7 +100,7 @@ internal class Warehouses(
         val free = empty.count { it }
         val gone = stores.placesIn(building, designInUse(building)!!).size - containers.size
         return "$free of ${empty.size} slots are empty" + (if (free == 0) ". $INSTEAD" else "") +
-            if (gone > 0) ". Chests that are gone: $gone. Put them there again" else ""
+            if (gone > 0) ". Missing chests: $gone. Please put them back" else ""
     }
 
     /** Only the building's own chest, and its name says why. */

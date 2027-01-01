@@ -210,7 +210,7 @@ internal class Topics(private val shared: Shared) {
         val lives = people.map(colonies::lifeOf)
         val all = mutableListOf<Entry>()
         val calls = callsOf(colony)
-        if (!colonies.canWrite()) all += Entry("Nothing can be stored any more. Please tell an administrator.", "Nothing is stored")
+        if (!colonies.canWrite()) all += Entry("Nothing can be saved any more. Please tell an administrator.", "Nothing is saved")
         if (lives.any(::isHungry) && hasNoFood(colony, world)) {
             all += Entry("Your colonists have nothing to eat. Put food into the ${Blueprints.BUILDERS_HUT.title}.", "Put food into the store", "No food left")
         }
@@ -266,7 +266,7 @@ internal class Topics(private val shared: Shared) {
 
     /** Where the workers bring things to. */
     private fun store(colony: Colony, world: World): SignText {
-        val store = shared.stores.ofColony(world, colony) ?: return SignText("Store", Mood.WELL, Entry("There is no store before the Builder's Hut is finished", "No store yet"))
+        val store = shared.stores.ofColony(world, colony) ?: return SignText("Store", Mood.WELL, Entry("There is no store until the Builder's Hut is finished", "No store yet"))
         store.whyNot?.let { return SignText("Store", Mood.NEEDS_OWNER, long(it.replaceFirstChar(Char::uppercase))) }
         val slots = store.into.flatMap { emptySlots(world, it.chest) }
         val full = slots.count { !it } * 100 / slots.size.coerceAtLeast(1)
@@ -337,8 +337,8 @@ internal class Topics(private val shared: Shared) {
         val refused = shut.mapNotNull { it.second.refusal }.distinct().map { long(it) }
         val entries = ready + lacking + refused
         return when {
-            all.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Nothing: every building has its highest level", "Nothing more"))
-            entries.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Looks at the buildings"))
+            all.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Nothing: every building is at its highest level", "Nothing more"))
+            entries.isEmpty() -> SignText("Can be upgraded", Mood.WELL, Entry("Checking the buildings"))
             else -> SignText("Can be upgraded", if (ready.isNotEmpty()) Mood.WELL else Mood.COULD_DO, entries)
         }
     }

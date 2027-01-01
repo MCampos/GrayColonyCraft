@@ -273,7 +273,7 @@ internal class FisherTest {
         val hut = hut()
         begin(*emptyArray())
         seconds(60)
-        assertEquals("the fisher waits: it has no fishing rod. Put one into the barrel of its hut", state(hut))
+        assertEquals("the fisher waits: there is no fishing rod. Put one into the barrel of the hut", state(hut))
         assertEquals(listOf("The fisher has no fishing rod and cannot fish without one. Put one into the barrel of the Fisher's Hut."), messages())
         assertEquals(0, pulls)
         barrel(hut).addItem(ItemStack.of(Material.FISHING_ROD))
@@ -335,7 +335,7 @@ internal class FisherTest {
         colony = colony.copy(centre = at(5, 70, -12))
         fill(15..34, 0..4, Material.GRASS_BLOCK)
         world.unloadChunk(-2, 1)
-        assertEquals("the land around its hut is not loaded, because nobody is near", whyNot())
+        assertEquals("the land around the hut is not loaded, because nobody is near", whyNot())
         assertFalse(world.isChunkLoaded(-2, 1))
     }
 
@@ -345,7 +345,7 @@ internal class FisherTest {
         begin()
         val feature = FisherFeature.start(shared)
         val warning = feature.warning(world, hut.site, hutDesign, colony)!!
-        assertTrue(warning.startsWith("The fisher would have no work here: there is no water to fish in within 24 blocks of its hut"), warning)
+        assertTrue(warning.startsWith("The fisher would have no work here: there is no water to fish in within 24 blocks of the hut"), warning)
         assertNull(feature.warning(world, hut.site, Blueprints.BUILDERS_HUT, colony))
         lake()
         assertNull(feature.warning(world, hut.site, hutDesign, colony))
@@ -552,7 +552,7 @@ internal class FisherTest {
     fun `it goes for a new rod on the dry way, and home on another one when the first is dug up`() {
         catches = { emptyList() }
         val hut = behindMoat(ItemStack.of(Material.FISHING_ROD).apply { editMeta(Damageable::class.java) { it.damage = Material.FISHING_ROD.maxDurability - 1 } })
-        until("it is broken") { "it has no fishing rod" in state(hut) }
+        until("it is broken") { "there is no fishing rod" in state(hut) }
         assertTrue(body(hut)!!.at!!.x > 4)
         barrel(hut).addItem(strong())
         until("it fishes with the new one") { pulls == 2 }
@@ -576,7 +576,7 @@ internal class FisherTest {
         val hut = hut()
         begin()
         seconds(60)
-        assertEquals("the fisher waits: it finds no dry way from its hut to a place beside the water", state(hut))
+        assertEquals("the fisher waits: there is no dry way from the hut to a place beside the water", state(hut))
         assertEquals(0, pulls)
     }
 
@@ -587,7 +587,7 @@ internal class FisherTest {
             for (x in listOf(-12, 7)) fill(x..x, -6..13, Material.STONE, y)
             for (z in listOf(-6, 13)) fill(-12..7, z..z, Material.STONE, y)
         }
-        assertEquals("it finds no dry way from its hut to a place beside the water", whyNot())
+        assertEquals("there is no dry way from the hut to a place beside the water", whyNot())
         for (x in listOf(6, 8)) world.getBlockAt(x, 70, 2).type = Material.STONE
         assertNull(whyNot())
     }
@@ -644,11 +644,11 @@ internal class FisherTest {
         world.time = 14000
         begin()
         seconds(120)
-        assertEquals("the fisher waits: it does not fish at night", state(hut))
+        assertEquals("the fisher waits: nobody fishes at night", state(hut))
         world.time = 1000
         raining = true
         seconds(120)
-        assertEquals("the fisher waits: it does not fish in the rain", state(hut))
+        assertEquals("the fisher waits: nobody fishes in the rain", state(hut))
         assertEquals(0, pulls)
         raining = false
         until("it fishes") { pulls > 0 }
@@ -670,7 +670,7 @@ internal class FisherTest {
         assertEquals("the fisher waits: the barrel of the Fisher's Hut is full. It has 18 items in its hands", state(hut))
         assertEquals(64, inBarrel(hut))
         assertTrue(chest.contents.none { it?.type == Material.COD })
-        assertEquals(listOf("The fisher waits: the barrel of the Fisher's Hut is full. It goes on by itself as soon as it can."), messages())
+        assertEquals(listOf("The fisher waits: the barrel of the Fisher's Hut is full. Work goes on by itself as soon as possible."), messages())
         barrel(hut).setItem(1, null)
         until("it has brought the rest") { inBarrel(hut) == 82 }
         assertEquals(32, pulls)
@@ -712,7 +712,7 @@ internal class FisherTest {
         val worn = mutableListOf<Int>()
         catches = { rod -> listOf(ItemStack.of(Material.COD)).also { worn += (rod.itemMeta as Damageable).damage } }
         begin(ItemStack.of(Material.FISHING_ROD).apply { editMeta(Damageable::class.java) { it.damage = most - 3 } })
-        until("it is broken") { "it has no fishing rod" in state(hut) }
+        until("it is broken") { "there is no fishing rod" in state(hut) }
         assertEquals(listOf(most - 3, most - 2, most - 1), worn)
         assertEquals(3, inBarrel(hut))
         assertEquals(0, inBarrel(hut, Material.FISHING_ROD))

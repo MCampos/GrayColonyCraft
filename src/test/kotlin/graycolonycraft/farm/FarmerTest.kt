@@ -256,7 +256,7 @@ internal class FarmerTest {
         assertEquals(emptyMap<Block, Material>(), before.filter { (block, type) -> block !in itsOwn && block.type != type })
         assertEquals(itsOwn, changed.map { it.first }.toSet())
         assertEquals(setOf<Player>(player), changed.map { it.second }.toSet())
-        assertEquals("the farmer waits: the crops grow", farmer.state)
+        assertEquals("the farmer waits: the crops are growing", farmer.state)
         assertEquals("crops are growing", farmer.report.brief)
         assertEquals(emptyList<String>(), told)
     }
@@ -372,7 +372,7 @@ internal class FarmerTest {
         assertEquals(listOf(Material.WHEAT, Material.AIR, Material.AIR) + List(4) { Material.WHEAT }, field.map { it.type })
         assertEquals(Material.DIRT, earth.type)
         assertEquals(6, barrel.count(Material.WHEAT_SEEDS) + hands.count(Material.WHEAT_SEEDS))
-        assertTrue(farmer.state.contains("its work is refused at 3 places"), farmer.state)
+        assertTrue(farmer.state.contains("does not allow work on 3 of the blocks of the field"), farmer.state)
         val asked = changed.size
         work()
         assertEquals(asked, changed.size)
@@ -382,7 +382,7 @@ internal class FarmerTest {
     @Test
     fun `without seeds it says so once, and goes on when there are some`() {
         work()
-        assertEquals(listOf("it needs seeds in the barrel of the farm: wheat seeds, carrots, potatoes or beetroot seeds"), told)
+        assertEquals(listOf("there are no seeds in the barrel of the farm. Wheat seeds, carrots, potatoes or beetroot seeds will do"), told)
         assertEquals(7, farmer.lacking)
         // It does not till what it cannot sow: the earth would only dry out again.
         assertEquals(emptyList<Any>(), changed)
@@ -427,7 +427,7 @@ internal class FarmerTest {
         assertEquals(35, chest.count(Material.BREAD))
         assertEquals(27 * 64, barrel.count(Material.WHEAT_SEEDS))
         assertTrue(hands.count(Material.WHEAT_SEEDS) in 6..7, "${hands.contents}")
-        assertEquals("the farmer waits: the crops grow. It has ${hands.count(Material.WHEAT_SEEDS)} items in its hands", farmer.state)
+        assertEquals("the farmer waits: the crops are growing. It has ${hands.count(Material.WHEAT_SEEDS)} items in its hands", farmer.state)
         assertEquals(emptyList<String>(), told)
         // As soon as there is room they go in.
         barrel.setItem(0, null)
@@ -453,14 +453,14 @@ internal class FarmerTest {
         field.forEach { it.type = Material.WHEAT }
         hands.add(Material.BREAD, 20)
         work()
-        assertEquals(listOf("the barrel of the Farm is full, with more wheat seeds than it needs. Take some of them out, or build a warehouse"), told)
+        assertEquals(listOf("the barrel of the Farm is full, with more wheat seeds than the farm needs. Take some of them out, or build a Warehouse"), told)
         instead = { _, own -> object : Store by own { override val name = "${own.name}, with the warehouse," } }
         told.clear()
         begin(farm, hut)
         // The chest is a new one.
         chest.fill()
         work()
-        assertEquals(listOf("the barrel of the Farm, with the warehouse, is full, with more wheat seeds than it needs. Take some of them out"), told)
+        assertEquals(listOf("the barrel of the Farm, with the warehouse, is full, with more wheat seeds than the farm needs. Take some of them out"), told)
         assertEquals(20, hands.count(Material.BREAD))
     }
 
@@ -664,7 +664,7 @@ internal class FarmerTest {
         assertEquals(0, (first.blockData as Ageable).age)
         assertTrue(field.drop(1).all { (it.blockData as Ageable).age > 0 })
         assertTrue(grown.count { it == first } in 1..2)
-        assertEquals("the farmer waits: the crops grow", farmer.state)
+        assertEquals("the farmer waits: the crops are growing", farmer.state)
         assertEquals(emptyList<String>(), told)
     }
 

@@ -180,14 +180,14 @@ class ChoiceTest {
         refused("builder stays", builder, mine, miner)
         refused("builder stays", farmer, builders, builder)
         refused("a child", child, mine, miner)
-        refused("works there already", farmer, farm, null)
+        refused("already works there", farmer, farm, null)
         refused("Somebody works there", farmer, mine, null)
-        refused("does not work there any more", farmer, mine, builder)
-        refused("not there any more", Colonist(UUID.randomUUID(), home.id, "Nobody", Instant.EPOCH), mine, miner)
+        refused("no longer works there", farmer, mine, builder)
+        refused("no longer in the colony", Colonist(UUID.randomUUID(), home.id, "Nobody", Instant.EPOCH), mine, miner)
         assertEquals(emptyList<Colonist>(), left)
         // The second click of two.
         assertNull(service.send(farmer, mine, miner))
-        refused("works there already", farmer, mine, miner)
+        refused("already works there", farmer, mine, miner)
     }
 
     @Test

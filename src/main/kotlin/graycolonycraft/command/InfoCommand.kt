@@ -11,10 +11,10 @@ import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 
-internal const val HOW_TO_FOUND = "A colony begins with a Town Hall. Craft one, a lectern with eight planks around it, and use it on the ground."
+internal const val HOW_TO_FOUND = "A colony begins with a Town Hall. Craft one from a lectern with eight planks around it, and use it on the ground."
 internal const val NO_COLONY = "You have no colony yet. $HOW_TO_FOUND"
 
-private const val NO_TOWN_HALL = "Town Hall: none yet. Craft one, a lectern with eight planks around it, and use it in your claim."
+private const val NO_TOWN_HALL = "Town Hall: none yet. Craft one from a lectern with eight planks around it, and use it in your claim."
 
 internal class InfoCommand(
     private val colonies: ColonyService,
@@ -33,7 +33,7 @@ internal class InfoCommand(
             text(
                 "Colony \"${colony.name}\"\n" +
                     "Level: ${colony.level}\n" +
-                    "Centre: ${colony.centre.describe()}\n" +
+                    "Center: ${colony.centre.describe()}\n" +
                     "Claim: ${Claim.SIDE} x ${Claim.SIDE} chunks\n" +
                     describe(colonies.jobsOf(colony)) + "\n" +
                     (if (buildings.any { it.type == Blueprints.TOWN_HALL.name }) "" else "$NO_TOWN_HALL\n") +

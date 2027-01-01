@@ -51,6 +51,6 @@ internal class SignPlacesTest {
         }
         assertEquals(setOf("oak_wall_sign", "dark_oak_wall_sign", "spruce_wall_sign"), designs.map { it.signBlock() }.toSet())
         assertTrue(fits(HutSigns.CLICK))
-        for (words in listOf("Nobody works here", "Nobody is here", "Needs a worker", "Lacks something", "Needs you", "2 workers")) assertTrue(fits(words) || words == "Nobody works here", words)
+        for (words in listOf("Nobody works here", "Nobody is here", "Needs a worker", "Needs something", "Needs you", "2 workers")) assertTrue(fits(words) || words == "Nobody works here", words)
     }
 }

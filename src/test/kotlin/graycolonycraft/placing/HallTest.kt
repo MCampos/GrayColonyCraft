@@ -28,8 +28,8 @@ val HALL_MATERIAL = mapOf(
 )
 const val HALL_STEPS = 222L
 const val NOTHING_TAKEN = "Nothing was taken from you."
-const val NO_HUT = "it needs a finished Builder's Hut, and there is none. Craft one, a chest with eight planks around it, and use it in your claim"
-const val HUT_FIRST = "the builder builds the Builder's Hut first"
+const val NO_HUT = "this needs a finished Builder's Hut, and there is none. Craft one from a chest with eight planks around it, and use it in your claim"
+const val HUT_FIRST = "the builder is building the Builder's Hut first"
 
 /**
  * The lectern of the Town Hall comes to [spot], 100, 70, -19, with the hall behind it: from x = 102 to 94 and z = -19 to -13, in the
@@ -51,7 +51,7 @@ abstract class HallTest : PlacingTest() {
         return reply("colony info").lines().single { it.startsWith("- Town Hall") }.substringAfter(", waits: ", "").ifEmpty { null }
     }
 
-    protected fun waits(reason: String) = "The Town Hall waits: $reason. It goes on by itself as soon as it can."
+    protected fun waits(reason: String) = "The Town Hall waits: $reason. Work goes on by itself as soon as possible."
 
     protected fun carries(blueprint: Blueprint, by: PlayerMock = player) =
         by.inventory.contents.filter { BuildingItem.blueprintOf(it) === blueprint }.sumOf { it!!.amount }

@@ -86,7 +86,7 @@ class GroundMenuTest : HallTest() {
         player.isSneaking = true
         use(spot.getRelative(0, -1, 1))
         val bar = PlainTextComponentSerializer.plainText().serialize(player.nextActionBar()!!)
-        assertEquals("It fits, but something that may be yours is taken down. Use it again to see what", bar)
+        assertEquals("It fits, but something that may be yours will be taken down. Use it again to see what", bar)
     }
 
     @Test

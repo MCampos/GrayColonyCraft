@@ -336,7 +336,7 @@ internal class TunnelTest {
         shaft.tunnels().filter { it.key != tunnel(Side.LEFT).key }.forEach { it.told = LEFT_OUT }
         give(1)
         until("it is dug", 200) { tunnel(Side.LEFT).let { it.told.length == 4 && it.lacking().isEmpty() } }
-        until("it says at once what is lacking", 10) { "Its tunnel lacks 4 oak fences" in state }
+        until("it says at once what is lacking", 10) { "The tunnel needs 4 oak fences" in state }
         until("it finds at the bottom", 100) { state.contains("at the bottom") && body!!.y < 24 }
     }
 
@@ -345,7 +345,7 @@ internal class TunnelTest {
         begin()
         until("it says so") { state.contains("lacks") }
         assertEquals("the miner digs at the bottom, at height 47. The shaft ends there: that is as deep as a mine of level 1 goes. " +
-            "Its tunnel lacks 4 oak fences, 3 oak slabs and 1 torch for the next support", state)
+            "The tunnel needs 4 oak fences, 3 oak slabs and 1 torch for the next support", state)
         val call = running.calls(service.all().single()).single()
         assertEquals("Put 4 oak fences, 3 oak slabs and 1 torch into the Mine", call.todo)
         assertFalse(call.stops)
@@ -353,7 +353,7 @@ internal class TunnelTest {
         assertTrue(broken.isEmpty())
         assertTrue(barrel.contents.filterNotNull().isNotEmpty() || state.contains("at the bottom"))
         barrel.addItem(ItemStack.of(Material.OAK_FENCE, 3), ItemStack.of(Material.OAK_SLAB, 3), ItemStack.of(Material.TORCH, 1))
-        until("only one is lacking") { state.contains("Its tunnel lacks 1 oak fence for") }
+        until("only one is lacking") { state.contains("The tunnel needs 1 oak fence for") }
         assertTrue(broken.isEmpty())
         barrel.addItem(ItemStack.of(Material.OAK_FENCE, 1))
         until("it digs", 60) { broken.isNotEmpty() }
@@ -627,7 +627,7 @@ internal class TunnelTest {
         begin()
         only(Side.LEFT)
         tunnel(Side.LEFT).told = Tunnel.Told(8)
-        until("it says what is lacking") { "Its tunnel lacks" in state }
+        until("it says what is lacking") { "The tunnel needs" in state }
         assertEquals(Tunnel.Told(), tunnel(Side.LEFT).told)
     }
 
@@ -735,14 +735,14 @@ internal class TunnelTest {
         shaftIsDug(other)
         only(Side.LEFT)
         give(6)
-        assertEndsBecause(Side.LEFT, "the shaft of another mine is near")
+        assertEndsBecause(Side.LEFT, "the shaft of another mine is too close")
         // It touches nothing further than three blocks away, and five stay.
         assertEquals(19 - 1 - 5 - 3 + 3, tunnel(Side.LEFT).told.length)
         val mines = { service.all().flatMap(service::buildingsOf) }
         val towards = Tunnel(Shaft(world, next.site, mines), 23, Side.RIGHT)
         val why = (1..24).firstNotNullOf { towards.whyNotAt(it, service.all().single().claim, emptyList()) }
-        assertEquals("a tunnel of another mine is near", why)
-        assertEquals("a tunnel of another mine is near", Shaft(world, BlockPosition(world.key.toString(), 10, 70, 0).let { Site(it, Look.SOUTH) }, mines).layerNearTunnel(20))
+        assertEquals("a tunnel of another mine is too close", why)
+        assertEquals("a tunnel of another mine is too close", Shaft(world, BlockPosition(world.key.toString(), 10, 70, 0).let { Site(it, Look.SOUTH) }, mines).layerNearTunnel(20))
         // The ladder and the torches of the other one are no signs of a player, nor what stands in its tunnels.
         assertEquals(null, Shaft(world, mine.site, mines).signOfPlayers(world.getBlockAt(17, 50, 4)))
         assertEquals(Material.WALL_TORCH, shaft.signOfPlayers(world.getBlockAt(17, 50, 4))!!.type)
@@ -978,7 +978,7 @@ internal class TunnelTest {
         opened = { menu -> page = (menu as ClickMenu).let { shown -> (0 until 4).map { shown.inventory.getItem(it)!! } } }
         running.menu(service.all().single()).single().click!!(player)
         val lines = page.map { entry -> entry.itemMeta.lore()!!.joinToString(" ") { PlainTextComponentSerializer.plainText().serialize(it) } }
-        assertTrue(lines.any { "It ends there" in it && "The miner comes back to it" in it }, "$lines")
+        assertTrue(lines.any { "It ends there" in it && "The miner will come back to it" in it }, "$lines")
         refuses = { _, _ -> false }
         until("it is closed") { hasEnded(tunnel(Side.LEFT)) }
         assertFalse(tunnel(Side.LEFT).isOpen())
