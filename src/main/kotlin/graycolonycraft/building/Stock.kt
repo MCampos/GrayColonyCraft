@@ -114,6 +114,9 @@ internal interface Store : Payer, Counts {
      */
     fun bestTool(kind: Tool, level: Int = TOP_LEVEL): ItemStack?
 
+    /** The best of this [kind] that nobody uses because it is precious and nearly broken, a copy. Null: there is none. */
+    fun keptTool(kind: Tool): ItemStack? = null
+
     /** Takes out the one that [bestTool] shows. */
     fun takeTool(kind: Tool, level: Int = TOP_LEVEL): ItemStack?
 
@@ -138,6 +141,9 @@ internal interface Carrier {
     /** The same for a tool of this [kind] that is worth more than [worth] and is allowed at [level]. False too when nobody has one. */
     fun bringsTool(building: Building, kind: Tool, worth: Double, level: Int = TOP_LEVEL): Boolean = false
 }
+
+/** The container at [chest], as who works there may use it. Null: it is none of these any more. */
+internal fun Store.at(chest: BlockPosition): Store? = (from + into).find { it.chest == chest }
 
 /** The container that [item] is taken out of. Null: there is none. */
 internal fun Store.placeWith(item: String): Store? = from.find { it.count(item) > 0 }
@@ -213,6 +219,9 @@ internal class Stock(
         .filter { (_, it) -> it != null && kind.fits(it, level) }.maxByOrNull { (_, it) -> it!!.worth }?.index
 
     override fun bestTool(kind: Tool, level: Int): ItemStack? = inventory()?.let { from -> slotOf(kind, level, from)?.let { from.getItem(it)?.asOne() } }
+
+    override fun keptTool(kind: Tool): ItemStack? =
+        inventory().stacks().filter { kind.all.isTagged(it.type) && it.isPrecious && !it.isUsable }.maxByOrNull { it.worth }?.asOne()
 
     override fun takeTool(kind: Tool, level: Int): ItemStack? {
         val inventory = inventory() ?: return null
@@ -319,6 +328,8 @@ internal class Several(
 
     override fun bestTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.bestTool(kind, level)
 
+    override fun keptTool(kind: Tool): ItemStack? = from.mapNotNull { it.keptTool(kind) }.maxByOrNull { it.worth }
+
     override fun takeTool(kind: Tool, level: Int): ItemStack? = placeWith(kind, level)?.takeTool(kind, level)
 
     override fun putTool(tool: ItemStack): Boolean = into.any { it.putTool(tool) }
@@ -411,7 +422,14 @@ internal sealed interface Supply {
     data object Free : Supply
 
     /** [isBrought]: a courier brings an item to the Builder's Hut, from that container of another building or, without one, in his hands. */
-    class From(val store: Store, val isBrought: (Store?, String) -> Boolean = { _, _ -> false }) : Supply
+    class From(
+        val store: Store,
+        /** Whether some of an item is there, but all of it for a building that comes first. */
+        val isKept: (String) -> Boolean = { false },
+        /** What the builder brings back while nothing goes on, although he needs it. Null: nothing at all, also of what he does not need. */
+        val givesUp: () -> Set<Material>? = { null },
+        val isBrought: (Store?, String) -> Boolean = { _, _ -> false },
+    ) : Supply
 
     /** Nothing goes up now, and [reason] is why. */
     class None(val reason: String) : Supply

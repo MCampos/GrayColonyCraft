@@ -2,6 +2,7 @@ package graycolonycraft.placing
 
 import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingItem
 import graycolonycraft.building.Builds
 import graycolonycraft.building.Groundwork
@@ -21,6 +22,7 @@ import graycolonycraft.command.describe
 import graycolonycraft.command.explain
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Running
+import graycolonycraft.move.PicksPlace
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -91,7 +93,7 @@ internal class Placing(
     fun on(event: PlayerInteractEvent) {
         if (event.action != Action.RIGHT_CLICK_BLOCK && event.action != Action.RIGHT_CLICK_AIR) return
         if (event.action == Action.RIGHT_CLICK_BLOCK && (asksForMenu(event) || asksForList(event))) return
-        val blueprint = BuildingItem.blueprintOf(event.item) ?: return
+        val blueprint = BuildingItem.blueprintOf(event.item) ?: return movesTo(event)
         // Another plugin does not want it here. Then the game does not place it either.
         if (event.useItemInHand() == Event.Result.DENY) return
         event.isCancelled = true
@@ -153,6 +155,22 @@ internal class Placing(
         return true
     }
 
+    private fun picks(): PicksPlace? = features().firstNotNullOfOrNull { it as? PicksPlace }
+
+    /** Somebody has chosen to move a building, and shows with an empty hand where to. Doors and chests open as always, unless he sneaks. */
+    private fun movesTo(event: PlayerInteractEvent) {
+        val player = event.player
+        if (event.action != Action.RIGHT_CLICK_BLOCK || !player.inventory.itemInMainHand.isEmpty) return
+        val building = picks()?.pickedBy(player) ?: return
+        val block = event.clickedBlock!!
+        @Suppress("DEPRECATION") // The game has no other word for it.
+        if (block.type.isInteractable && !player.isSneaking || event.useInteractedBlock() == Event.Result.DENY) return
+        val design = Blueprints.of(building.type, 1, building.style) ?: Blueprints.toOrder(building.type, building.style) ?: return
+        event.isCancelled = true
+        if (event.hand != EquipmentSlot.HAND) return
+        use(player, design, if (block.isReplaceable) block else block.getRelative(event.blockFace), building)
+    }
+
     /** Also hears of an armour stand. Without this a donkey would take the item as a chest to carry. */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun on(event: PlayerInteractEntityEvent) {
@@ -161,13 +179,13 @@ internal class Placing(
         use(event.player, blueprint, null)
     }
 
-    /** [block] is where the game would put the item. Null: it was not used on a block. */
-    private fun use(player: Player, blueprint: Blueprint, block: Block?) {
+    /** [block] is where the game would put the item. Null: it was not used on a block. Without an item it is [moves] that is to stand there. */
+    private fun use(player: Player, blueprint: Blueprint, block: Block?, moves: Building? = null) {
         if (builds == null) return player.refuse(SWITCHED_OFF)
         if (!player.hasPermission(BuildCommand.PERMISSION)) return player.refuse(NOT_ALLOWED)
         if (!canPlace(player)) return
         val place = block?.let { BlockPosition(it.world.key.toString(), it.x, it.y, it.z) }
-        val old = outlines[player.uniqueId]?.takeIf { it.blueprint.name == blueprint.name }
+        val old = outlines[player.uniqueId]?.takeIf { it.blueprint.name == blueprint.name && it.moves?.id == moves?.id }
         if (old != null && place != null && player.isSneaking) {
             old.moveTo(place)
             restartTimer(old)
@@ -185,8 +203,8 @@ internal class Placing(
         val outline = old ?: run {
             if (place == null) return player.sendActionBar(text("Use the ${blueprint.title} on the ground", NamedTextColor.YELLOW))
             end(player)
-            val first = Blueprints.toOrder(blueprint.name, defaultStyle(player)) ?: blueprint
-            Outline(plugin, player, first, place).also { outlines[player.uniqueId] = it }
+            val first = if (moves != null) blueprint else Blueprints.toOrder(blueprint.name, defaultStyle(player)) ?: blueprint
+            Outline(plugin, player, first, place, moves).also { outlines[player.uniqueId] = it }
         }
         outline.drawIfGone()
         restartTimer(outline)
@@ -221,7 +239,7 @@ internal class Placing(
     private fun look(outline: Outline, colony: Colony?): Pair<String?, Groundwork> {
         val refusal = if (colony == null) NO_COLONY else if (isFounded(colony)) null else whyNotFound(outline.player, colony)
         if (refusal != null) return refusal to Groundwork()
-        return builds!!.look(outline.player.world, outline.site, outline.blueprint, colony!!)
+        return builds!!.look(outline.player.world, outline.site, outline.blueprint, colony!!, outline.moves)
     }
 
     private fun whyNotFound(player: Player, colony: Colony): String? {
@@ -234,7 +252,7 @@ internal class Placing(
         val colony = colonyFor(outline)
         val (refusal, ground) = look(outline, colony)
         val warning = if (refusal == null) warning(outline, colony) else null
-        outline.fillMenu(refusal, defaultStyle(outline.player), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null })
+        outline.fillMenu(refusal, defaultStyle(outline.player), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null }, colony?.let { builds!!.hasHut(it) } == true)
     }
 
     private fun warning(outline: Outline, colony: Colony?): String? =
@@ -309,7 +327,7 @@ internal class Placing(
         val colony = colonyFor(outline)
         val refusal = whyNot(player) ?: when {
             colony == null -> NO_COLONY
-            isFounded(colony) -> place(player, colony, outline.blueprint, outline.site, outline.ground)
+            isFounded(colony) -> place(player, colony, outline.blueprint, outline.site, outline.ground, outline.moves)
             // All that can be known before, so that no colony is founded for nothing.
             else -> (look(outline, colony).first ?: player.world.whyNoCore(outline.site, outline.blueprint, player))
                 .also { if (it == null) found(colony, outline.blueprint, outline.site, outline.ground) }
@@ -324,14 +342,20 @@ internal class Placing(
      * Puts the block down and orders the building. The answer is why not, and then nothing has changed. After null the player may
      * still read later that the order could not be stored.
      */
-    private fun place(player: Player, colony: Colony, blueprint: Blueprint, site: Site, shown: Groundwork?): String? {
+    private fun place(player: Player, colony: Colony, blueprint: Blueprint, site: Site, shown: Groundwork?, moves: Building? = null): String? {
         var refusal: String? = null
         var atOnce = true
-        builds!!.start(player, colony, blueprint, site, shown, { if (atOnce) refusal = it else player.refuse(it) }) { job ->
+        builds!!.start(player, colony, blueprint, site, shown, { if (atOnce) refusal = it else player.refuse(it) }, moves) { job ->
             val core = blueprint.core!!
+            if (moves != null) {
+                val words = "The ${builds!!.title(moves)} gets a new place at ${site.at(core.cell).describe()}: ${job.outlook()} The material comes from your Builder's Hut. " +
+                    "It stays in use where it is until the new place is ready, and then everything goes over by itself. /colony build cancel stops it."
+                return@start player.sendMessage(text(words, NamedTextColor.GREEN))
+            }
+            val hasHut = builds!!.hasHut(colony)
             val paidByHut = "The material comes from the chest of your Builder's Hut, which is built first."
             val material = when (blueprint.name) {
-                Blueprints.BUILDERS_HUT.name -> "Put the material into the chest. To see what is needed, sneak and use the chest with an empty hand."
+                Blueprints.BUILDERS_HUT.name -> if (hasHut) "The material comes from your other Builder's Hut. To see what is needed, sneak and use the chest with an empty hand." else "Put the material into the chest. To see what is needed, sneak and use the chest with an empty hand."
                 Blueprints.TOWN_HALL.name -> "$paidByHut Use the lectern to see the progress."
                 else -> "$paidByHut To see what is needed, sneak and use that chest with an empty hand."
             }
@@ -385,6 +409,7 @@ internal class Placing(
     private fun end(player: Player) {
         val outline = outlines.remove(player.uniqueId) ?: return
         outline.timer?.cancel()
+        if (outline.moves != null) picks()?.isDone(player)
         outline.clear()
         outline.inventory.close()
     }

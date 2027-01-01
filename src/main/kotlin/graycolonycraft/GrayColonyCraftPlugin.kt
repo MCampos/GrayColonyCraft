@@ -6,6 +6,7 @@ import graycolonycraft.building.Builder
 import graycolonycraft.building.BuildingItem
 import graycolonycraft.building.Builds
 import graycolonycraft.building.InstantBuilder
+import graycolonycraft.building.Job
 import graycolonycraft.building.NobodyBuilds
 import graycolonycraft.building.PlacedGround
 import graycolonycraft.building.Site
@@ -29,6 +30,7 @@ import graycolonycraft.lumber.PlacedLogs
 import graycolonycraft.npc.CITIZENS
 import graycolonycraft.npc.ChunkHolds
 import graycolonycraft.npc.CitizensBody
+import graycolonycraft.npc.FailedWalks
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.CoreGuard
 import graycolonycraft.placing.Placing
@@ -37,7 +39,9 @@ import graycolonycraft.skill.ToolLimit
 import graycolonycraft.skill.toolLimitOf
 import graycolonycraft.skill.toolsLastFor
 import graycolonycraft.storage.SqliteColonyStorage
+import graycolonycraft.worlddata.WorldCopies
 import org.bukkit.World
+import org.bukkit.entity.LivingEntity
 import org.bukkit.plugin.IllegalPluginAccessException
 import org.bukkit.plugin.java.JavaPlugin
 import java.nio.file.Path
@@ -52,17 +56,24 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
     private var builds: Builds? = null
     private var placing: Placing? = null
     private var population: Population? = null
+    private var copies: WorldCopies? = null
 
     /** The features that run. */
     private var running: List<Running> = emptyList()
 
     override fun onEnable() {
+        // Before anything reads the data of a world.
+        val copies = WorldCopies(this, ::autosaveTicks).also { it.start() }
+        this.copies = copies
+        server.pluginManager.registerEvents(copies, this)
         val service = openColonies()
         colonies = service
+        service?.let(copies::tellOwners)
         val holds = ChunkHolds(this)
+        val failed = FailedWalks(this)
         population = service?.let {
             Population(this, it, { running.flatMap { feature -> feature.activities } }) { colonist, name, place ->
-                if (citizensRuns()) CitizensBody(holds, name, colonist.id, place) else null
+                if (citizensRuns()) CitizensBody(holds, failed, name, colonist.id, place) else null
             }
         }
         val stores = service?.let(::Stores)
@@ -138,6 +149,8 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         population = null
         colonies?.close()
         colonies = null
+        copies?.close()
+        copies = null
     }
 
     private fun citizensRuns() = server.pluginManager.isPluginEnabled(CITIZENS)
@@ -145,12 +158,14 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
     private fun newBuilder(world: World, site: Site, blueprint: Blueprint): Builder {
         val people = population
         if (!citizensRuns() || people == null) return InstantBuilder
-        val person = people.builderFor(site) ?: return NobodyBuilds
+        val person = builds?.builderAt(site)?.let(people::personOf) ?: return NobodyBuilds
         val building = colonies?.run { all().flatMap(::buildingsOf).find { it.corner == site.corner } }
         // His main skill goes for all his tools.
         fun limit() = people.colonistOf(person)?.let { colonies?.skills?.toolLimitOf(it, Tool.PICKAXE) } ?: ToolLimit.NONE
         fun lasting() = people.colonistOf(person)?.let { colonies?.skills?.toolsLastFor(it, bow = false) } ?: 1.0
-        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true, ::limit, ::lasting) { act ->
+        fun builder(being: LivingEntity) =
+            people.whoIs(being)?.takeIf { who -> colonies?.lifeOf(who)?.job == Job.BUILDER.id }?.let(people::personOf)?.body
+        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true, ::limit, ::lasting, ::builder) { act ->
             people.colonistOf(person)?.let { colonies?.skills?.learns(it, act) }
         }
     }

@@ -131,8 +131,10 @@ internal class Armoury(private val shared: Shared) {
         brought[tower.id] = wishes(world, tower).filter { shared.stores.carrier.bringsTool(tower, it.kind, it.worth, it.level) }.map { it.kind to it.level }.toSet()
     }
 
-    /** A better piece of this [kind] lies at [place]. */
-    class Goal(val kind: Tool, val place: Store)
+    /** A better piece of this [kind], of so much [worth], lies at [place]. */
+    class Goal(val kind: Tool, val place: Store, val worth: Double) {
+        fun isSame(other: Goal) = kind == other.kind && worth == other.worth && place.chest == other.place.chest
+    }
 
     /**
      * Where [who] finds a better piece in its [store], other than in the tower itself, when no courier brings it. Null: nowhere, there is no room for it,
@@ -146,7 +148,9 @@ internal class Armoury(private val shared: Shared) {
         val others = store.from.filter { it.building.id != tower.id }
         return ARMOUR.filter { kind -> (isRoom || kind in me.pieces) && (kind to me.tier) !in comes }.firstNotNullOfOrNull { kind ->
             others.mapNotNull { place -> place.bestTool(kind, me.limit.level)?.let { place to it.worth } }.filter { it.second > me.worthOf(kind) }
-                .maxByOrNull { it.second }?.let { Goal(kind, it.first) }
+                .maxByOrNull { it.second }?.let { (place, worth) -> Goal(kind, place, worth) }
+                // The last answer may be older than the piece there, or than this guard at his post.
+                ?.takeUnless { look.dressed.filter { it.tier == me.tier }.minOf { it.worthOf(kind) }.let { worth -> shared.stores.carrier.bringsTool(tower, kind, worth, me.tier) } }
         }
     }
 

@@ -182,6 +182,11 @@ internal class Lumberjacks(
         all[colonies.lifeOf(who).workplace]?.let { letGo(plugin, it.lumberjack::handOver) }
     }
 
+    override fun hasMoved(before: Building, now: Building) {
+        layDown { it.hut.id == now.id }
+        all.values.filter { it.colony.id == now.colony }.forEach { letGo(plugin, it.lumberjack::release) }
+    }
+
     override fun close() = layDown { true }
 
     /** What [some] have in their hands goes into the data of their worlds, for the next start. */

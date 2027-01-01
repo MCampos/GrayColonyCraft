@@ -1,5 +1,6 @@
 package graycolonycraft.building
 
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.block.Block
 import org.bukkit.enchantments.Enchantment
 import org.bukkit.inventory.ItemStack
@@ -41,6 +42,13 @@ internal val ItemStack.isPrecious: Boolean
 
 /** A precious one is not used up: its last use is left to its owner. */
 internal val ItemStack.isUsable: Boolean get() = left > if (isPrecious) 1 else 0
+
+/** Why nobody works with this one, which is precious and nearly broken, for its owner. Without a full stop at its end. */
+internal val ItemStack.whyKept: String
+    get() {
+        val name = itemMeta?.takeIf { it.hasCustomName() }?.customName()?.let { PlainTextComponentSerializer.plainText().serialize(it) }?.ifBlank { null }
+        return "${name?.let { "\"$it\"" } ?: "The ${type.key.key.replace('_', ' ')}"} is nearly broken, so nobody uses it up"
+    }
 
 /**
  * It as it is after one use, or null when it has broken. Unbreaking saves it now and then, and so does a skilled hand, in which it lasts [lasting] times

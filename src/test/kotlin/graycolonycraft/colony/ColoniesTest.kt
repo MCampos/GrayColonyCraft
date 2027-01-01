@@ -3,6 +3,7 @@ package graycolonycraft.colony
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
+import graycolonycraft.building.changedOver
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -97,6 +98,11 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     }
     val lives = ConcurrentHashMap<UUID, Life>()
 
+    override fun changeOver(old: Building, new: Building, at: Instant) {
+        late()
+        for (one in listOf(old, new)) if (buildings.single { it.id == one.id }.run { !isAtPlaceOf(one) || state != one.state || level != one.level }) throw PassingStorageException(IllegalStateException("stored otherwise"))
+        for (one in old.changedOver(new, at).toList()) buildings.replaceAll { if (it.id == one.id) one else it }
+    }
     override fun loadLives() = colonists.associate { it.id to (lives[it.id] ?: Life()) }
     override fun add(colonist: Colonist, life: Life) {
         late()

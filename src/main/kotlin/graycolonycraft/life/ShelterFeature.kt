@@ -54,7 +54,7 @@ internal class Shelter(private val shared: Shared) : Running {
         val ofAll = "$all, because $why"
         override val isInside get() = true
         override fun wants(who: Colonist, colony: Colony, world: World) = isThere(who, colony, world)
-        override fun look(who: Colonist, body: Body?, world: World) = goInside(who, body, world, if (priority == Activity.FLEE) monsters.near(who) else null)
+        override fun look(who: Colonist, body: Body?, world: World) = goInside(who, body, world, if (priority == Activity.FLEE) monsters.near(who) else null, priority >= Activity.SHELTER)
         override fun end(who: Colonist, body: Body?) = leave(who, body, null)
         override fun end(who: Colonist, body: Body?, next: Activity?) = leave(who, body, next)
     }
@@ -99,6 +99,11 @@ internal class Shelter(private val shared: Shared) : Running {
         shared.plugin.server.scheduler.runTaskTimer(shared.plugin, Runnable(::lookAtDoors), DOOR_TICKS, DOOR_TICKS)
     }
 
+    /** Nobody stays in the old house, and nobody runs there. */
+    override fun hasMoved(before: Building, now: Building) {
+        for (who in flights.filterValues { it.house.building.id == now.id }.keys) flights.remove(who)?.let { doors.forget(it.body) }
+    }
+
     /** Who runs from a monster shuts the door as soon as it is through, before the monster is there too. */
     private fun lookAtDoors() {
         for (flight in flights.values) {
@@ -110,8 +115,8 @@ internal class Shelter(private val shared: Shared) : Running {
         doors.look()
     }
 
-    /** [threat]: what it runs from. */
-    private fun goInside(who: Colonist, body: Body?, world: World, threat: Monsters.Threat?): Boolean {
+    /** [threat]: what it runs from. [inDanger]: it does not try for long to get there on foot. */
+    private fun goInside(who: Colonist, body: Body?, world: World, threat: Monsters.Threat?, inDanger: Boolean): Boolean {
         val here = body?.location ?: return true
         fun isGood(flight: Flight) = flight.body === body && flight.house.isLoaded(world) && (!flight.isInside || flight.house.holds(here)) &&
             (threat == null || (!flight.isLost && if (flight.isInside) !flight.house.isPastDoor(threat.place) else flight.house.isBefore(here, threat.place)))
@@ -140,7 +145,8 @@ internal class Shelter(private val shared: Shared) : Running {
             doors.shutAfter(house, world)
             if (!house.isPastDoor(here)) doors.open(house, world, body)
         }
-        val way = flight.way?.takeIf { it.place == place } ?: Way(place).also { flight.way = it }
+        val isHurried = inDanger || flight.isBeforeDoor
+        val way = flight.way?.takeIf { it.place == place && it.hurried == isHurried } ?: Way(place, isHurried).also { flight.way = it }
         when (way.look(body, LOOK_TICKS)) {
             Arrival.ON_THE_WAY -> Unit
             Arrival.STUCK -> return lost(flight)

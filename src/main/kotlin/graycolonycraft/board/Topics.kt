@@ -4,6 +4,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Job
+import graycolonycraft.building.Progress
 import graycolonycraft.building.Store
 import graycolonycraft.building.callFor
 import graycolonycraft.building.counted
@@ -163,13 +164,17 @@ internal class Topics(private val shared: Shared) {
 
     private fun titleOf(building: Building) = builds.title(building)
 
+    /** What is taken down goes up to no level. */
+    private fun titleAndLevel(building: Building) = titleOf(building) + if (building.state == BuildingState.TAKEN_DOWN) "" else " ${building.level}"
+
     private fun buildingNow(colony: Colony): SignText {
-        val now = builds.progress(colony).firstOrNull()
+        val (held, waiting) = builds.progress(colony).partition { it.post != null }
+        if (held.size > 1) return buildingNow(held)
+        val now = held.firstOrNull() ?: waiting.firstOrNull()
             ?: return SignText("Building now", Mood.WELL, Entry("Nothing is ordered. Craft a building, or upgrade one.", "Nothing is ordered"))
         val percent = if (now.done == null || now.all == null) "" else ": ${now.done * 100 / now.all}%"
         // Short at once: the room is for what to do.
-        val isRepair = now.building.state == BuildingState.UNDER_REPAIR
-        val what = if (isRepair) Entry("Repair: ${titleOf(now.building)}$percent", "${titleOf(now.building)}$percent") else Entry("${titleOf(now.building)} ${now.building.level}$percent")
+        val what = if (isRepair(now)) Entry("Repair: ${titleOf(now.building)}$percent", "${titleOf(now.building)}$percent") else Entry("${titleAndLevel(now.building)}$percent")
         val call = builds.callFor(now)
         // The last one leaves room for a long title. The sign "Missing" has the rest.
         val short = now.lacks?.let { (item, count) -> counted(count, item) }?.let { listOf("Put in $it", it, "Put in material") }
@@ -179,16 +184,31 @@ internal class Topics(private val shared: Shared) {
         return SignText("Building now", if (call != null) Mood.NEEDS_OWNER else Mood.WELL, what, how)
     }
 
+    private fun isRepair(now: Progress) = now.building.state == BuildingState.UNDER_REPAIR
+
+    /** With several builders: who builds what, first those that need the owner. */
+    private fun buildingNow(held: List<Progress>): SignText {
+        val all = held.map { it to builds.callFor(it) }.sortedBy { (_, call) -> call == null }
+        return SignText("Building now", if (all[0].second != null) Mood.NEEDS_OWNER else Mood.WELL, all.map { (now, call) ->
+            val percent = if (now.done == null || now.all == null) "" else ": ${now.done * 100 / now.all}%"
+            val what = if (isRepair(now)) "Repair: ${titleOf(now.building)}$percent" else "${titleAndLevel(now.building)}$percent"
+            val how = call?.let(::wordsOf) ?: now.waits
+            val who = now.post?.worker?.name
+            Entry(what + (if (who == null) "" else ", $who") + (if (how == null) "" else ". $how"), what, titleOf(now.building))
+        })
+    }
+
     private fun next(colony: Colony): SignText {
-        val all = builds.progress(colony).map { it.building }
+        val all = builds.progress(colony)
         if (all.isEmpty()) {
             val canRise = upgrades.raisable(colony).isNotEmpty() && colonies.buildingsOf(colony).any { it.type == Blueprints.TOWN_HALL.name && it.isInUse }
             return SignText("Next", Mood.COULD_DO, Entry(if (canRise) "Order an upgrade at the Town Hall" else "Craft a building and place it"))
         }
-        val waiting = all.drop(1)
+        // While nobody is at one yet, the first is what comes now.
+        val waiting = all.filter { it.post == null }.drop(if (all.none { it.post != null }) 1 else 0).map { it.building }
         if (waiting.isEmpty()) return SignText("Next", Mood.WELL, Entry("Nothing else is ordered"))
         return SignText("Next", Mood.WELL, waiting.map {
-            if (it.state == BuildingState.UNDER_REPAIR) Entry("${titleOf(it)}, a repair", "Repair ${titleOf(it)}", titleOf(it)) else Entry("${titleOf(it)}, level ${it.level}", "${titleOf(it)} ${it.level}")
+            if (it.state == BuildingState.UNDER_REPAIR) Entry("${titleOf(it)}, a repair", "Repair ${titleOf(it)}", titleOf(it)) else if (it.state == BuildingState.TAKEN_DOWN) Entry(titleOf(it)) else Entry("${titleOf(it)}, level ${it.level}", "${titleOf(it)} ${it.level}")
         })
     }
 

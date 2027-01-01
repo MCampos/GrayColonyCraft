@@ -8,6 +8,8 @@ This is an early version. Back up your world before you try it.
 
 ## What it does
 
+- **Up to four builders.** Each Builder's Hut has its own builder, and they work at different buildings at the same time. One whose building
+  waits for material goes on with the next one that has its material, and comes back later.
 - **Buildings are built, not given.** A builder puts them up block by block, out of material that you or your colony bring. Most can be
   upgraded, up to level 5, and come in three styles.
 - **People have jobs:** builder, lumberjack, farmer, miner, courier, fisher, cook, guard, sawyer, stonemason, smelter, blacksmith and

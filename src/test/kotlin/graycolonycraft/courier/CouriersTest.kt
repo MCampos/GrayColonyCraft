@@ -6,10 +6,12 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Builder
 import graycolonycraft.building.Builds
 import graycolonycraft.building.Groundwork
 import graycolonycraft.building.Hands
 import graycolonycraft.building.InstantBuilder
+import graycolonycraft.building.NobodyBuilds
 import graycolonycraft.building.Job
 import graycolonycraft.building.Look
 import graycolonycraft.building.Part
@@ -204,6 +206,9 @@ internal class CouriersTest {
     /** Couriers do not get on. */
     private var isStuck = false
 
+    /** Who builds, when somebody does. */
+    private var builder: Builder = InstantBuilder
+
     /** This one alone does not. */
     private var stuck: FakeBody? = null
 
@@ -292,7 +297,7 @@ internal class CouriersTest {
         }
         val stores = Stores(service)
         stores.brought = { _, type, count -> brought += "$type $count" }
-        shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }, stores, people, { running }) { _, _ -> }
+        shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> builder }, stores, people, { running }) { _, _ -> }
         running = listOf(Sheds, SmallHut, GuardFeature, FisherFeature, CookFeature, Features.all.single { it is WarehouseWith }).map { it.start(shared)!! }
         stores.instead = { building, own -> running.fold(own) { store, one -> one.storeFor(building, store) } }
         people.start()
@@ -1108,8 +1113,8 @@ internal class CouriersTest {
         boxes(huts[9]).forEach { it.clear() }
         give(huts[0], Material.GOLD_INGOT, 5)
         counted()
-        until("all is carried", 1800) { ask(); isOver() && counts(warehouse, Material.GOLD_INGOT) == 5 }
-        for ((to, type, count) in wanted) assertTrue(counts(to, type) >= count, "$type")
+        // The last of it may still be on its way when the huts are empty.
+        until("all is carried", 1800) { ask(); isOver() && counts(warehouse, Material.GOLD_INGOT) == 5 && Sheds.asked.isEmpty() }
     }
 
     @Test
@@ -1150,6 +1155,9 @@ internal class CouriersTest {
     fun `the builder's hut gets what the building needs before all else, and gives away only what no building needs`() {
         val site = site(Blueprints.LUMBERJACKS_HUT, -40, 30)
         begin(mill, warehouse, hut, builders, site)
+        // Nobody uses anything up.
+        builder = NobodyBuilds
+        shared.builds.resume()
         val needs = site.blueprint!!.let { design -> design.steps.filter { it !== design.core }.groupingBy { plain(it.item).type }.eachCount() }
         val (first, count) = needs.entries.first()
         give(warehouse, first, count + 50)
@@ -1195,6 +1203,68 @@ internal class CouriersTest {
         assertEquals(null, shared.goods.spare(world, builders)[Material.DIRT])
         ticks(2400)
         assertEquals(100, counts(builders, Material.DIRT))
+    }
+
+    @Test
+    fun `each of two Builder's Huts gets what its own order lacks, and nothing goes from one to the other`() {
+        val sites = listOf(site(Blueprints.LUMBERJACKS_HUT, -40, 30), site(Blueprints.LUMBERJACKS_HUT, -10, 50))
+        val other = building(Blueprints.BUILDERS_HUT.name, -40, -20)
+        storage.colonists += Colonist.NAMES.take(6).mapIndexed { i, name -> Colonist(UUID.randomUUID(), colony.id, name, Instant.EPOCH.plusSeconds(i.toLong())) }
+        begin(warehouse, hut, builders, other, *sites.toTypedArray())
+        sites.zip(listOf(70, 30)).forEach { (site, count) ->
+            val holes = List(count) { BlockPosition(world.key.toString(), site.corner.x + it % 7, 68, site.corner.z + it / 7) }
+            holes.forEach { world.blockAt(it).type = Material.AIR }
+            Groundwork(fill = LinkedHashSet(holes)).writeTo(world, site.id)
+        }
+        // Nobody uses anything up.
+        builder = NobodyBuilds
+        shared.builds.resume()
+        give(other, Material.DIRT, 10)
+        give(warehouse, Material.DIRT, 200)
+        counted()
+        ticks(40)
+        assertEquals(2, shared.goods.orders(world, colony).count { all -> all.any { it.isFirst } })
+        until("all of it is there") { counts(builders, Material.DIRT) + counts(other, Material.DIRT) == 100 }
+        assertTrue(counts(builders, Material.DIRT) > 0 && counts(other, Material.DIRT) > 10, "${counts(builders, Material.DIRT)}")
+        assertEquals(0, listOf(builders, other).sumOf { hut -> shared.goods.toFetch(world, hut).sumOf { it.count("dirt") } })
+        val here = counts(builders, Material.DIRT)
+        ticks(2400)
+        assertEquals(here to 100 - here, counts(builders, Material.DIRT) to counts(other, Material.DIRT))
+    }
+
+    @Test
+    fun `while the only builder is at a later order the courier still brings what the first one waits for, and nobody takes it out again`() {
+        val (first, second) = listOf(-40 to 30, -10 to 50).mapIndexed { i, (x, z) ->
+            val site = site(Blueprints.LUMBERJACKS_HUT, x, z)
+            storage.buildings -= site
+            site.copy(orderedAt = Instant.EPOCH.plusSeconds(1L + i)).also { storage.buildings += it }
+        }
+        begin(warehouse, hut, builders, first, second)
+        val builds = shared.builds
+        val cost = first.blueprint!!.let { design -> design.steps.filter { it !== design.core }.groupingBy { plain(it.item).type }.eachCount() }
+        val torch = Material.TORCH
+        // The blocks of the builder come out of the chest without him beside it, so nothing is compared here.
+        fun run(what: String, most: Int = 20000, done: () -> Boolean) {
+            repeat(most) { if (done()) return else { server.scheduler.performOneTick(); bodies.forEach { it.tick() } } }
+            assertTrue(done()) { "$what: ${builds.state(first)}; ${builds.state(second)}; ${stateOf(hut)}; ${messages()}" }
+        }
+        (cost - torch).forEach { (type, count) -> give(builders, type, count) }
+        builds.resume()
+        run("the first waits") { "has no torch" in builds.state(first) }
+        (cost - torch).forEach { (type, count) -> give(builders, type, count) }
+        run("he is at the second") { builds.current(colony)!!.id == second.id }
+        val lacking = shared.goods.orders(world, colony)
+        assertEquals(listOf("the ${builds.title(second)}" to true, "the ${builds.title(first)}" to false), lacking.map { all -> all.single { it.item == "torch" }.let { it.who to it.isFirst } })
+        give(warehouse, torch, 2 * cost.getValue(torch))
+        var inside = 2 * cost.getValue(torch)
+        run("both stand") {
+            val now = counts(warehouse, torch)
+            assertTrue(now <= inside, "$now")
+            inside = now
+            assertEquals(0, shared.goods.toFetch(world, builders).sumOf { it.count("torch") })
+            builds.progress(colony).isEmpty()
+        }
+        assertEquals(0, counts(warehouse, torch) + counts(builders, torch))
     }
 
     /** Nobody carries here and nobody builds, so all stays as it is reckoned. */
@@ -1414,6 +1484,40 @@ internal class CouriersTest {
         until("he has his own") { counts(keep, Material.IRON_HELMET) == 1 }
         assertStill()
         assertEquals(1 to 1, counts(keep, Material.IRON_HELMET) to counts(keep, Material.DIAMOND_HELMET))
+    }
+
+    /** The couriers are asked for armour every five seconds: from here it is so many [ticks] since then. */
+    private fun sinceAsked(ticks: Int) = repeat(100) { if (server.scheduler.currentTick % 100 != ticks.toLong()) ticks(1) }
+
+    /** The guard stands beside the warehouse, and nevertheless the courier brings him the helmet. */
+    private fun assertIsBrought(guard: Colonist) {
+        people.personOf(guard)!!.body!!.putAt(Location(world, 0.5, 70.0, 28.5))
+        visits.clear()
+        store(Material.IRON_HELMET)
+        until("the courier has brought it") {
+            assertFalse("fetches armor" in stateOf(keep), stateOf(keep))
+            counts(keep, Material.IRON_HELMET) == 1
+        }
+        assertEquals(listOf(places(warehouse), places(keep)), visits.map { (_, place) -> listOf(places(warehouse), places(keep)).single { place in it } })
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 2, 20, 50, 80, 99])
+    fun `a guard who has just taken over and stands beside the warehouse leaves his armour to the courier`(ticks: Int) {
+        beginWithGuards(1, 20)
+        val next = service.colonistsOf(colony).first { service.lifeOf(it).workplace == null && service.lifeOf(it).job != Job.BUILDER.id }
+        service.skills.set(next, Skills(mapOf(Skill.STRENGTH to pointsAt(8)), Skill.FOCUS, Skill.MANA))
+        sinceAsked(ticks)
+        assertEquals(null, service.send(next, keep, service.workerOf(keep)!!) { leaving -> running.forEach { it.handsOver(leaving) } })
+        assertIsBrought(next)
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 2, 20, 50, 80, 99])
+    fun `a guard beside the warehouse leaves a piece that has just come there to the courier`(ticks: Int) {
+        beginWithGuards(1, 8)
+        sinceAsked(ticks)
+        assertIsBrought(service.workerOf(keep)!!)
     }
 
     @Test

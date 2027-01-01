@@ -92,7 +92,12 @@ internal class StillMissingTest {
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> InstantBuilder }, stores, people, { emptyList() }) { _, _ -> }
         hut.blueprint!!.steps.forEach { put(hut, it) }
         shared.builds.resume()
-        if (!runs) server.scheduler.cancelTasks(plugin)
+        if (!runs) {
+            server.scheduler.cancelTasks(plugin)
+            send(orders[0].id)
+            // Who has looked where to go knows them all.
+            ticks(MissingCounts.KEEPS)
+        }
         orders.forEachIndexed { i, one -> last[one.site.at(one.blueprint!!.steps.last().parts.keys.first()).run { Triple(x, y, z) }] = i }
         looks.clear()
     }
@@ -107,13 +112,30 @@ internal class StillMissingTest {
     /** One step more stands at the order [i], and nobody has told. */
     private fun change(i: Int) = orders[i].run { blueprint!!.steps.first { it !== blueprint!!.core && !world.stands(site, it) }.let { put(this, it) } }
 
-    /** A new Builder's Hut goes before all others. */
+    @Suppress("UNCHECKED_CAST")
+    private val jobs get() = Builds::class.java.getDeclaredField("jobs").apply { isAccessible = true }.get(shared.builds) as MutableMap<UUID, Any?>
+
+    /** The builder goes to [order], as if it were the only one. */
+    private fun send(order: UUID) {
+        val all = jobs.toMap()
+        jobs.keys.retainAll(setOf(order))
+        shared.builds.orders.look(home)
+        jobs += all
+    }
+
+    /** The order [i] is finished, and the builder goes on with the next one. */
+    private fun finish(i: Int) {
+        service.finish(now(i))
+        jobs -= orders[i].id
+        send(orders[i + 1].id)
+    }
+
+    /** One that was ordered before all others, and that nobody knew of. */
     private fun anotherComesFirst() {
-        val first = here(building(hut.blueprint!!, 11, BuildingState.UNDER_CONSTRUCTION))
+        val first = here(building(hut.blueprint!!, 11, BuildingState.UNDER_CONSTRUCTION)).copy(createdAt = Instant.EPOCH.minusSeconds(1), orderedAt = Instant.EPOCH.minusSeconds(1))
         service.add(first) {}
-        val jobs = Builds::class.java.getDeclaredField("jobs").apply { isAccessible = true }.get(shared.builds)
-        @Suppress("UNCHECKED_CAST")
-        (jobs as MutableMap<UUID, Any?>).let { it[first.id] = it[orders[0].id] }
+        jobs[first.id] = jobs[orders[0].id] ?: jobs.values.first()
+        send(first.id)
         assertEquals(first.id, shared.builds.current(home)!!.id)
     }
 
@@ -207,7 +229,7 @@ internal class StillMissingTest {
         ticks(1)
         change(1)
         assertEquals(before, missing(1))
-        service.finish(now(0))
+        finish(0)
         assertEquals(before - 1, missing(1))
         assertEquals(9, shared.goods.orders(world, home).size)
     }
@@ -232,7 +254,7 @@ internal class StillMissingTest {
         val before = missing(1)
         takeAway(1)
         assertEquals(before, missing(1))
-        service.finish(now(0))
+        finish(0)
         assertEquals(before + 1, missing(1))
         // And the other way round.
         change(1)
@@ -246,8 +268,8 @@ internal class StillMissingTest {
         begin(runs = true)
         val order = orders[1]
         put(order, order.blueprint!!.core!!)
-        val item = order.blueprint!!.steps.first { it !== order.blueprint!!.core }.item
-        shared.stores.ofColony(world, home)!!.put(plain(item).type, 64)
+        val items = order.blueprint!!.steps.filter { it !== order.blueprint!!.core }.take(Orders.AHEAD).map { plain(it.item).type }.toSet()
+        items.forEach { shared.stores.ofColony(world, home)!!.put(it, 64) }
         fun count() = shared.builds.needs(world, now(1))!!.sumOf { it.needed }
         val before = count()
         ticks(1)
@@ -343,6 +365,7 @@ internal class StillMissingTest {
             number * 10 < one.blueprint!!.steps.size * i -> put(one, step)
             random.nextInt(8) == 0 -> world.blockAt(one.site.at(step.cell)).type = Material.BOOKSHELF
         }
+        ticks(MissingCounts.KEEPS)
         val place = service.buildingsOf(home).first()
         val kinds = some.flatMap { it.blueprint!!.steps }.map { it.item }.distinct() + "diamond"
         shared.builds.handsAt(world, here(hut).site)!!.addKnown(Material.OAK_PLANKS, 40)

@@ -136,6 +136,7 @@ internal class WantedTest {
     @Test
     fun `the building that the builder is at comes first, then what is asked for, then the later orders`() {
         begin(hut, building("residence", 30, 20, BuildingState.UNDER_CONSTRUCTION), building("farm", 0, -30, BuildingState.UNDER_CONSTRUCTION), saws)
+        shared.builds.resume()
         asked = listOf(Request("bread", 3, "Anna"))
         val all = shared.wanted.missing(home).requests
         assertEquals(listOf("the Residence", "Anna", "the Farm"), all.map { it.who }.distinct())

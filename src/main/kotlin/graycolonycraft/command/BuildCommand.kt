@@ -13,14 +13,15 @@ class BuildCommand(private val colonies: ColonyService, private val builds: Buil
 
     override fun run(sender: CommandSender, args: List<String>) {
         if (sender !is Player) return sender.refuse("Only a player can build.")
-        if (args.singleOrNull()?.lowercase() != CANCEL) {
+        val number = args.getOrNull(1)?.toIntOrNull()
+        if (args.firstOrNull()?.lowercase() != CANCEL || args.size > 2 || args.size == 2 && number == null) {
             val all = Blueprints.all.values.filter { it.core != null }.map { "a ${it.title}" }
             val one = all.dropLast(1).joinToString() + " or " + all.last()
             return sender.refuse("Usage: /colony build $CANCEL. To build, craft $one and use it on the ground.")
         }
         val colony = colonies.ownedBy(sender.uniqueId) ?: return sender.refuse(NO_COLONY)
         // It tells the owner itself, when it is stored.
-        builds.cancel(colony)?.let(sender::refuse)
+        builds.cancel(colony, number)?.let(sender::refuse)
     }
 
     override fun complete(args: List<String>): List<String> = if (args.size == 1) listOf(CANCEL) else emptyList()

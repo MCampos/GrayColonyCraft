@@ -2,6 +2,7 @@ package graycolonycraft.colony
 
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Look
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.IOException
 import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -58,6 +60,11 @@ class ColonyServiceTest {
         override fun update(building: Building) {
             pass()
             super.update(building)
+        }
+
+        override fun changeOver(old: Building, new: Building, at: Instant) {
+            pass()
+            super.changeOver(old, new, at)
         }
 
         override fun remove(building: Building) {
@@ -262,6 +269,70 @@ class ColonyServiceTest {
         service.remove(hut) { results += it }
         runServerWork()
         assertEquals(listOf(StoreResult.FAILED, StoreResult.STORED, StoreResult.FAILED, StoreResult.STORED), results)
+    }
+
+    private val old = building(home, "depot", createdAt = 1).copy(state = BuildingState.FINISHED)
+    private val new = building(home, "depot", createdAt = 2).copy(level = 1, corner = here, look = Look.EAST, style = "large", state = BuildingState.FINISHED, replaces = old.id)
+    private val later = Instant.ofEpochMilli(99)
+
+    private fun bothPlaces() {
+        for (one in listOf(old, new)) service.add(one) { results += it }
+        storage.gate.countDown()
+        repeat(2) { runServerWork() }
+        results.clear()
+    }
+
+    @Test
+    fun `at the change-over the building is at its new place with its id, and the other row stands for what is left at the old one`() {
+        bothPlaces()
+        assertEquals(new, service.otherPlaceOf(old))
+        service.changeOver(new, later) { results += it }
+        // Until it is stored both are as before, and nobody changes them.
+        service.replace(old.copy(level = 3, state = BuildingState.UNDER_CONSTRUCTION)) { results += it }
+        service.remove(new) { results += it }
+        service.changeOver(new, later) { results += it }
+        assertEquals(listOf(old, new), service.buildingsOf(home))
+        runServerWork()
+        assertEquals(List(3) { StoreResult.FAILED } + StoreResult.STORED, results)
+        val moved = old.copy(level = 1, corner = here, look = Look.EAST, style = "large")
+        val left = new.copy(level = 2, corner = old.corner, look = old.look, style = old.style, state = BuildingState.TAKEN_DOWN, orderedAt = later)
+        assertEquals(listOf(moved, left), service.buildingsOf(home))
+        assertEquals(listOf(moved, left), storage.buildings)
+        assertEquals(listOf(true, false), service.buildingsOf(home).map { it.isInUse })
+        assertNull(service.numberOf(moved))
+        // And then it changes as every other one.
+        service.replace(moved.copy(state = BuildingState.UNDER_REPAIR)) { results += it }
+        runServerWork()
+        assertEquals(StoreResult.STORED, results.last())
+    }
+
+    @Test
+    fun `a write of the old building that is under way when the change-over comes is not lost, and nothing has moved`() {
+        bothPlaces()
+        val mended = old.copy(state = BuildingState.UNDER_REPAIR)
+        service.replace(mended) { results += it }
+        service.changeOver(new, later) { results += it }
+        repeat(2) { runServerWork() }
+        assertEquals(listOf(StoreResult.STORED, StoreResult.FAILED), results)
+        assertEquals(listOf(mended, new), service.buildingsOf(home))
+        assertEquals(listOf(mended, new), storage.buildings)
+        // Not while it is under repair.
+        service.changeOver(new, later) { results += it }
+        assertEquals(StoreResult.FAILED, results.last())
+        assertEquals(listOf(mended, new), storage.buildings)
+    }
+
+    @Test
+    fun `one that is finished only in memory is stored at the first try and moves at the second`() {
+        bothPlaces()
+        storage.buildings.replaceAll { if (it.id == new.id) it.copy(state = BuildingState.UNDER_CONSTRUCTION) else it }
+        service.changeOver(new, later) { results += it }
+        // The change-over, and then that both are finished.
+        repeat(3) { runServerWork() }
+        service.changeOver(new, later) { results += it }
+        runServerWork()
+        assertEquals(listOf(StoreResult.FAILED, StoreResult.STORED), results)
+        assertEquals(here, service.buildingsOf(home).single { it.id == old.id }.corner)
     }
 
     @Test

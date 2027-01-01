@@ -40,9 +40,8 @@ import java.util.UUID
 
 /** Every building that is registered goes from its first level to its last with its real designs. */
 class AllLevelsTest : HallTest() {
-    /** The chest that pays. A Builder's Hut pays from its own. */
-    private var paying: Block? = null
-    private fun payer(): Inventory = ((paying ?: hutSpot).state as Chest).blockInventory
+    /** The chest that pays: that of the first Builder's Hut, also for a second one. */
+    private fun payer(): Inventory = (hutSpot.state as Chest).blockInventory
 
     /** A building that has only blocks which cannot be told from an item is counted by the item. Water is left out: it has none. */
     private fun itemOf(block: Block): Material? {
@@ -59,7 +58,7 @@ class AllLevelsTest : HallTest() {
 
     private fun everything(box: List<Block>): Map<Material, Int> {
         // What is given back goes into a finished warehouse, also when that is what goes up.
-        val containers: List<Inventory> = box.filter { it.location != (paying ?: hutSpot).location && it.getState(false) is Container }.map { inside(it) }
+        val containers: List<Inventory> = box.filter { it.location != hutSpot.location && it.getState(false) is Container }.map { inside(it) }
         // Not "+": an inventory is a collection itself.
         val items: List<ItemStack> = containers.plusElement(payer()).flatMap { it.contents.filterNotNull() } + lying().map { it.itemStack }
         return (items.map { it.type to it.amount } + box.mapNotNull(::itemOf).map { it to 1 })
@@ -121,7 +120,7 @@ class AllLevelsTest : HallTest() {
         for (higher in levels.drop(1)) {
             // Not into the chest that pays.
             val containers = building.blueprint!!.parts.filterValues { it.block in setOf("chest", "barrel", "furnace", "smoker", "blast_furnace") }.keys
-                .map { building.site.at(it) }.map { world.getBlockAt(it.x, it.y, it.z) }.filter { it.location != (paying ?: hutSpot).location }
+                .map { building.site.at(it) }.map { world.getBlockAt(it.x, it.y, it.z) }.filter { it.location != hutSpot.location }
             containers.forEachIndexed { i, block -> inside(block).setItem(1, ItemStack.of(Material.DIAMOND, 1 + i)) }
             building = goUp(building, higher)
             containers.forEachIndexed { i, block -> assertEquals(ItemStack.of(Material.DIAMOND, 1 + i), inside(block).getItem(1)) }
@@ -149,7 +148,6 @@ class AllLevelsTest : HallTest() {
             UUID.randomUUID(), colonies.all().single().id, design.name, 1, corner, Look.SOUTH, BuildingState.UNDER_CONSTRUCTION, Instant.EPOCH, design.style,
         )
         restart { SqliteColonyStorage(file).use { it.add(stored) } }
-        if (design.name == Blueprints.BUILDERS_HUT.name) paying = spot
         // The hut that pays is stored as finished only a while later, and is looked at again.
         tick(STEP)
     }

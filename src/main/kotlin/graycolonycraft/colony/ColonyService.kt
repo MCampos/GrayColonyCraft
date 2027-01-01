@@ -5,6 +5,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Job
 import graycolonycraft.building.Styles
+import graycolonycraft.building.changedOver
 import graycolonycraft.building.posts
 import graycolonycraft.feature.Features
 import graycolonycraft.mine.workingLevel
@@ -41,6 +42,9 @@ sealed interface RenameResult {
     data object Failed : RenameResult
     data object SwitchedOff : RenameResult
 }
+
+/** Why the only builder of a colony gets no other work. */
+internal const val LAST_BUILDER_STAYS = "The builder stays: there is only one, and nothing gets built without them."
 
 /** What came of a write. [FAILED] can pass; after [SWITCHED_OFF] nothing is stored until the next start. */
 enum class StoreResult { STORED, FAILED, SWITCHED_OFF }
@@ -260,6 +264,12 @@ class ColonyService(
         for (building in buildings.filter { it.type in Features.workplaces }) {
             workersOf(building).drop(building.posts).forEach { set(it, lifeOf(it).copy(job = null, workplace = null)) }
         }
+        // Each Builder's Hut has its own builder. Only the last one builds without a hut.
+        val builders = people.filter { lifeOf(it).job == Job.BUILDER.id }
+        val withoutHut = builders.filter { lifeOf(it).workplace == null }
+        val freeHuts = buildings.count { Features.workplaces[it.type]?.job == Job.BUILDER && it.isInUse && workersOf(it).isEmpty() }
+        val staying = maxOf(freeHuts, if (withoutHut.size == builders.size) 1 else 0)
+        withoutHut.drop(staying).forEach { set(it, lifeOf(it).copy(job = null)) }
         fun give(job: Job, place: Building?) {
             val who = people.find { lifeOf(it).job == job.id && lifeOf(it).workplace == null }
                 ?: skills.bestOf(people.filter { lifeOf(it).run { this.job == null && childSince == null } }, skillsFor(job.id, place?.type)) ?: return
@@ -269,11 +279,13 @@ class ColonyService(
         for (count in 1..(buildings.maxOfOrNull { it.posts } ?: 0)) for (building in buildings) {
             val job = Features.workplaces[building.type]?.job ?: continue
             if (!building.isInUse || count > building.posts || workersOf(building).size >= count) continue
-            // There is one builder, however many huts it has.
-            if (job == Job.BUILDER && people.none { lifeOf(it).run { this.job == job.id && workplace == null } }) continue
             give(job, building)
         }
     }
+
+    /** Whether [who] is the only one in its colony who builds. That one stays at it. */
+    fun isLastBuilder(who: Colonist): Boolean =
+        lifeOf(who).job == Job.BUILDER.id && colonists.none { it.colony == who.colony && it.id != who.id && lifeOf(it).job == Job.BUILDER.id }
 
     /** Who works in [building], also while it is upgraded. Of several the first. */
     fun workerOf(building: Building): Colonist? = colonists.find { worksIn(it, building) }
@@ -293,11 +305,13 @@ class ColonyService(
         val job = now?.let { Features.workplaces[it.type]?.job }
         if (colony == null || colonists.none { it.id == who.id }) return "${who.name} is no longer in the colony."
         if (now == null || job == null) return "Nobody can work there now: the building is not in use."
-        if (job == Job.BUILDER || lifeOf(who).job == Job.BUILDER.id) return "The builder stays: there is only one, and nothing gets built without them."
+        if (job != Job.BUILDER && isLastBuilder(who)) return LAST_BUILDER_STAYS
         if (lifeOf(who).childSince != null) return "${who.name} is still a child and cannot work yet."
         val there = workersOf(now)
         if (there.any { it.id == who.id }) return "${who.name} already works there."
         val other = insteadOf?.let { shown -> there.find { it.id == shown.id } ?: return "${shown.name} no longer works there. Please choose again." }
+        // Also when somebody else would build for him: who builds alone is not chosen.
+        if (other != null && lifeOf(who).job != Job.BUILDER.id && isLastBuilder(other)) return LAST_BUILDER_STAYS
         if (other == null && there.size >= now.posts) return "Somebody else has taken that job in the meantime. Please choose again."
         listOfNotNull(who, other).forEach(leaving)
         val before = lifeOf(who)
@@ -506,7 +520,7 @@ class ColonyService(
      * only one. One that is not stored yet, or no more, counts too.
      */
     fun numberOf(building: Building): Int? {
-        val same = buildings.filter { it.colony == building.colony && it.type == building.type }
+        val same = buildings.filter { it.colony == building.colony && it.type == building.type && it.replaces == null }
         if (same.all { it.id == building.id }) return null
         val at = same.indexOfFirst { it.id == building.id }.let { if (it < 0) same.size else it }
         return 1 + same.withIndex().count { (i, other) -> i != at && (other.createdAt < building.createdAt || other.createdAt == building.createdAt && i < at) }
@@ -534,8 +548,41 @@ class ColonyService(
         colonyOf(building)?.let(::giveJobs)
     }
 
+    /** The ids of buildings that are just changing their places in the storage. */
+    private val changing = mutableSetOf<UUID>()
+
+    /** The other half of a move of [building], see [Building.replaces]. Null: it does not move, and nothing is left at a place where it was. */
+    fun otherPlaceOf(building: Building): Building? = buildings.find { it.replaces == building.id }
+
+    /**
+     * [new] is ready, and takes the place of the building that it replaces, as [changedOver] says. That counts when it is stored, and until then nobody can
+     * [replace] or [remove] one of the two. [at] is when taking down the old one counts as ordered. [answer] as in [create]: after [StoreResult.SWITCHED_OFF] nobody
+     * knows which place is stored, and nothing may be carried from one to the other.
+     */
+    fun changeOver(new: Building, at: Instant, answer: (StoreResult) -> Unit) {
+        val old = buildings.find { it.id == new.replaces }
+        if (old == null || buildings.none { it == new } || new.state != BuildingState.FINISHED || old.state != BuildingState.FINISHED || old.id in changing) {
+            return answer(StoreResult.FAILED)
+        }
+        val ids = setOf(old.id, new.id)
+        changing += ids
+        write("That the ${old.type} ${old.id} has moved", { storage.changeOver(old, new, at) }) { result ->
+            changing -= ids
+            if (result == StoreResult.STORED) {
+                val (moved, left) = old.changedOver(new, at)
+                buildings.replaceAll { if (it.id == moved.id) moved else if (it.id == left.id) left else it }
+                colonyOf(moved)?.let(::giveJobs)
+            } else if (result == StoreResult.FAILED) {
+                // It may be finished only in memory, because storing that has failed. Everything that was written before has been answered by now.
+                buildings.filter { it.id in ids && it.state == BuildingState.FINISHED }.forEach(::storeFinished)
+            }
+            answer(result)
+        }
+    }
+
     /** [building] is there already and gets another state or level. That counts when it is stored, and only then. [answer] as in [create]. */
-    fun replace(building: Building, answer: (StoreResult) -> Unit) =
+    fun replace(building: Building, answer: (StoreResult) -> Unit) {
+        if (building.id in changing) return answer(StoreResult.FAILED)
         write("The ${building.type} ${building.id} at level ${building.level}", { storage.update(building) }) { result ->
             if (result == StoreResult.STORED) {
                 buildings.replaceAll { if (it.id == building.id) building else it }
@@ -543,6 +590,7 @@ class ColonyService(
             }
             answer(result)
         }
+    }
 
     /** It is finished at once, but only in memory: until [storeFinished] the next start still has it unfinished. */
     fun finish(building: Building) {
@@ -559,7 +607,8 @@ class ColonyService(
     }
 
     /** It counts until its removal is stored. [answer] as in [create]. */
-    fun remove(building: Building, answer: (StoreResult) -> Unit) =
+    fun remove(building: Building, answer: (StoreResult) -> Unit) {
+        if (building.id in changing) return answer(StoreResult.FAILED)
         write("The removal of the ${building.type} ${building.id}", { storage.remove(building) }) { result ->
             if (result == StoreResult.STORED) forget(building)
             // When storing it has failed a moment ago in a way that can pass, there is nothing to remove. After any other
@@ -567,6 +616,7 @@ class ColonyService(
             val neverStored = result == StoreResult.FAILED && buildings.none { it.id == building.id }
             answer(if (neverStored) StoreResult.STORED else result)
         }
+    }
 
     /** False from the first failure that is not known to pass, until the next start. */
     fun canWrite() = takesWrites && !storageThread.isShutdown

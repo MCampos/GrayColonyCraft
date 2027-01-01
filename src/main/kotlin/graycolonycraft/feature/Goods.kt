@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Counts
+import graycolonycraft.building.DealtOut
 import graycolonycraft.building.Hands
 import graycolonycraft.building.Looks
 import graycolonycraft.building.Several
@@ -46,12 +47,23 @@ internal class Goods(private val shared: Shared) {
     fun spare(world: World, hut: Building): Map<Material, Int> = spare(world, hut, takes = false)
 
     private fun spare(world: World, hut: Building, takes: Boolean): Map<Material, Int> {
-        val ordered = if (hut.type == Blueprints.BUILDERS_HUT.name) stillNeeded(world, hut, takes) else emptyMap()
+        val ordered = if (isBuildersHut(hut)) keptIn(hut, stillNeeded(world, hut, takes)) { contentsOf(containersOf(world, it)) } else emptyMap()
         return spareOf(hut, contentsOf(containersOf(world, hut)), ordered)
     }
 
     private fun spareOf(hut: Building, there: Map<Material, Int>, ordered: Map<Material, Int>): Map<Material, Int> =
         there.mapValues { (type, count) -> count - maxOf(keeps(hut, type), ordered[type] ?: 0) }.filter { (type, count) -> count > 0 && type.maxDurability <= 0 }
+
+    private fun isBuildersHut(building: Building) = building.type == Blueprints.BUILDERS_HUT.name
+
+    private fun buildersHuts(colony: UUID): List<Building> =
+        shared.colonies.all().find { it.id == colony }?.let(shared.colonies::buildingsOf).orEmpty().filter { isBuildersHut(it) && it.isInUse }
+
+    /** What of the [ordered] things stays in [hut]: what the older Builder's Huts do not hold [inside], so that no two of them keep the same. */
+    private fun keptIn(hut: Building, ordered: Map<Material, Int>, inside: (Building) -> Map<Material, Int>): Map<Material, Int> {
+        val before = buildersHuts(hut.colony).takeWhile { it.id != hut.id }.ifEmpty { return ordered }.map(inside)
+        return ordered.mapValues { (type, count) -> maxOf(0, count - before.sumOf { it[type] ?: 0 }) }
+    }
 
     private fun contentsOf(chests: List<Store>): Map<Material, Int> =
         chests.flatMap { it.contents().entries }.groupBy({ it.key }, { it.value }).mapValues { (_, counts) -> counts.sum() }
@@ -61,33 +73,34 @@ internal class Goods(private val shared: Shared) {
      * What stays is reckoned once: ask anew at each visit.
      */
     fun toFetch(world: World, building: Building): List<Store> {
-        val ordered = if (building.type == Blueprints.BUILDERS_HUT.name) stillNeeded(world, building, takes = true) else emptyMap()
+        val ordered = if (isBuildersHut(building)) keptIn(building, stillNeeded(world, building, takes = true)) { contentsOf(containersOf(world, it)) } else emptyMap()
         val chests = containersOf(world, building)
         return chests.map { Spare(it, chests) { type -> maxOf(keeps(building, type), ordered[type] ?: 0) } }
     }
 
     /**
-     * For the building under construction and all that wait, together, without what the builder of [hut] has in his hands. Somebody who plans gets the
-     * answer of this tick; for who [takes] what the builder is at is counted now.
+     * For all buildings under construction in the colony of [hut] together, without what the builders have in their hands for them, see [DealtOut]. Somebody
+     * who plans gets the answer of this tick; for who [takes] what a builder is at is counted now.
      */
     private fun stillNeeded(world: World, hut: Building, takes: Boolean = false): Map<Material, Int> {
         val colony = shared.colonies.all().find { it.id == hut.colony } ?: return emptyMap()
-        val carried = shared.builds.handsAt(world, hut.site)
         val needed = HashMap<Material, Int>()
-        fun add(type: Material, count: Int) = needed.merge(type, count, Int::plus)
-        val turn = shared.builds.inTurn(colony)
-        for (building in turn) {
+        val turn = shared.builds.inTurn(colony).ifEmpty { return needed }
+        val carried = shared.builds.carried(world, colony)
+        for (order in shared.builds.orders.of(colony, turn)) {
+            val building = order.building
+            fun add(type: Material, count: Int) = needed.merge(type, count - carried.take(order, type, count), Int::plus)
             val design = building.blueprint ?: continue
             // What stands already cannot be seen while its place is not loaded: then all of it counts. But of one under repair nearly all stands.
             // Holding the whole of it back would keep others from it, and crafters would make what lies there.
             add(Material.DIRT, shared.builds.dirtFor(world, building))
             if (building.corner.world == world.key.toString() && world.hasLoaded(building.site, design)) {
                 shared.builds.stillMissing(world, building, turn, takes).byType.forEach(::add)
-            } else if (building.state != BuildingState.UNDER_REPAIR) {
+            } else if (building.state != BuildingState.UNDER_REPAIR && building.state != BuildingState.TAKEN_DOWN) {
                 design.steps.groupingBy { it.item }.eachCount().forEach { (item, count) -> add(plain(item).type, count) }
             }
         }
-        return needed.mapValues { (type, count) -> maxOf(0, count - (carried?.count(type) ?: 0)) }
+        return needed
     }
 
     /**
@@ -184,8 +197,8 @@ internal class Goods(private val shared: Shared) {
         return before - hands.count(item)
     }
 
-    /** What somebody can bring: for the building that the builder is at, to the chest of the Builder's Hut, and what features ask for with [Request.to]. */
-    fun lacking(world: World, colony: Colony): List<Request> = orders(world, colony).firstOrNull().orEmpty() + asked(world, colony)
+    /** What somebody can bring: for the buildings that the builders are at, to the chests of their huts, and what features ask for with [Request.to]. */
+    fun lacking(world: World, colony: Colony): List<Request> = orders(world, colony).flatten().filter { it.isFirst } + asked(world, colony)
 
     /** What features ask for with [Request.to], but for tools. Of what is to be used up only as much as [free] allows. */
     fun asked(world: World, colony: Colony): List<Request> = Tally(world, colony).asked()
@@ -216,7 +229,7 @@ internal class Goods(private val shared: Shared) {
         fun count(building: Building, type: Material): Int = inside(building)[type] ?: 0
 
         /** As [Goods.spare]. */
-        fun spare(hut: Building): Map<Material, Int> = spareOf(hut, inside(hut), if (hut.type == Blueprints.BUILDERS_HUT.name) ordered else emptyMap())
+        fun spare(hut: Building): Map<Material, Int> = spareOf(hut, inside(hut), if (isBuildersHut(hut)) keptIn(hut, ordered, ::inside) else emptyMap())
 
         /** What [hut] runs short of, one map for each feature, whoever brings it. */
         fun runsShortOf(hut: Building): List<Map<Material, Int>> = shorts.getOrPut(hut) { shared.running.map { it.runsShortOf(hut) { type -> count(hut, type) } } }
@@ -304,7 +317,7 @@ internal class Goods(private val shared: Shared) {
             val thing = request.what
             fun usedAs(ready: Ready, what: String) = used[Triple(request.isOfFeature, ready.key, what)] ?: 0
             fun sees() = seen.getOrPut(to.id) { seenBy(world, to) }
-            fun toolsAt(kind: Tool, level: Int) = toolsReady(isCarried(colony), tools, kind, level, sees().filter { shows(it, kind, level) }) +
+            fun toolsAt(kind: Tool, level: Int) = toolsReady(isCarried(colony), tools.filterNot { (place, _) -> isOthers(place, to) }, kind, level, sees().filter { shows(it, kind, level) }) +
                 onTheWayFor(to, ways) { if (it.tool?.let { tool -> kind.fits(tool, level) } == true) 1 else 0 }
             // Who may use better tools leaves the others to those who may not. So for this one and for all who may use more there have to be enough.
             val tier = tierOf(request.level)
@@ -367,7 +380,7 @@ internal class Goods(private val shared: Shared) {
         sees.filter { it.building.id != to.id }.groupBy { it.building.id }.values.map { chests -> chests.first().building to Together(chests.map { it.counted(looks) }) }
 
     /** Everybody gets something from there. */
-    private fun isCommon(building: Building) = building.type == WAREHOUSE || building.type == Blueprints.BUILDERS_HUT.name
+    private fun isCommon(building: Building) = building.type == WAREHOUSE || isBuildersHut(building)
 
     /** What comes to [to], or to where everybody gets something from. */
     private fun onTheWayFor(to: Building, ways: List<Load>, count: (Load) -> Int): List<Ready> =
@@ -383,6 +396,9 @@ internal class Goods(private val shared: Shared) {
             })
         }
     }
+
+    /** One builder does not take the tools of another one. */
+    private fun isOthers(place: Building, to: Building) = isBuildersHut(to) && place.id != to.id && shared.builds.hasBuilder(place)
 
     private fun isInHut(place: Building) = place.type in Features.workplaces && !isCommon(place)
 
@@ -449,27 +465,31 @@ internal class Goods(private val shared: Shared) {
     }
 
     /**
-     * What the Builder's Hut lacks for each building under construction, the one that the builder is at first, then the others in their order. Other than
-     * the page of the Town Hall it counts what is in the hut itself, because the rest has to be carried there. What an earlier building needs is not
-     * there for a later one.
+     * What the Builder's Huts lack for each building under construction, those that a builder is at first, see [Request.isFirst], then the others in their
+     * order. Other than the page of the Town Hall it counts what is in the huts themselves, because the rest has to be carried there: to the hut of who is at
+     * it, or to the oldest one. What lies in any of them is there, for that is not carried on. What an earlier building needs is not there for a later one.
      */
     fun orders(world: World, colony: Colony): List<List<Request>> {
         val turn = shared.builds.inTurn(colony).ifEmpty { return emptyList() }
-        val hut = shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse } ?: return emptyList()
-        val chests = shared.stores.ownOf(world, hut)?.takeIf { it.whyNot == null }?.counted(Looks()) ?: return emptyList()
-        val hands = shared.builds.handsAt(world, hut.site)
+        val stores = buildersHuts(colony.id).mapNotNull { hut -> shared.stores.ownOf(world, hut)?.takeIf { it.whyNot == null }?.let { hut to it } }.ifEmpty { return emptyList() }
+        val looks = Looks()
+        val chests = Together(stores.map { (_, store) -> store.counted(looks) })
+        val carried = shared.builds.carried(world, colony)
         val left = HashMap<String, Int>()
-        return turn.map { building ->
+        return shared.builds.orders.of(colony, turn).map { order ->
+            val building = order.building
+            val hut = stores.find { (hut, _) -> hut.id == order.post?.hut?.id }?.first ?: stores.first().first
             val design = building.blueprint?.takeIf { it.core != null && world.hasLoaded(building.site, it) } ?: return@map emptyList()
             // The ground comes first, so its dirt does too.
             val dirt = shared.builds.dirtFor(world, building)
             val steps = shared.builds.stillMissing(world, building, turn).byItem
             val all = if (dirt == 0) steps else mapOf("dirt" to dirt + (steps["dirt"] ?: 0)) + (steps - "dirt")
             all.mapNotNull { (item, needed) ->
-                val there = left.getOrPut(item) { chests.count(item) + (hands?.count(plain(item).type) ?: 0) }
-                val used = minOf(there, needed)
+                val rest = needed - carried.take(order, plain(item).type, needed)
+                val there = left.getOrPut(item) { chests.count(item) }
+                val used = minOf(there, rest)
                 left[item] = there - used
-                if (used == needed) null else Request(item, needed - used, "the ${shared.builds.title(building)}", hut)
+                if (used == rest) null else Request(item, rest - used, "the ${shared.builds.title(building)}", hut, isFirst = order.post != null)
             }
         }
     }

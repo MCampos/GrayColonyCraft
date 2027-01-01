@@ -15,6 +15,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.WorldCreator
 import org.bukkit.entity.Boat
 import org.bukkit.entity.Sheep
+import org.bukkit.entity.Villager
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockPlaceEvent
@@ -73,7 +74,7 @@ class WalkingBuilderTest {
         override fun walkTo(place: Location, slowly: Boolean) {
             assertFalse(slowly)
             walks += place.clone()
-            if (walksAtAll && onGround) target = place.clone().add(0.0, endsAbove, 0.0)
+            if (walksAtAll && onGround) target = place.clone().add(endsBeside, endsAbove, 0.0)
         }
 
         override fun putAt(place: Location) {
@@ -146,6 +147,7 @@ class WalkingBuilderTest {
 
     /** Each walk leads up and ends so far above its place, as over the first row of the building, and then the body comes down by [sinks] each tick. */
     private var endsAbove = 0.0
+    private var endsBeside = 0.0
     private var sinks = 0.078
     private val person = Person { makeBody(it) }
     private var makeBody: (Location) -> Body? = { place -> FakeBody(place).also { bodies += it } }
@@ -182,6 +184,18 @@ class WalkingBuilderTest {
         service.close()
         MockBukkit.unmock()
         registry.assertNoError()
+    }
+
+    @Test
+    fun `another builder who stands in the place is put beside it, and nobody else is`() {
+        val site = builds.inTurn(colony).single().site
+        val inside = site.at(Cell(2, 0, 2)).let { Location(world, it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
+        val (being, other) = world.spawn(inside, Villager::class.java) to FakeBody(inside)
+        val builder = WalkingBuilder(plugin, world.uid, site, Blueprints.HUT, person, builders = { if (it == being) other else null })
+        assertFalse(builder.putsAside(player))
+        assertTrue(builder.putsAside(being))
+        assertTrue(other.location!!.let { site.isBeside(Blueprints.HUT, it.x, it.z, 0.3) }, "${other.location}")
+        other.remove()
     }
 
     @Test
@@ -288,13 +302,15 @@ class WalkingBuilderTest {
     }
 
     @Test
-    fun `without a way it is moved at once, and that is logged once for the job`() {
+    fun `without a way it is moved soon, and that is logged once for the job`() {
         walksAtAll = false
-        tick(STEP + 15)
+        tick(STEP + 20)
+        assertEquals(0, body.puts.size)
+        tick(160)
         assertEquals(1, built())
-        assertEquals(3, body.walks.size)
+        assertTrue(body.walks.size in 3..13, "${body.walks.size}")
         assertEquals(1, body.puts.size)
-        tick(LONG)
+        tick(LONG * 4)
         val moves = body.puts.size
         assertTrue(moves > 3)
         assertEquals(0, log.count { "in numbers" in it.message })
@@ -329,13 +345,12 @@ class WalkingBuilderTest {
     }
 
     @Test
-    fun `who walks for more than 15 seconds is moved`() {
+    fun `who hardly moves is moved after a while, and is not asked again before`() {
         speed = 0.001
-        tick(STEP + 298)
+        tick(STEP + 370)
         assertEquals(0, built())
         assertEquals(0, body.puts.size)
-        // It looks at the block first.
-        tick(12)
+        tick(300)
         assertEquals(1, built())
         assertEquals(1, body.puts.size)
     }
@@ -345,12 +360,24 @@ class WalkingBuilderTest {
         walksAtAll = false
         canBePut = false
         tick(STEP + 370)
-        assertEquals(1, built())
+        assertTrue(built() >= 1)
         assertEquals(1, body.removed)
         tick(STEP * 73)
         assertEquals("Your hut is finished.", said())
         assertEquals(1, bodies.size)
         assertEquals(1, warnings("goes up without it: it neither walked nor could be moved to"))
+    }
+
+    @Test
+    fun `when it cannot be moved the last bit the hut goes on without it`() {
+        endsBeside = 0.5
+        canBePut = false
+        tick(STEP + 370)
+        assertTrue(built() >= 1)
+        assertEquals(1, body.removed)
+        tick(STEP * 73)
+        assertEquals("Your hut is finished.", said())
+        assertEquals(1, warnings("goes up without it: it could not be moved the last bit to"))
     }
 
     @Test

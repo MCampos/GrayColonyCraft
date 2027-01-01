@@ -7,6 +7,7 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Job
 import graycolonycraft.building.Person
 import graycolonycraft.building.Site
+import graycolonycraft.building.Trip
 import graycolonycraft.building.canStandAt
 import graycolonycraft.building.harmBeside
 import graycolonycraft.building.hurts
@@ -73,6 +74,12 @@ class Population internal constructor(
         var misses = 0
         var pause = 0
 
+        /** Where it was when the first of these [misses] set off. */
+        var missesFrom: Location? = null
+
+        /** The way back from far away. */
+        var back: Trip? = null
+
         var inTheWay = 0
         var leftAlone = 0
 
@@ -84,6 +91,7 @@ class Population internal constructor(
             goal = null
             walked = 0
             misses = 0
+            back = null
             this.pause = pause
         }
     }
@@ -340,7 +348,7 @@ class Population internal constructor(
     private fun sendAway(resident: Resident, body: Body, around: Surroundings) {
         resident.forgetWalk(0)
         when (resident.inTheWay++) {
-            AWAY_LOOKS -> around.freePlace()?.let { body.putSafely(it.middle(around.world)) }
+            AWAY_LOOKS -> around.freePlace()?.let { put(body, it.middle(around.world)) }
             GONE_LOOKS -> {
                 resident.inTheWay = 0
                 resident.person.vanish()
@@ -351,14 +359,17 @@ class Population internal constructor(
     }
 
     private fun walkAbout(resident: Resident, body: Body, here: Location, around: Surroundings) {
+        if (around.isFar(here)) return comeBack(resident, body, here, around)
+        resident.back = null
         if (body.walking && ++resident.walked < WALK_LOOKS) return
         resident.walked = 0
-        val far = around.isFar(here)
         resident.goal?.let {
             resident.goal = null
             val there = max(abs(here.x - it.x - 0.5), abs(here.z - it.z - 0.5)) < 2 && abs(here.y - it.y) < 2
-            resident.misses = if (there) 0 else resident.misses + 1
-            resident.pause = if (far) 1 else pause()
+            // Who has got away from where it was is not shut in, and tries another place.
+            val from = resident.missesFrom
+            resident.misses = if (there || from == null || from.world != here.world || from.distance(here) > SHUT_IN) 0 else resident.misses + 1
+            resident.pause = pause()
         }
         if (resident.pause > 0) {
             resident.pause--
@@ -367,14 +378,36 @@ class Population internal constructor(
         val place = around.freePlace()
         if (place == null) {
             resident.pause = NO_PLACE_LOOKS
-        } else if (resident.misses >= if (far) MISSES_FAR else MISSES) {
-            // In a pit, behind a wall or too far away.
+        } else if (resident.misses >= MISSES) {
+            // In a pit or behind a wall: so many places in a row, and it gets to none of them and nowhere else either.
             resident.forgetWalk(pause())
-            body.putSafely(place.middle(around.world))
+            put(body, place.middle(around.world))
         } else {
             resident.goal = place
-            body.walkTo(place.middle(around.world), slowly = !far)
+            if (resident.misses == 0) resident.missesFrom = here
+            body.walkTo(place.middle(around.world), slowly = true)
         }
+    }
+
+    /** However far it is, on foot if there is a way. */
+    private fun comeBack(resident: Resident, body: Body, here: Location, around: Surroundings) {
+        resident.goal = null
+        if (resident.pause > 0) {
+            resident.pause--
+            return
+        }
+        val back = resident.back ?: around.freePlace()?.let { Trip(it.middle(around.world)) }?.also { resident.back = it }
+        if (back == null) {
+            resident.pause = NO_PLACE_LOOKS
+        } else if (!back.goesOn(body, here, LOOK_TICKS.toInt())) {
+            resident.forgetWalk(pause())
+            put(body, back.goal)
+        }
+    }
+
+    private fun put(body: Body, place: Location) {
+        val here = body.location ?: return
+        if (body.putSafely(place)) body.hasFailedToWalk(here, place)
     }
 
     private fun pause() = Random.nextInt(PAUSE.first, PAUSE.last + 1)
@@ -435,6 +468,8 @@ class Population internal constructor(
 
         /** So many walks in a row may end elsewhere. */
         const val MISSES = 5
-        const val MISSES_FAR = 2
+
+        /** In blocks: who gets so far from a place is not shut in there. */
+        const val SHUT_IN = 4.0
     }
 }

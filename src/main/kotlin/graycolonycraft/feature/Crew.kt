@@ -122,6 +122,12 @@ internal class Crew(private val shared: Shared, private val type: String, privat
         all.values.find { posts.workerAt(it.whose, it.building)?.id == who.id }?.let { letGo(plugin, it.worker::handOver) }
     }
 
+    /** Who works there begins anew at the new place, with what it has in its hands. */
+    override fun hasMoved(before: Building, now: Building) {
+        layDown { it.building.id == now.id }
+        all.values.filter { it.building.colony == now.colony }.forEach { letGo(plugin, it.worker::release) }
+    }
+
     override fun close() = layDown { true }
 
     private fun layDown(some: (Work) -> Boolean) {

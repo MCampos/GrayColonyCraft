@@ -191,6 +191,22 @@ class ChoiceTest {
     }
 
     @Test
+    fun `of two builders one may go, and the last one stays`() {
+        val idle = colonist(3)
+        val second = add("builders_hut", 3)
+        assertEquals(listOf("Name0") to listOf("Name3"), who(builders) to who(second))
+        // They may change places.
+        assertNull(service.send(builder, second, idle))
+        assertEquals(listOf("Name3") to listOf("Name0"), who(builders) to who(second))
+        assertNull(service.send(builder, mine, miner))
+        assertEquals(listOf("Name0") to listOf("Name2"), who(mine) to who(second))
+        service.change(miner) { it.copy(childSince = Instant.now()) }
+        assertEquals(emptyList<String>(), who(second))
+        assertTrue("builder stays" in service.send(idle, mine, builder).orEmpty())
+        assertEquals(1, service.colonistsOf(home).count { service.lifeOf(it).job == Job.BUILDER.id })
+    }
+
+    @Test
     fun `of the two in a tower the one who was shown goes`() {
         val tower = add("guard_tower", 3, level = 3)
         val more = (4..5).map { colonist(it) }

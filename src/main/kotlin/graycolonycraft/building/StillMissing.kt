@@ -32,6 +32,8 @@ internal class MissingCounts(
     private val colonies: ColonyService,
     private val jobs: Map<UUID, BuildJob>,
     private val inTurn: (Colony) -> List<Building>,
+    /** Whether a building waits for a builder who is at another one. The list is that of its colony. */
+    private val waits: (Building, List<Building>) -> Boolean,
 ) : Listener {
     /** By the id of the building. */
     private val known = HashMap<UUID, StillMissing>()
@@ -63,9 +65,6 @@ internal class MissingCounts(
 
     private fun givenUpAt(building: Building): Set<Step> =
         if (building.state == BuildingState.UNDER_REPAIR) jobs[building.id]?.givenUp.orEmpty() else emptySet()
-
-    /** The builder does nothing there, because he works at one before it: the same rule as for who pays, see [Builds]. */
-    private fun waits(building: Building, turn: List<Building>) = building in turn && turn.takeWhile { it.id != building.id }.any { it.id in jobs }
 
     /** Once in each tick: goes over one building that waits. */
     fun tick() {

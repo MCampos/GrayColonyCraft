@@ -114,7 +114,8 @@ internal class Night(val body: Body, val house: House, val bed: BedPlace, privat
     private fun wayTo(place: Location, goal: Goal): Way {
         way?.takeIf { it.place == place }?.let { return it }
         if (goal == Goal.BED && house.isUpstairs(bed)) body.putSafely(place)
-        return Way(place).also { way = it }
+        // From the door on it is a few steps, and the door is open meanwhile.
+        return Way(place, hurried = goal != Goal.DOOR).also { way = it }
     }
 
     private fun giveUp(): Boolean {

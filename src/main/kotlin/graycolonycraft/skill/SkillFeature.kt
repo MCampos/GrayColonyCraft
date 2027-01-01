@@ -106,7 +106,7 @@ private class SkillsAtWork(private val shared: Shared, private val pages: People
     private fun toolsOf(who: Colonist, colony: Colony, hut: Building): List<ItemStack>? {
         val world = shared.plugin.server.worlds.find { it.key.toString() == hut.corner.world } ?: return null
         if (hut.design?.let { world.hasLoaded(hut.site, it) } != true) return null
-        if (colonies.lifeOf(who).job == Job.BUILDER.id) return toolsOfBuilder(colony, hut, world)
+        if (colonies.lifeOf(who).job == Job.BUILDER.id) return toolsOfBuilder(who, colony, world)
         val work = shared.running.firstNotNullOfOrNull { it.workOf(who) } ?: return null
         val armour = if (hut.type == GuardFeature.TYPE) armoury.of(world, hut, who).values else emptyList()
         return listOf(work.tool ?: return toFetch(hut, world)?.plus(armour)) + armour
@@ -120,9 +120,9 @@ private class SkillsAtWork(private val shared: Shared, private val pages: People
     }
 
     /** He puts his tool back after each work, and takes the best one again. */
-    private fun toolsOfBuilder(colony: Colony, hut: Building, world: World): List<ItemStack>? {
+    private fun toolsOfBuilder(who: Colonist, colony: Colony, world: World): List<ItemStack>? {
         val store = shared.storeOf(world, colony) ?: return null
-        return listOfNotNull(shared.builds.handsAt(world, hut.site)?.tool) + listOf(Tool.PICKAXE, Tool.AXE, Tool.SHOVEL).mapNotNull(store::bestTool)
+        return listOfNotNull(shared.builds.handsOf(who)?.tool) + listOf(Tool.PICKAXE, Tool.AXE, Tool.SHOVEL).mapNotNull(store::bestTool)
     }
 
     // ---- For the owner

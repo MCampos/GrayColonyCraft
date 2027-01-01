@@ -28,6 +28,7 @@ class WayTest {
 
         override fun putAt(place: Location) {
             puts += place.clone()
+            if (isHeld) return
             at = place.clone()
         }
 
@@ -42,6 +43,9 @@ class WayTest {
 
     /** From so far away it gets there on foot. */
     private var reach = 0.0
+
+    /** It cannot be put anywhere either. */
+    private var isHeld = false
 
     @BeforeEach
     fun start() {
@@ -62,11 +66,11 @@ class WayTest {
     }
 
     @Test
-    fun `who does not get there is put there after three walks`() {
+    fun `who does not get there is put there after some walks`() {
         val way = Way(goal)
         assertEquals(Arrival.THERE, ends(way))
         assertEquals(listOf(goal), body.puts)
-        assertEquals(3, body.walks)
+        assertTrue(body.walks in 3..13, "${body.walks}")
         assertNull(way.whyNot)
     }
 
@@ -75,7 +79,7 @@ class WayTest {
         world.getBlockAt(1, 69, 0).type = Material.MAGMA_BLOCK
         reach = 5.0
         assertEquals(Arrival.THERE, ends(Way(goal)))
-        assertEquals(4, body.walks)
+        assertTrue(body.walks in 4..14, "${body.walks}")
         assertEquals(1, body.puts.size)
         assertEquals(1.0, body.puts.single().distance(goal))
         assertEquals(-0.5, body.puts.single().x)
@@ -88,5 +92,15 @@ class WayTest {
         assertEquals(Arrival.STUCK, ends(way))
         assertTrue(goal !in body.puts)
         assertEquals("there is no way to the workplace on foot, and nobody can appear there, because magma block at 1, 69, 0 is right beside it", way.whyNot)
+    }
+
+    @Test
+    fun `who can neither walk nor be put is stuck only after a while`() {
+        isHeld = true
+        val way = Way(goal)
+        // Who goes after something for 400 ticks can leave it alone before that.
+        repeat(210) { assertEquals(Arrival.ON_THE_WAY, way.look(body, 2), "look $it") }
+        assertEquals(Arrival.STUCK, ends(way))
+        assertTrue(body.puts.size > 100, "${body.puts.size}")
     }
 }

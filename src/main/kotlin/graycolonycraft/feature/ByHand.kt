@@ -31,6 +31,11 @@ internal class ByHand(private val shared: Shared) {
             }
         }
 
+        override fun hasMoved(before: Building, now: Building) {
+            crew.hasMoved(before, now)
+            workers.removeIf { (its, _) -> its.id == now.id }
+        }
+
         override fun about(colonist: Colonist): List<String> {
             val person = shared.people.personOf(colonist)
             val worker = workers.find { (_, worker) -> worker.isDoneBy(person) }?.second
@@ -40,7 +45,7 @@ internal class ByHand(private val shared: Shared) {
     }
 
     private fun lackingIn(building: Building): List<Labourer> = workers.filter { (its, worker) -> its.id == building.id && worker.lackingTool != null }.map { it.second }
-
-    /** The one that everybody can make. */
-    private fun plainest(tool: Tool) = (if (tool.hasLimit) "wooden_" else "") + tool.name.lowercase()
 }
+
+/** The one that everybody can make. */
+internal fun plainest(tool: Tool) = (if (tool.hasLimit) "wooden_" else "") + tool.name.lowercase()

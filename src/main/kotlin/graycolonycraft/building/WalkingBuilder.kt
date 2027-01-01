@@ -51,6 +51,9 @@ interface Body {
     /** Stops and is at [place] at once, whatever is there: see [putSafely]. */
     fun putAt(place: Location)
 
+    /** For the log: it was at [from] and is put to [to] now, because it did not get there on foot. */
+    fun hasFailedToWalk(from: Location, to: Location) = Unit
+
     /** Turns to [block] and swings its arm. */
     fun workAt(block: Location)
 
@@ -127,10 +130,10 @@ internal class Landing {
 
 /**
  * A builder that is seen: it walks to a place beside the site, from which the block can be reached, and answers there.
- * It always answers "yes" in the end, after [LIMIT] and [GRACE] at most while the place is loaded, because a building
+ * It always answers "yes" in the end while the place is loaded, when its [Trip] is stuck after [GRACE] at most, because a building
  * must not fail on a bad path. [person] is the colonist that does it; between two requests and after the job it is free.
  * [isInUse]: the building stands and only gets better, so the animals in its pen belong there. [limit] is which tools it may use now,
- * [lasting] how many times as long they last in its hands, and [learnt] hears what it has done.
+ * [lasting] how many times as long they last in its hands, and [learnt] hears what it has done. [builders] is whose body is that of another builder.
  */
 class WalkingBuilder(
     private val plugin: Plugin,
@@ -142,19 +145,26 @@ class WalkingBuilder(
     private val isInUse: Boolean = false,
     private val limit: () -> ToolLimit = { ToolLimit.NONE },
     private val lasting: () -> Double = { 1.0 },
+    private val builders: (LivingEntity) -> Body? = { null },
     private val learnt: (Act) -> Unit = {},
 ) : Builder {
     /** [site] with its [blueprint] is the building that [block] belongs to: the one that goes up, or the one with the chest. */
     private class Request(val block: BlockPosition, val site: Site, val blueprint: Blueprint, val answer: (Boolean) -> Unit) {
         lateinit var place: BlockPosition
         var ticks = 0
-        var missing = 0
-        var walks = 0
-        var put = false
-        val landing = Landing()
 
-        /** Then it is moved. It is longer for a long way. */
-        var limit = LIMIT
+        /** For how long there has been no body: now, and all in all. */
+        var missing = 0
+        var without = 0
+        lateinit var trip: Trip
+
+        /** Since when it is stuck, in [ticks], and whether it was put there. */
+        var stuckAt: Int? = null
+        var put = false
+
+        /** For how long it has been put the last bit without getting there. */
+        var settling = 0
+        val landing = Landing()
 
         /** For how long it has been looking at the block. */
         var looking = 0
@@ -169,6 +179,9 @@ class WalkingBuilder(
     override val remark get() = ""
     override val calledAway get() = person.calledAway
     override val isHeld get() = person.isHeld
+
+    /** It gives up by itself, see [Trip]. */
+    override val isOnItsWay get() = request != null
     override val speed get() = person.speed
     override val diggingSpeed get() = person.diggingSpeed
     override val toolLimit get() = limit()
@@ -204,10 +217,7 @@ class WalkingBuilder(
             } else {
                 task = plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), 1, LOOK_TICKS.toLong())
                 new.place = stand
-                body?.location?.takeIf { it.world == world }?.let {
-                    val way = max(abs(it.x - stand.x), abs(it.z - stand.z))
-                    new.limit = (way * TICKS_FOR_A_BLOCK).toInt().coerceIn(LIMIT, LONGEST)
-                }
+                new.trip = Trip(stand.middle(world))
                 request = new
             }
         }
@@ -222,6 +232,12 @@ class WalkingBuilder(
     }
 
     override fun learns(act: Act) = learnt(act)
+
+    override fun putsAside(being: LivingEntity): Boolean {
+        val world = plugin.server.getWorld(worldId)?.takeIf { it == being.world } ?: return false
+        val other = builders(being)?.takeIf { it !== body } ?: return false
+        return world.placeOutside(being, site, blueprint, emptyList())?.let { other.putSafely(it.middle(world)) } == true
+    }
 
     override fun release() {
         close()
@@ -258,7 +274,7 @@ class WalkingBuilder(
 
     private fun isThere(now: Request, world: World): Boolean {
         now.ticks += LOOK_TICKS
-        if (now.ticks > now.limit + GRACE) {
+        if (now.stuckAt?.let { now.ticks > it + GRACE } == true) {
             goOnWithoutBody("it neither walked nor could be moved to ${now.place.run { "$x, $y, $z" }}", null)
             return false
         }
@@ -271,8 +287,10 @@ class WalkingBuilder(
                 return true
             }
             now.place = other
-            now.walks = 0
+            now.trip.goal = other.middle(world)
+            now.stuckAt = null
             now.put = false
+            now.settling = 0
             now.looking = 0
         }
         val place = now.place.middle(world)
@@ -280,6 +298,8 @@ class WalkingBuilder(
         val here = body?.location?.takeIf { it.world == world }
         if (body == null || here == null) {
             now.missing += LOOK_TICKS
+            now.without += LOOK_TICKS
+            if (now.without > LIMIT && now.stuckAt == null) now.stuckAt = now.ticks
             if (body != null && now.missing <= APPEAR_TICKS) return false
             // Nobody appears beside what hurts either.
             if (replaceBody(now, world)) return false
@@ -298,6 +318,7 @@ class WalkingBuilder(
             now.landing.isAwaited(body, here, place, LOOK_TICKS) -> Unit
             // Not while it walks: that may be the way to a place it has lost, and lead on through the site.
             arrived && !body.walking -> {
+                now.settling = 0
                 val block = now.block.middle(world).add(0.0, 0.5, 0.0)
                 if (now.looking == 0) body.lookAt(block)
                 now.looking += LOOK_TICKS
@@ -307,20 +328,25 @@ class WalkingBuilder(
                 return true
             }
             // Walking ends somewhere in the block. The last bit is a small step to its middle, and out of the site.
-            near && !hurts -> body.putSafely(place)
-            now.put || now.ticks > now.limit || (!body.walking && now.walks == WALKS) -> {
+            near && !hurts -> {
+                now.settling += LOOK_TICKS
+                if (now.settling > GRACE) goOnWithoutBody("it could not be moved the last bit to ${now.place.run { "$x, $y, $z" }}", null)
+                else body.putSafely(place)
+            }
+            // It may still walk to where it wanted to go before.
+            now.stuckAt == null && now.trip.goesOn(body, here, LOOK_TICKS) -> Unit
+            else -> {
+                if (now.stuckAt == null) now.stuckAt = now.ticks
                 if (!body.putSafely(place)) {
                     fromAfar++
                     workFromAfar(world, now)
                     return true
                 }
-                if (!now.put) moves++
+                if (!now.put) {
+                    moves++
+                    body.hasFailedToWalk(here, place)
+                }
                 now.put = true
-            }
-            // It may still walk to where it wanted to go before.
-            !body.walking || now.walks == 0 -> {
-                now.walks++
-                body.walkTo(place)
             }
         }
         return false
@@ -338,7 +364,7 @@ class WalkingBuilder(
         if (inTheWay.isEmpty()) return false
         now.leading += LOOK_TICKS
         // This is not its way.
-        now.limit += LOOK_TICKS
+        now.stuckAt = now.stuckAt?.plus(LOOK_TICKS)
         val last = now.leading > LEAD_TICKS
         val pen = if (isInUse) Pen.of(blueprint) else null
         for (animal in inTheWay) {
@@ -369,7 +395,7 @@ class WalkingBuilder(
     private fun replaceBody(now: Request, world: World): Boolean {
         now.missing = 0
         if (body != null) replaced++
-        val start = now.place.takeIf { now.ticks > now.limit && world.harmBeside(it) == null } ?: world.placeToAppear(now.place, now.site, now.blueprint)
+        val start = now.place.takeIf { now.stuckAt != null && world.harmBeside(it) == null } ?: world.placeToAppear(now.place, now.site, now.blueprint)
         if (world.harmBeside(start) != null) {
             person.vanish()
             return false
@@ -426,25 +452,20 @@ class WalkingBuilder(
     private companion object {
         const val LOOK_TICKS = 2
 
-        /** 15 seconds, and for a long way this many for each block. The job asks again after 1200. */
-        const val LIMIT = 300
-        const val TICKS_FOR_A_BLOCK = 8
-        const val LONGEST = 1000
-
         /** It turns its head by 40 degrees in each tick (Citizens, RotationTrait). */
         const val TURN_TICKS = 4
 
         /** So long an animal may walk out of the way: 4 seconds. */
         const val LEAD_TICKS = 80
 
+        /** So long it may have no body before it comes at its place: 15 seconds. */
+        const val LIMIT = 300
+
         /** Then it is given up: 3 seconds more. */
         const val GRACE = 60
 
         /** Then a missing body is replaced: 2 seconds. A new one needs a few ticks to appear. */
         const val APPEAR_TICKS = 40
-
-        /** So many walks may end somewhere else. */
-        const val WALKS = 3
 
         // From the middle of the place, along x or z. A body is 0.6 wide, so at 0.15 it does not touch the site.
         const val THERE = 0.15

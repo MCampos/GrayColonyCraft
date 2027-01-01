@@ -123,6 +123,12 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         if (now.isLoaded) bring(world, now, (listOf(now.to) + houses + hut).distinctBy { it.id }, owner) else collect(world, now)
     }
 
+    /** It goes on with its errand, and walks to where that is by now. */
+    fun hasMoved(now: Building) {
+        goal = null
+        errand?.hasMoved(now)
+    }
+
     private fun finish() {
         errand?.let(all::isOver)
         errand = null

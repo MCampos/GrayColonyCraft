@@ -37,14 +37,17 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
     /** The Warehouses that can be used now. Together they are one store, so nothing is carried from one to another. */
     val houses: List<Place>
     val huts: List<Place>
-    val builders: Place?
+
+    /** The Builder's Huts. Together they are one store too. */
+    val builders: List<Place>
     val all: List<Place>
 
     /** The places that have some of it to spare, in the order of [all]. */
     private val givers: Map<Material, List<Place>>
 
-    /** For each building under construction, the one that the builder is at first. */
-    val orders: List<List<Lack>>
+    /** For the buildings that the builders are at, and for those that wait for a builder, in their order. */
+    val urgent: List<Lack>
+    val later: List<Lack>
 
     /** What features ask for. */
     val asked: List<Lack>
@@ -58,10 +61,12 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
         fun look(building: Building): Place? = tally.chestsOf(building).takeIf { it.isNotEmpty() }?.let { Place(building, it, tally.spare(building), shared.goods.toolsIn(building, it).flatMap { (_, tools) -> tools }) }
         houses = warehouses.mapNotNull(::look)
         huts = tally.huts.mapNotNull(::look)
-        builders = shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }?.let(::look)
-        all = houses + huts + listOfNotNull(builders)
+        builders = shared.colonies.buildingsOf(colony).filter { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }.mapNotNull(::look)
+        all = houses + huts + builders
         givers = all.flatMap { place -> place.spare.keys.map { it to place } }.groupBy({ it.first }, { it.second })
-        orders = shared.goods.orders(world, colony).map { it.mapNotNull(::lackOf) }
+        val (first, others) = shared.goods.orders(world, colony).flatten().partition { it.isFirst }
+        urgent = first.mapNotNull(::lackOf)
+        later = others.mapNotNull(::lackOf)
         asked = tally.asked().mapNotNull(::lackOf)
         stocks = huts.flatMap { hut -> tally.runsShortOf(hut.building).flatMap { it.entries }.map { (type, count) -> Lack(hut.building, type, count) } }
     }

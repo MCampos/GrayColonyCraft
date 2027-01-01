@@ -76,6 +76,10 @@ internal class GroundTest {
         override val diggingSpeed get() = speeds.second
         override val toolLimit get() = limit
         override val toolsLast get() = lasting
+        override fun hold(tool: ItemStack?) {
+            shown = tool?.type
+        }
+
         override fun learns(act: Act) {
             learnt += act
         }
@@ -144,6 +148,9 @@ internal class GroundTest {
     /** Whether the builder is the one with a body. It never gets anywhere on foot. */
     private var walks = false
     private val puts = mutableListOf<Location>()
+
+    /** What is seen in the hand of the builder. */
+    private var shown: Material? = null
 
     /** How fast the builder places and digs. */
     private var speeds = 1.0 to 1.0
@@ -1376,6 +1383,78 @@ internal class GroundTest {
         chest.addItem(ItemStack.of(Material.STONE_SHOVEL))
         until("it has the other one") { hands.tool?.type == Material.STONE_SHOVEL }
         assertEquals(1, count(Material.DIAMOND_SHOVEL))
+    }
+
+    /** So many blocks at the foot of the hill are of stone: when he comes to them he has the shovel in his hand. */
+    private fun stones(count: Int): List<Block> = floor.take(count).map { at(it.x, 0, it.z).set(Material.STONE, Material.COBBLESTONE) }
+
+    /** A pickaxe that has a name and can be used once more. */
+    private fun old() = ItemStack.of(Material.DIAMOND_PICKAXE).apply {
+        editMeta { (it as Damageable).damage = type.maxDurability - 1 }
+        editMeta { it.customName(net.kyori.adventure.text.Component.text("Old Friend")) }
+    }
+
+    /** For each block that has gone: what it was, and what was seen in the hand of the builder just then. */
+    private fun seen(): List<Pair<Material, Material?>> = mutableListOf<Pair<Material, Material?>>().also { all -> onBreak { all += it.block.type to shown } }
+
+    @Test
+    fun `for stone it shows no shovel, and works with an empty hand when there is no pickaxe`() {
+        hill()
+        stones(3)
+        chest.addItem(ItemStack.of(Material.DIAMOND_SHOVEL), old())
+        val seen = seen()
+        order(work())
+        until("the ground is ready") { record.isEmpty() }
+        assertEquals(setOf(Material.STONE to null, Material.DIRT to Material.DIAMOND_SHOVEL), seen.toSet())
+        assertNull(shown)
+        assertEquals(setOf(Material.DIAMOND_SHOVEL, Material.DIAMOND_PICKAXE), chest.contents.filterNotNull().map { it.type }.filter { it.maxDurability > 0 }.toSet())
+    }
+
+    @Test
+    fun `with both tools it shows for each block the one that fits`() {
+        hill()
+        stones(3)
+        chest.addItem(ItemStack.of(Material.IRON_SHOVEL), ItemStack.of(Material.IRON_PICKAXE))
+        val seen = seen()
+        order(work())
+        until("the ground is ready") { record.isEmpty() }
+        assertEquals(setOf(Material.STONE to Material.IRON_PICKAXE, Material.DIRT to Material.IRON_SHOVEL), seen.toSet())
+        assertEquals(emptyList<LackingTool>(), builds.lackingTools(colony))
+    }
+
+    @Test
+    fun `a tool that is lacking is asked for before the first block goes, and a nearly broken one is named`() {
+        hill()
+        val stones = stones(2)
+        limit = ToolLimit(8, "Edith", Skill.ADAPTABILITY)
+        chest.addItem(ItemStack.of(Material.IRON_SHOVEL), old())
+        order(work())
+        until("it asks") { builds.lackingTools(colony).isNotEmpty() }
+        assertTrue(stones.all { it.type == Material.STONE } && learnt.isEmpty())
+        val said = "\"Old Friend\" is nearly broken, so nobody uses it up"
+        val lacking = builds.lackingTools(colony).single()
+        assertEquals(listOf(main.id, Tool.PICKAXE, 8, " $said."), listOf(lacking.hut.id, lacking.kind, lacking.level, lacking.why))
+        val people = graycolonycraft.npc.Population(plugin, service, { emptyList() }) { _, _, place -> StuckBody(place) }
+        val shared = graycolonycraft.feature.Shared(plugin, service, builds, Stores(service), people, { emptyList() }) { _, _ -> }
+        val request = BuilderFeature.start(shared).requests(colony).single()
+        assertEquals(listOf("wooden_pickaxe", 1, main.id, Tool.PICKAXE, 8), listOf(request.item, request.count, request.to?.id, request.kind, request.level))
+        assertEquals("the Builder's Hut, to clear the ground. Any pickaxe up to iron will do. $said", request.who)
+        until("it digs by hand") { stones.any { it.type.isAir } }
+        assertTrue(messages().single { "no pickaxe" in it }.contains(said))
+        chest.addItem(ItemStack.of(Material.STONE_PICKAXE))
+        until("it lacks nothing") { builds.lackingTools(colony).isEmpty() }
+        until("the ground is ready") { record.isEmpty() }
+        assertEquals(1, count(Material.DIAMOND_PICKAXE))
+    }
+
+    @Test
+    fun `as soon as the builder has the tool in his hand nobody is to make another one`() {
+        hill()
+        order()
+        until("it asks") { builds.lackingTools(colony).map { it.kind } == listOf(Tool.SHOVEL) }
+        chest.addItem(ItemStack.of(Material.IRON_SHOVEL))
+        until("he takes it") { hands.tool != null }
+        assertEquals(emptyList<LackingTool>(), builds.lackingTools(colony))
     }
 
     @Test

@@ -2,6 +2,8 @@ package graycolonycraft.storage
 
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Look
+import graycolonycraft.building.changedOver
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.PassingStorageException
@@ -102,6 +104,73 @@ class SqliteColonyStorageTest {
         }
     }
 
+    private val home = colony()
+    private val old = building(home, "depot", createdAt = 1).copy(state = BuildingState.FINISHED)
+    private val new = building(home, "depot", createdAt = 2).copy(
+        level = 1, corner = BlockPosition("minecraft:overworld", 5, 6, 7), look = Look.EAST, style = "large", state = BuildingState.FINISHED, replaces = old.id,
+    )
+
+    @Test
+    fun `a building that moves and its other place come back, before the change-over and after it`() {
+        val later = Instant.ofEpochMilli(77)
+        SqliteColonyStorage(file).use {
+            it.create(home)
+            for (one in listOf(old, new)) it.add(one)
+        }
+        SqliteColonyStorage(file).use {
+            assertEquals(listOf(old, new), it.loadBuildings())
+            it.changeOver(old, new, later)
+        }
+        SqliteColonyStorage(file).use {
+            val (moved, left) = old.changedOver(new, later)
+            assertEquals(listOf(moved, left), it.loadBuildings())
+            // Whoever still knows the old place writes nothing.
+            assertThrows(PassingStorageException::class.java) { it.update(old.copy(level = 5)) }
+            assertThrows(PassingStorageException::class.java) { it.changeOver(old, new, later) }
+            assertEquals(listOf(moved, left), it.loadBuildings())
+            it.remove(left)
+            assertEquals(listOf(moved), it.loadBuildings())
+        }
+    }
+
+    @Test
+    fun `nothing moves when one of the two is stored otherwise than who asks believes`() {
+        SqliteColonyStorage(file).use {
+            it.create(home)
+            for (one in listOf(old, new)) it.add(one)
+            val stored = listOf(old.copy(state = BuildingState.UNDER_REPAIR), new.copy(level = 2))
+            for (one in stored) it.update(one)
+            for ((one, two) in listOf(old to stored[1], stored[0] to new)) {
+                assertThrows(PassingStorageException::class.java) { it.changeOver(one, two, Instant.EPOCH) }
+                assertEquals(stored, it.loadBuildings())
+            }
+        }
+    }
+
+    @Test
+    fun `a file from before the moves keeps every building, none of them moves, and the version before cannot open it any more`() {
+        val before = 10
+        file.parent.createDirectories()
+        sql { db ->
+            for (version in 1..before) db.run(*MIGRATIONS[version - 1].toTypedArray(), "INSERT INTO schema_version VALUES ($version, 7)")
+            home.run {
+                db.run("INSERT INTO colony VALUES ('$id', '$owner', '$name', '${centre.world}', ${centre.x}, ${centre.y}, ${centre.z}, $level, ${createdAt.toEpochMilli()}, 'nordic')")
+            }
+            for (it in listOf(old, new)) {
+                db.run(
+                    "INSERT INTO building VALUES ('${it.id}', '${it.colony}', '${it.type}', ${it.level}, '${it.corner.world}', ${it.corner.x}, ${it.corner.y}, " +
+                        "${it.corner.z}, '${it.look}', '${it.state}', ${it.createdAt.toEpochMilli()}, '${it.style}', ${it.orderedAt.toEpochMilli() * 1000})",
+                )
+            }
+        }
+        val bytes = file.readBytes()
+        val broken = MIGRATIONS.take(before) + listOf(MIGRATIONS[before] + "SELECT planted FROM nowhere")
+        assertThrows(SQLException::class.java) { SqliteColonyStorage(file, broken).close() }
+        assertArrayEquals(bytes, file.readBytes())
+        repeat(2) { SqliteColonyStorage(file).use { assertEquals(listOf(old, new.copy(replaces = null)), it.loadBuildings()) } }
+        assertThrows(UnusableStorageException::class.java) { SqliteColonyStorage(file, MIGRATIONS.take(before)).close() }
+    }
+
     @Test
     fun `a file of version 1 keeps its colony, takes buildings, and a second start changes nothing`() {
         val old = colony("My Colony")
@@ -110,7 +179,7 @@ class SqliteColonyStorageTest {
             assertEquals(listOf(old), it.loadAll())
             assertEquals(emptyList<Building>(), it.loadBuildings())
         }
-        assertEquals((1..10).toList(), versions().map { it.first })
+        assertEquals((1..11).toList(), versions().map { it.first })
         assertEquals(1 to 7L, versions().first())
 
         val before = file.readBytes()

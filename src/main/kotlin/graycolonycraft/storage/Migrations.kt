@@ -130,4 +130,7 @@ internal val MIGRATIONS: List<List<String>> = listOf(
         "ALTER TABLE colonist ADD COLUMN had_work TEXT",
         "UPDATE colonist SET had_work = coalesce(workplace_id, job) WHERE job IS NOT NULL AND child_since IS NULL",
     ),
+    // From here on a building can move: a second row stands for its other place and has the id of the building here, see Building.replaces. It may be
+    // TAKEN_DOWN, which an older version cannot read.
+    listOf("ALTER TABLE building ADD COLUMN replaces TEXT"),
 )

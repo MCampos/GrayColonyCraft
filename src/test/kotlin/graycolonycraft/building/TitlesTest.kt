@@ -7,7 +7,6 @@ import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.feature.Features
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
@@ -47,10 +46,10 @@ internal class TitlesTest {
 
     @Test
     fun `so many of each kind a colony can have`() {
-        val several = mapOf("warehouse" to 4, "couriers_hut" to 8, "cookhouse" to 4, "status_board" to 4) +
+        val several = mapOf("warehouse" to 4, "couriers_hut" to 8, "cookhouse" to 4, "status_board" to 4, "builders_hut" to 4) +
             listOf("sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "cowhands_hut", "shepherds_hut", "pig_hut", "chicken_hut").associateWith { 3 }
         assertEquals(several, several.keys.associateWith(Features::most))
-        assertTrue(listOf("town_hall", "builders_hut").all { Features.most(it) == 1 })
+        assertEquals(1, Features.most("town_hall"))
         assertFalse(several.keys.any { it !in Blueprints.all })
     }
 }
