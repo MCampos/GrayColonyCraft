@@ -409,9 +409,10 @@ internal class GuardTest {
         begin()
         put(ItemStack.of(Material.IRON_SWORD))
         until("it has its sword") { bodyOf().held?.type == Material.IRON_SWORD }
-        assertFalse(isAlarm())
+        assertFalse(isAlarm() || guards.isAlert(guard))
         val foe = Foe(20.5, -20.5)
         until("it strikes") { struck.isNotEmpty() }
+        assertTrue(guards.isAlert(guard))
         assertEquals(setOf<Entity>(foe), struck.toSet())
         assertEquals("the guard fights a zombie", state)
         assertTrue(isAlarm())

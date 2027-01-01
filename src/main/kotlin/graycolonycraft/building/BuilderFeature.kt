@@ -3,6 +3,7 @@ package graycolonycraft.building
 import graycolonycraft.building.designs.styledLevelsOf
 import graycolonycraft.colony.Colonist
 import graycolonycraft.feature.Call
+import graycolonycraft.feature.Carried
 import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Running
@@ -21,6 +22,14 @@ internal object BuilderFeature : Feature {
 
     /** It only answers: the work itself begins with [Builds.resume]. */
     override fun start(shared: Shared): Running = object : Running {
+        override fun carriedBy(who: Colonist): Carried? {
+            val colony = shared.colonies.all().find { it.id == who.colony } ?: return null
+            if (shared.colonies.jobsOf(colony).find { it.first.id == who.id }?.second != Job.BUILDER) return null
+            val world = shared.plugin.server.worlds.find { it.key.toString() == colony.centre.world } ?: return null
+            // All buildings of the colony have the same builder.
+            return shared.colonies.buildingsOf(colony).firstOrNull()?.let { shared.builds.handsAt(world, it.site) }?.let(::Carried)
+        }
+
         override fun workOf(who: Colonist): WorkNow? {
             if (shared.colonies.lifeOf(who).job != Job.BUILDER.id) return null
             val colony = shared.colonies.all().find { it.id == who.colony } ?: return null

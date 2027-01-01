@@ -90,6 +90,17 @@ class WalkingBuilderTest {
 
         override fun rename(name: String) = error("nobody has asked for it")
 
+        private var kept: Location? = null
+        override fun attend(face: Location) {
+            kept = target ?: kept
+            target = null
+        }
+
+        override fun goOn() {
+            target = kept
+            kept = null
+        }
+
         override fun remove() {
             registry.remove("the builder")
             removed++
@@ -248,6 +259,32 @@ class WalkingBuilderTest {
         tick(600 + LONG)
         assertTrue(built() > 0)
         assertEquals(listOf(0), bodies.map { it.removed })
+    }
+
+    @Test
+    fun `while somebody has its attention nothing goes on, and no patience runs out`() {
+        tick(STEP + 20)
+        assertTrue(body.walking)
+        val here = body.location
+        val walks = body.walks.size
+        person.attend(player.eyeLocation)
+        tick(1300)
+        assertEquals(here, body.location)
+        assertEquals(listOf(0, walks, 0), listOf(built(), body.walks.size, body.jumps.size))
+        assertNull(said())
+        person.goOn()
+        tick(STEP * 5)
+        assertTrue(built() > 0)
+        // And in the middle of a block.
+        val before = built()
+        person.attend(player.eyeLocation)
+        tick(1300)
+        assertEquals(before, built())
+        person.goOn()
+        tick(74 * 150)
+        assertEquals("Your hut is finished.", said())
+        assertEquals(listOf(1, 0), listOf(bodies.size, body.jumps.size))
+        assertEquals(0, log.count { "in numbers" in it.message })
     }
 
     @Test

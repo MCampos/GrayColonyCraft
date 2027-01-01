@@ -93,17 +93,52 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
         if (!escape.goesOn(npc.entity.location.hurts(), walking)) walk(place, slowly, leaves = false)
     }
 
+    /** Where the last walk leads, and whether it is only a stroll. */
+    private var walk: Pair<Location, Boolean>? = null
+
+    /** The [walk] that [attend] has broken off. */
+    private var brokenOff: Pair<Location, Boolean>? = null
+
+    /** What it looked at before [attend]. Null: straight ahead. */
+    private var gaze: Location? = null
+    private var attends = false
+    private var lies = false
+
+    override fun attend(face: Location) {
+        if (lies || !npc.isSpawned) return
+        if (walking) {
+            brokenOff = walk
+            npc.navigator.cancelNavigation()
+        }
+        attends = true
+        turnTo(face)
+    }
+
+    override fun goOn() {
+        if (!attends) return
+        attends = false
+        val last = brokenOff
+        brokenOff = null
+        if (!npc.isSpawned || walking) return
+        if (last != null) return walk(last.first, last.second, leaves = false, goesOn = true)
+        gaze?.let(::turnTo) ?: lookAhead()
+    }
+
     override fun leaveTo(place: Location) {
         escape.begin()
         walk(place, slowly = false, leaves = true)
     }
 
-    private fun walk(place: Location, slowly: Boolean, leaves: Boolean) {
+    /** [goesOn]: it is the walk that was broken off, which has not failed by that. */
+    private fun walk(place: Location, slowly: Boolean, leaves: Boolean, goesOn: Boolean = false) {
+        walk = place.clone() to slowly
+        brokenOff = null
+        gaze = null
         holds.hold(place)
         val here = npc.entity.location
         // A new way begins in the middle of its block. In water it is so slow that after a foe, with a new way each time, it would hardly get on.
         if (walking && !leaves && npc.entity.isInWater && wading.leadsTo(place, here)) return
-        val next = wading.next(here, place, walking, flees)
+        val next = wading.next(here, place, walking || goesOn, flees)
         if (slowly) wading.forget()
         // Nobody strolls through water, but who is in it gets out.
         val water = if (slowly && !npc.entity.isInWater) WayCosts.NEVER else next
@@ -118,6 +153,8 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
 
     override fun putAt(place: Location) {
         npc.navigator.cancelNavigation()
+        brokenOff = null
+        lies = false
         wading.forget()
         moved = Bukkit.getCurrentTick()
         wake()
@@ -151,14 +188,20 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
      * feet and not from the eyes (measured: 63 degrees too high for a block beside it), so the goal is lower by the height of the eyes.
      */
     override fun lookAt(block: Location) {
+        gaze = block.clone()
+        turnTo(block)
+    }
+
+    private fun turnTo(block: Location) {
         val height = (npc.entity as? LivingEntity)?.eyeHeight ?: 0.0
         npc.faceLocation(block.clone().subtract(0.0, height, 0.0))
     }
 
     override fun lookAhead() {
+        gaze = null
         if (!npc.isSpawned || walking) return
         val eyes = (npc.entity as LivingEntity).eyeLocation.apply { pitch = 0f }
-        lookAt(eyes.add(eyes.direction.multiply(FAR)))
+        turnTo(eyes.add(eyes.direction.multiply(FAR)))
     }
 
     /** Citizens takes the entity away and makes another one for the same NPC, at the same place. It lies down again if it slept in a bed. */
@@ -170,6 +213,7 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
 
     override fun sleepIn(bed: Location) {
         npc.navigator.cancelNavigation()
+        lies = true
         // Otherwise the players would have to wait for it, or it would skip the night for them.
         val player = npc.entity as Player
         player.isSleepingIgnored = true
@@ -178,6 +222,7 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
     }
 
     override fun getUp() {
+        lies = false
         wake()
         if (npc.isSpawned) pose(null)
     }

@@ -189,6 +189,7 @@ internal abstract class Labourer(protected val at: Workshop) {
     /** Every [LOOK_TICKS]. */
     fun look() {
         lookedAt = at.plugin.server.currentTick
+        if ((person ?: at.personOf())?.isHeld == true) return stands(LOOK_TICKS)
         toldFor -= LOOK_TICKS
         pause -= LOOK_TICKS
         toolPause -= LOOK_TICKS
@@ -206,6 +207,9 @@ internal abstract class Labourer(protected val at: Workshop) {
             fails(e)
         }
     }
+
+    /** In the place of a look while it is held, see [Person.isHeld]. Who gives something up by the server's clock moves that on by these [ticks]. */
+    protected open fun stands(ticks: Int) = Unit
 
     private fun begin() {
         val building = at.building

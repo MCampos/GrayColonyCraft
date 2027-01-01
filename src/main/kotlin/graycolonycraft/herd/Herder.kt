@@ -325,6 +325,10 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         wentWell()
     }
 
+    override fun stands(ticks: Int) {
+        goalSince += ticks
+    }
+
     /** Goes after [being] in the pen. True: it is beside it. Whom it does not reach in [LONG] ticks it leaves alone for a while. */
     private fun gets(world: World, being: Entity): Boolean {
         if (goal != being.uniqueId) {

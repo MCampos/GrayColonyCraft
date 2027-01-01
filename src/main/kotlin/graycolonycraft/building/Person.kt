@@ -40,6 +40,26 @@ class Person(private val newBody: (Location) -> Body?) {
     /** What it does instead of work, as in "sleeps". Who works with it finishes the step, lets go, and does not begin another. */
     var calledAway: String? = null
 
+    /**
+     * Somebody has its attention. Whoever works with it, and what it does by itself, leaves everything as it is meanwhile: no step, no walk, and no
+     * patience that runs out. This is the one thing that all of them ask.
+     */
+    var isHeld = false
+        private set
+
+    /** It stands still and looks at [face] until [goOn]. Call it again when that has moved. */
+    fun attend(face: Location) {
+        isHeld = true
+        body?.attend(face)
+    }
+
+    /** It goes on with what it did before [attend]. */
+    fun goOn() {
+        if (!isHeld) return
+        isHeld = false
+        body?.goOn()
+    }
+
     /** The tick in which the last body went. */
     private var gone = -GAP
 
@@ -56,6 +76,7 @@ class Person(private val newBody: (Location) -> Body?) {
     }
 
     fun vanish() {
+        isHeld = false
         val last = body ?: return
         body = null
         gone = Bukkit.getCurrentTick()

@@ -68,6 +68,11 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         }
     }
 
+    /** What it has promised to make still comes. */
+    override fun stands(ticks: Int) {
+        desk.task?.let { shared.wanted.goesOn(it.promise) }
+    }
+
     /** Asked at each look with empty hands and no task. False: it has something else to do first, and has just gone on with that. */
     protected open fun mayBegin(world: World): Boolean = true
 

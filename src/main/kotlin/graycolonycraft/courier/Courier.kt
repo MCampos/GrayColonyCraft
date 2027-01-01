@@ -86,6 +86,12 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
 
     fun isColonist(who: Colonist) = isDoneBy(shared.people.personOf(who))
 
+    override fun stands(ticks: Int) {
+        ableAt = ableAt?.plus(ticks)
+        gotOnAt += ticks
+        errand?.let { all.waitLonger(it.to, ticks) }
+    }
+
     override fun work(world: World, owner: Player) {
         if (!hasPerson()) throw Waits(NOBODY)
         val house = all.warehouseOf(colony)

@@ -55,6 +55,9 @@ where the same kind was brought from within a day, nor by what it only puts away
 
 - "People" at the Town Hall shows everybody, and a click opens a page for one of them, see `PeoplePages.kt`. `PeoplePages.tool` shows
   which tool somebody uses, and from which level on the next better kind.
+- A right click of the owner on a colonist opens the same page, see `Talks.kt`. It also shows what the colonist carries, as pictures: nothing can be taken
+  out or put in. While a page of it is open it stands still, for a minute at most, unless it is in danger, and then goes on where it was. Everybody
+  who moves a person asks `Person.isHeld` first, and no patience runs out meanwhile.
 - `NewLevels.kt` shows a new level at the colonist. In the chat the owner reads of each tenth one, at most once a minute.
 - `/colony info` names the best at each trade. On the Status Board they have a star, and a click on the sign of a worker names the best one.
 

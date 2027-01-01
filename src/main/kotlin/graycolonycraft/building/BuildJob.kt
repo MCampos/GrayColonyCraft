@@ -180,6 +180,7 @@ class BuildJob internal constructor(
         nextTryIn(STEP_TICKS)
         // First, so that the reason is the right one, also while the builder is on its way.
         val (world, _) = ready() ?: return
+        if (builderIn(world).isHeld) return
         val piece = ground?.next(world, builderIn(world).hands)
         val step = look(world)
         if (piece == null && step == null) return finish()

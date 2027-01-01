@@ -201,6 +201,13 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
         return listOf("Has picked up: ${hands.contents.values.sum() + (hands.tool?.amount ?: 0)} items")
     }
 
+    /** Its special stack is no tool to work with. */
+    override fun carriedBy(who: Colonist): Carried? {
+        val hands = pockets[who.id]?.hands ?: return null
+        val special = hands.tool ?: return Carried(hands)
+        return Carried(hands.contents + (special.type to hands.count(special.type) + special.amount))
+    }
+
     // ---- Over a stop, and at a death
 
     private fun worldOf(colony: Colony) = server.worlds.find { it.key.toString() == colony.centre.world }

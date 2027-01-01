@@ -64,6 +64,7 @@ private const val PLACES = 54
 private class Herders(private val shared: Shared, private val crews: List<Running>, private val herders: Map<UUID, Herder>) : Running {
     override fun stateOf(building: Building): String? = crews.firstNotNullOfOrNull { it.stateOf(building) }
     override fun workOf(who: Colonist): WorkNow? = crews.firstNotNullOfOrNull { it.workOf(who) }
+    override fun carriedBy(who: Colonist) = crews.firstNotNullOfOrNull { it.carriedBy(who) }
     override fun lost(who: Colonist) = crews.firstNotNullOfOrNull { it.lost(who) }
     override fun handsOver(who: Colonist) {
         herders.values.find { it.isDoneBy(shared.people.personOf(who)) }?.let { letGo(shared.plugin, it::isPutOut) }
