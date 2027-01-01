@@ -105,7 +105,7 @@ internal class TakingDown(
     fun next(world: World): Step? {
         val left = steps.filter { step -> cellsOf(world, step).isNotEmpty() }
         done = maxOf(0, blueprint.steps.size - left.size)
-        val ours = left.flatMapTo(HashSet()) { there(world, it) }
+        val ours = left.flatMapTo(HashSet()) { step -> cellsOf(world, step).map { world.blockAt(site.at(it)) } }
         val stays = LinkedHashMap<Step, String>()
         waiting = null
         for (step in left) {
@@ -150,6 +150,8 @@ internal class TakingDown(
 
     private fun obstacle(world: World, step: Step, ours: Set<Block>): Obstacle? {
         val blocks = there(world, step)
+        // The other half of a bed is not ours. It would break off.
+        if (blocks.any { it !in ours }) return Obstacle.Stays(BED)
         for (block in blocks) {
             val design = step.parts.entries.find { (cell, _) -> site.at(cell).let { it.x == block.x && it.y == block.y && it.z == block.z } }?.value
             if (block.holdsLiquid() && design?.block != "water") return Obstacle.Stays(LIQUID)
@@ -185,6 +187,7 @@ internal class TakingDown(
     internal companion object {
         const val CARRIES = "something that does not belong to the building is on them"
         const val LIQUID = "water, lava or fire is beside them"
+        private const val BED = "a bed there reaches out of the building"
         private const val SHOWN = 5
 
         /** So many looks in a row have to say the same. */

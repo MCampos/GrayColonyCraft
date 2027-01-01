@@ -19,6 +19,7 @@ import graycolonycraft.building.Look
 import graycolonycraft.building.OtherLevel
 import graycolonycraft.building.Part
 import graycolonycraft.building.Piece
+import graycolonycraft.building.Side
 import graycolonycraft.building.Site
 import graycolonycraft.building.Step
 import graycolonycraft.building.Styles
@@ -1278,6 +1279,7 @@ class MovesTest : HallTest() {
         "shop", listOf(rows.toList()),
         mapOf(
             'C' to Piece(Part("chest")), 'd' to Piece(Part("dirt", alsoFine = setOf("grass_block", "farmland"))), 's' to Piece(Part("stone")),
+            'B' to Piece(mapOf(Cell(0, 0, 0) to Part("white_bed", mapOf("part" to "foot"), Side.AWAY), Cell(0, 0, 1) to Part("white_bed", mapOf("part" to "head"), Side.AWAY))),
             'Z' to Piece(Part("anvil", alsoFine = setOf("chipped_anvil", "damaged_anvil"))), 'S' to Piece(Part("oak_slab", alsoFine = setOf("white_bed"))),
         ),
         core = 'C', level = level,
@@ -1314,10 +1316,32 @@ class MovesTest : HallTest() {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["left over", "taken down"])
+    @ValueSource(strings = ["replaced", "left over", "taken down"])
     fun `a bed in two cells comes back once at an upgrade and at a move`(how: String) {
-        val back = bringsBack(small(1, "C.S", "..S"), if (how == "left over") small(2, "C..", "...") else null, Cell(2, 0, 0) to "white_bed[facing=south,part=foot]", Cell(2, 0, 1) to "white_bed[facing=south,part=head]")
+        val back = bringsBack(
+            small(1, "C.S", "..S"), when (how) { "replaced" -> small(2, "C.s", "..s"); "left over" -> small(2, "C..", "..."); else -> null },
+            Cell(2, 0, 0) to "white_bed[facing=south,part=foot]", Cell(2, 0, 1) to "white_bed[facing=south,part=head]",
+        )
         assertEquals(mapOf(Material.WHITE_BED to 1), back)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["s..", "..s"])
+    fun `a bed of the design comes back once when the next level needs one half of its place`(rows: String) {
+        val (foot, head) = rows.map { it.toString() }.let { it.first() to it.last() }
+        assertEquals(mapOf(Material.WHITE_BED to 1), bringsBack(small(1, "C.B", "..."), small(2, "C.$foot", "..$head")))
+    }
+
+    /** Somebody has put it there. One half cannot stay without the other. */
+    @ParameterizedTest
+    @ValueSource(strings = ["replaced", "left over", "taken down"])
+    fun `a bed that reaches out of the building stays whole`(how: String) {
+        val halves = listOf(Cell(2, 0, 0) to "white_bed[facing=south,part=foot]", Cell(2, 0, 1) to "white_bed[facing=south,part=head]")
+        val back = bringsBack(
+            small(1, "C.S"), when (how) { "replaced" -> small(2, "C.s"); "left over" -> small(2, "C.."); else -> null }, *halves.toTypedArray(),
+        )
+        assertEquals(emptyMap<Material, Int>(), back)
+        for ((cell, data) in halves) assertEquals("minecraft:$data", Site(position(spot), Look.SOUTH).at(cell).let { world.getBlockAt(it.x, it.y, it.z) }.blockData.asString.replace("occupied=false,", ""))
     }
 
     /** In the designs there is no such upgrade, or this would say where. */
