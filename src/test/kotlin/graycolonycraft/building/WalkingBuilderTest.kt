@@ -15,6 +15,7 @@ import org.bukkit.NamespacedKey
 import org.bukkit.WorldCreator
 import org.bukkit.entity.Boat
 import org.bukkit.entity.Sheep
+import org.bukkit.entity.Villager
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockPlaceEvent
@@ -182,6 +183,18 @@ class WalkingBuilderTest {
         service.close()
         MockBukkit.unmock()
         registry.assertNoError()
+    }
+
+    @Test
+    fun `another builder who stands in the place is put beside it, and nobody else is`() {
+        val site = builds.inTurn(colony).single().site
+        val inside = site.at(Cell(2, 0, 2)).let { Location(world, it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
+        val (being, other) = world.spawn(inside, Villager::class.java) to FakeBody(inside)
+        val builder = WalkingBuilder(plugin, world.uid, site, Blueprints.HUT, person, builders = { if (it == being) other else null })
+        assertFalse(builder.putsAside(player))
+        assertTrue(builder.putsAside(being))
+        assertTrue(other.location!!.let { site.isBeside(Blueprints.HUT, it.x, it.z, 0.3) }, "${other.location}")
+        other.remove()
     }
 
     @Test

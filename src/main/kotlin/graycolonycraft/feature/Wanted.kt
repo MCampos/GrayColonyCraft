@@ -3,10 +3,13 @@ package graycolonycraft.feature
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.Counts
+import graycolonycraft.building.DealtOut
 import graycolonycraft.building.Looks
+import graycolonycraft.building.Order
 import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.needsOf
+import graycolonycraft.building.plain
 import graycolonycraft.building.withDirt
 import graycolonycraft.colony.Colony
 import org.bukkit.Material
@@ -22,8 +25,8 @@ internal class Promise(val maker: Building, val what: String, count: Int, intern
 }
 
 /**
- * What a colony lacks, the most urgent first, and who makes it: first for the building that the builder is at, then what the features ask for, then
- * for the buildings that wait for the builder. It only looks, and loads no chunk. Never ask it from inside [Running.requests]. Nothing of it is
+ * What a colony lacks, the most urgent first, and who makes it: first for the buildings that the builders are at, then what the features ask for, then
+ * for the buildings that wait for a builder. It only looks, and loads no chunk. Never ask it from inside [Running.requests]. Nothing of it is
  * stored. Server thread only.
  */
 internal class Wanted(private val shared: Shared) {
@@ -159,12 +162,13 @@ internal class Wanted(private val shared: Shared) {
     private fun all(colony: Colony, unknown: MutableList<String>): List<Request> {
         // What an earlier building needs is not there for a later one.
         val used = HashMap<String, Int>()
-        val usedOfHands = HashMap<String, Int>()
+        val (first, later) = shared.builds.orders.of(colony).partition { it.post != null }
         val payers = Payers(colony)
-        val turn = shared.builds.inTurn(colony)
-        val first = turn.firstOrNull()?.let { ofBuilding(colony, it, payers, used, usedOfHands, unknown, isFirst = true) }.orEmpty()
+        val carried = if (first.isEmpty() && later.isEmpty()) null else worldOf(colony)?.let { shared.builds.carried(it, colony) }
+        fun of(orders: List<Order>) = orders.flatMap { ofBuilding(colony, it, payers, used, carried, unknown) }
+        val now = of(first)
         val asked = shared.running.flatMap { it.requests(colony) }.filter { it.count > 0 }
-        return first + asked + turn.drop(1).flatMap { ofBuilding(colony, it, payers, used, usedOfHands, unknown) }
+        return now + asked + of(later)
     }
 
     /** [all] without what lies ready for it or is on its way. */
@@ -183,7 +187,7 @@ internal class Wanted(private val shared: Shared) {
         private val looks = Looks()
         private val known = HashMap<Pair<UUID, UUID?>, Payer>()
 
-        /** Of a [hut] of the builder its own, else that of the colony. */
+        /** Of a [hut] that pays for itself its own, else that of the colony. */
         fun of(world: World, hut: Building?): Payer = known.getOrPut(world.uid to hut?.id) {
             val store = shared.goods.onlyAsked { if (hut != null) shared.stores.of(world, hut) else shared.stores.ofColony(world, colony) }
             val whyNot = store?.whyNot
@@ -191,16 +195,16 @@ internal class Wanted(private val shared: Shared) {
         }
     }
 
-    /** [used] of the chest of the colony, and [usedOfHands] of what its builder carries, is for the buildings before this one. */
+    /** [used] of the chests of the colony is for the buildings before this one, and what is gone of what its builders have [carried]. */
     private fun ofBuilding(
         colony: Colony,
-        building: Building,
+        order: Order,
         payers: Payers,
         used: MutableMap<String, Int>,
-        usedOfHands: MutableMap<String, Int>,
+        carried: DealtOut?,
         unknown: MutableList<String>,
-        isFirst: Boolean = false,
     ): List<Request> {
+        val building = order.building
         val design = building.blueprint ?: return emptyList()
         // One without a core is free.
         if (design.core == null) return emptyList()
@@ -210,27 +214,22 @@ internal class Wanted(private val shared: Shared) {
             unknown += "$title: its place is not loaded, because nobody is near"
             return emptyList()
         }
-        val ownChest = building.type == Blueprints.BUILDERS_HUT.name
+        // The chest of a hut that is not in use yet pays for nothing else.
+        val ownChest = shared.builds.isFirstHut(building)
         val payer = payers.of(world, building.takeIf { ownChest })
         payer.whyNot?.let {
             unknown += "$title: $it"
             return emptyList()
         }
         val store = payer.counts
-        val hut = if (ownChest) building else shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }
-        val hands = shared.builds.handsAt(world, building.site)
-        return withDirt(needsOf(shared.builds.missingItems(world, building), store, hands), shared.builds.dirtFor(world, building), store, hands).mapNotNull { need ->
-            // What the builder carries and does not use here he brings back.
-            val before = usedOfHands[need.item] ?: 0
-            val ofHands = minOf(need.needed, maxOf(0, need.carried - before))
-            usedOfHands[need.item] = before + ofHands
-            val ofChest = need.needed - ofHands
-            // The chest of a hut that is not in use yet pays for nothing else.
-            val paysForAll = !ownChest || building.isInUse
-            val usedBefore = if (paysForAll) used[need.item] ?: 0 else 0
-            if (paysForAll) used[need.item] = usedBefore + ofChest
+        val hut = if (ownChest) building else order.post?.hut ?: shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }
+        return withDirt(needsOf(shared.builds.missingItems(world, building), store), shared.builds.dirtFor(world, building), store).mapNotNull { need ->
+            // What a builder carries and does not use here he brings back.
+            val ofChest = need.needed - (carried?.take(order, plain(need.item).type, need.needed) ?: 0)
+            val usedBefore = if (ownChest) 0 else used[need.item] ?: 0
+            if (!ownChest) used[need.item] = usedBefore + ofChest
             val lacks = ofChest - maxOf(0, need.inChest - usedBefore)
-            if (lacks > 0) Request(need.item, lacks, title, hut, isOfFeature = false, isFirst = isFirst) else null
+            if (lacks > 0) Request(need.item, lacks, title, hut, isOfFeature = false, isFirst = order.post != null) else null
         }
     }
 

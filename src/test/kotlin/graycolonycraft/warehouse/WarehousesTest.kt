@@ -381,13 +381,13 @@ internal class WarehousesTest {
     }
 
     @Test
-    fun `a store that is held leaves the chest of a Builder's Hut that is gone alone, and uses the next one`() {
+    fun `a store that is held has the chests of all Builder's Huts, and leaves that of one that is gone alone`() {
         val second = building(Blueprints.BUILDERS_HUT.name, 26)
         begin(hut, second, lodge, warehouse)
         planks(chestOf(hut), 5)
         planks(chestOf(second), 2)
         val held = store(lodge)
-        assertEquals(5, held.count(PLANKS))
+        assertEquals(7, held.count(PLANKS))
         stored { service.remove(hut, it) }
         assertEquals(2, held.count(PLANKS))
         assertFalse(held.take(PLANKS, 3))

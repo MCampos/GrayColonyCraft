@@ -50,7 +50,7 @@ internal class Warehouses(
 ) : Running {
     /**
      * Something is put into the building's own chests first, and into the warehouse only when those have no room. It is taken out of its
-     * own chests first, then out of those of the Builder's Hut, then out of the warehouse, then out of the other huts. While a courier works it alone
+     * own chests first, then out of those of the Builder's Huts, then out of the warehouse, then out of the other huts. While a courier works it alone
      * brings things to the warehouse. Of several warehouses the nearest one comes first, and one that is not loaded, has no chests or is not finished is
      * left out.
      *
@@ -66,7 +66,7 @@ internal class Warehouses(
         val warehouses = warehousesFor(building)
         val itself = building.type == WAREHOUSE
         // All of them may change or go while somebody holds the store, so they are looked up each time.
-        fun elsewhere() = hutOf(building)?.let { stores.containersOf(world, it) }.orEmpty()
+        fun elsewhere() = hutsFor(building).flatMap { stores.containersOf(world, it) }
         val usable = if (itself) 0 else warehouses.count { stores.containersOf(world, it).isNotEmpty() }
         if (itself && stores.containersOf(world, building).isEmpty()) return own
         if (!itself && usable == 0) {
@@ -90,9 +90,9 @@ internal class Warehouses(
         )
     }
 
-    /** The Builder's Hut, unless [building] is that hut. */
-    private fun hutOf(building: Building): Building? =
-        neighboursOf(building).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse && it.id != building.id }
+    /** The Builder's Huts but [building] itself, the nearest to it first. */
+    private fun hutsFor(building: Building): List<Building> =
+        neighboursOf(building).filter { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse && it.id != building.id }.nearestTo(building.corner)
 
     /** All of its colony, itself too, as they are now. */
     private fun neighboursOf(building: Building): List<Building> =

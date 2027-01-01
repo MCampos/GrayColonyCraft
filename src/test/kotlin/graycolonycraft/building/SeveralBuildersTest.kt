@@ -11,6 +11,8 @@ import graycolonycraft.colony.untilStored
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Chest
+import org.bukkit.entity.LivingEntity
+import org.bukkit.entity.Villager
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
@@ -28,6 +30,8 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
 import java.util.UUID
+import java.util.logging.Handler
+import java.util.logging.LogRecord
 
 /** Colonies with several Builder's Huts. After each tick nothing may be there twice and nothing may be gone, and no two builders are at one building. */
 internal class SeveralBuildersTest {
@@ -43,6 +47,12 @@ internal class SeveralBuildersTest {
 
         override fun goToChest(chest: BlockPosition, building: Building, answer: (Boolean) -> Unit) {
             server.scheduler.runTaskLater(plugin, Runnable { if (!released) answer(true) }, 3)
+        }
+
+        override fun putsAside(being: LivingEntity): Boolean {
+            aside++
+            being.teleport(Location(world, 0.5, 5.0, 45.5))
+            return true
         }
 
         override fun release() {
@@ -66,6 +76,8 @@ internal class SeveralBuildersTest {
     private val small = Blueprints.BUILDERS_HUT
     private val large = Blueprints.LUMBERJACKS_HUT
     private var created = 0L
+    private var aside = 0
+    private val log = mutableListOf<Throwable>()
 
     /** All that a test has made, also what is gone since. */
     private val buildings = mutableListOf<Building>()
@@ -113,6 +125,14 @@ internal class SeveralBuildersTest {
     fun start() {
         server = MockBukkit.mock()
         plugin = MockBukkit.load(GrayColonyCraftPlugin::class.java)
+        plugin.logger.addHandler(object : Handler() {
+            override fun publish(record: LogRecord) {
+                record.thrown?.let(log::add)
+            }
+
+            override fun flush() = Unit
+            override fun close() = Unit
+        })
         world = SavingWorld()
         server.addWorld(world)
         for (x in -4..4) for (z in -4..4) world.loadChunk(x, z)
@@ -344,5 +364,142 @@ internal class SeveralBuildersTest {
         until("it has a builder") { service.workerOf(next) != null }
         buildings.filter { it in huts }.forEach { old -> give(next, chestOf(old).contents.filterNotNull().groupBy { it.type }.mapValues { (_, all) -> all.sumOf { it.amount } }) }
         until("all stand", 40000) { orders.all(::isReady) }
+    }
+
+    private fun whyNoSecond() = builds.look(world, Site(position(10, 30), Look.SOUTH), small, colony).first
+
+    /** Puts [things] into the hands of who works in [hut], before he has done anything. */
+    private fun carries(hut: Building, things: Map<Material, Int>) = things.forEach { (type, count) ->
+        handsOf(hut).add(type, count)
+        given.merge(type, count, Int::plus)
+    }
+
+    @Test
+    fun `two who hold what the other one needs both finish, and nobody helps them`() {
+        val huts = List(2, ::hut)
+        val orders = List(2) { order(it) }
+        begin(huts, orders)
+        val (some, others) = cost.entries.withIndex().partition { it.index % 2 == 0 }.let { (a, b) -> a.associate { it.value.toPair() } to b.associate { it.value.toPair() } }
+        carries(huts[0], some * 2)
+        carries(huts[1], others * 2)
+        until("both stand", 40000) { orders.all(::isReady) }
+    }
+
+    @Test
+    fun `who cannot go on gives back his half of the last stack when an order before his waits for it`() {
+        val huts = List(2, ::hut)
+        val orders = List(2) { order(it) }
+        begin(huts, orders)
+        val scarce = Material.OAK_LOG
+        val half = cost.getValue(scarce) / 2
+        give(huts[0], cost - scarce)
+        carries(huts[0], mapOf(scarce to half))
+        // He needs them too, but not before the first kind of block, of which there is no more.
+        carries(huts[1], mapOf(scarce to cost.getValue(scarce) - half))
+        until("the first stands") { isReady(orders[0]) }
+        assertTrue(standingAt(orders[1]).isEmpty())
+        give(huts[0], cost)
+        until("the second stands") { isReady(orders[1]) }
+    }
+
+    @Test
+    fun `a large order that was left for one thing gets the first of it, also while new orders come all the time`() {
+        val huts = List(2, ::hut)
+        val torch = Material.TORCH
+        val orders = MutableList(3) { order(it) }
+        huts.forEach { give(it, (cost - torch) * 2) }
+        begin(huts, orders)
+        until("the first one was left") { builds.orders.wasLeft(orders[0]) }
+        repeat(3) { i ->
+            orders += order(3 + i).also { service.add(it) {} }
+            give(huts[0], cost - torch)
+            tick(200)
+        }
+        // There is enough for one only. It is for the one that has waited longest.
+        give(huts[1], mapOf(torch to cost.getValue(torch)))
+        until("the first stands", 40000) { isReady(orders[0]) }
+        assertTrue(orders.drop(1).none { (standingAt(it)[torch] ?: 0) > 0 })
+    }
+
+    @Test
+    fun `one builder makes the other one's hut larger, out of the chests of both, while that one goes on`() {
+        val huts = List(2, ::hut)
+        val first = order(0)
+        small.steps.filter { it !== small.core }.forEach { step ->
+            step.parts.forEach { (cell, part) -> world.blockAt(huts[0].site.at(cell)).type = Material.matchMaterial(part.block)!! }
+        }
+        val higher = huts[0].copy(level = 2, state = BuildingState.UNDER_CONSTRUCTION, orderedAt = Instant.EPOCH.plusSeconds(created++))
+        begin(listOf(higher, huts[1]), listOf(first))
+        // The first one is at his own order already.
+        val needed = builds.missingItems(world, higher).groupingBy { plain(it).type }.eachCount()
+        var turn = 0
+        for ((type, count) in needed + cost.mapValues { (type, count) -> count + (needed[type] ?: 0) }) give(huts[turn++ % 2], mapOf(type to count))
+        server.scheduler.performTicks(5)
+        assertEquals(mapOf<UUID?, UUID>(huts[0].id to first.id), heldNow().filterValues { it == first.id })
+        repeat(4000) { if (!isReady(first) || log.isEmpty()) server.scheduler.performTicks(10) }
+        assertTrue(isReady(first))
+        // Only its last steps are left: the server of the tests knows no lantern that hangs.
+        assertTrue(log.isNotEmpty() && log.all { "minecraft:lantern" in it.message.orEmpty() }, "$log")
+        assertTrue(builds.orders.holderOf(higher, colony)?.hut?.id == huts[1].id, builds.state(higher))
+        assertEquals(setOf<UUID?>(workers(huts[1]).id), came.getValue(huts[0].id).toSet())
+        assertEquals(Material.CHEST, world.blockAt(huts[0].site.at(small.core!!.cell)).type)
+    }
+
+    @Test
+    fun `two at neighbouring buildings get past each other, and touch nothing of each other's`() {
+        val huts = List(2, ::hut)
+        val orders = listOf(building(large, 0, 0), building(large, 7, 0))
+        huts.forEach { give(it, cost) }
+        begin(huts, orders)
+        // Each of them stands where the other one's first block comes, and neither goes by himself.
+        val bodies = orders.map { order ->
+            val at = world.blockAt(order.site.at(large.steps.first { it !== large.core }.cell))
+            world.spawn(at.location.add(0.5, 0.0, 0.5), Villager::class.java)
+        }
+        until("both stand", 40000) { orders.all(::isReady) }
+        assertEquals(2, aside)
+        assertTrue(bodies.all { it.isValid })
+    }
+
+    @Test
+    fun `a second hut can be ordered only when the first one is in use`() {
+        val first = building(small, -30, -30)
+        begin(listOf(), listOf(first), others = 2)
+        assertTrue("has to be finished" in whyNoSecond().orEmpty())
+        give(first, costOf(small))
+        until("it is finished") { service.buildingsOf(colony).single().isInUse }
+        assertNull(whyNoSecond())
+        repeat(3) { service.add(hut(1 + it)) {} }
+        until("all are there") { service.buildingsOf(colony).size == 4 }
+        assertTrue("4" in whyNoSecond().orEmpty())
+    }
+
+    @Test
+    fun `four builders and twelve orders take little more time than one builder`() {
+        fun nanosWith(count: Int): Long {
+            val huts = List(count, ::hut)
+            huts.forEach { give(it, cost) }
+            begin(huts, List(12) { order(it) })
+            server.scheduler.performTicks(400)
+            val start = System.nanoTime()
+            server.scheduler.performTicks(2000)
+            return (System.nanoTime() - start) / 2000
+        }
+        nanosWith(1)
+        next()
+        val one = nanosWith(1)
+        next()
+        val four = nanosWith(4)
+        println("Microseconds for a tick: one builder ${one / 1000}, four builders ${four / 1000}")
+        // A tick has 50 milliseconds. Here it is the server of the tests, so this only finds what grows without measure.
+        assertTrue(four < 5_000_000) { "$one $four" }
+    }
+
+    /** Everything from the beginning. */
+    private fun next() {
+        stop()
+        buildings.clear()
+        given.clear()
+        start()
     }
 }

@@ -163,7 +163,9 @@ internal class Orders(
     }
 
     /** Nothing has gone on at [building] for a while, and by itself nothing will. */
-    private fun isStuck(building: Building): Boolean = jobs[building.id]?.run { needsOwner && standsSince?.let { server.currentTick - it >= STANDSTILL } == true } == true
+    private fun isStuck(building: Building): Boolean = standsStill(building) && jobs[building.id]?.needsOwner == true
+
+    private fun standsStill(building: Building): Boolean = jobs[building.id]?.standsSince?.let { server.currentTick - it >= STANDSTILL } == true
 
     /**
      * What the builder of [post] has to leave where it is while he is at [building]: what the orders before it still need. Of one that stands still, or was
@@ -197,7 +199,8 @@ internal class Orders(
      */
     fun givenUpBy(post: BuildPost, building: Building): Set<Material>? {
         if (isByTheList(manned(post.colony))) return null
-        if (!isStuck(building)) return emptySet()
+        // He asks in the middle of a try, when it is not known yet what comes of it.
+        if (!standsStill(building)) return emptySet()
         return inTurn(post.colony).takeWhile { it.id != building.id }.flatMapTo(HashSet()) { waitsFor(it) }
     }
 
@@ -210,6 +213,27 @@ internal class Orders(
 
         /** So many of the next steps have to be paid for, or all the rest, before a builder sets off to another building. */
         const val AHEAD = 16
+    }
+}
+
+/**
+ * What the builders of a colony carry, for who goes over its orders: each thing counts for one of them only. Who is at an order has his things for that one
+ * first. What is over is there for those that nobody is at: he uses it there next, or brings it back. Make a new one for each list.
+ */
+internal class DealtOut(loads: List<Pair<UUID?, Hands>>) {
+    private val left = loads.map { (post, hands) -> post to HashMap(hands.contents) }
+
+    /** How many of the [needed] pieces of [type] for [order] are in the hands. They are off for all later ones. Ask for the orders as [Orders.of] has them. */
+    fun take(order: Order, type: Material, needed: Int): Int {
+        var open = needed
+        for ((post, things) in left) {
+            if (open == 0) break
+            if (order.post != null && order.post.id != post) continue
+            val some = minOf(open, things[type] ?: continue)
+            things[type] = things.getValue(type) - some
+            open -= some
+        }
+        return needed - open
     }
 }
 

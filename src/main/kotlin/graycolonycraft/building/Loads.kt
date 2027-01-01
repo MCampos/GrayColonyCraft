@@ -135,8 +135,11 @@ internal class Loads(
         return load
     }
 
-    /** What all builders of [colony] carry, also what is left of a hut that is gone. */
-    fun of(world: World, colony: Colony): List<Hands> = loadsOf(world, colony).map { it.hands }
+    /** What all builders of [colony] carry, also what is left of a hut that is gone: that belongs to no post. */
+    fun of(world: World, colony: Colony): List<Pair<UUID?, Hands>> {
+        val posts = orders().manned(colony).associate { keyOf(world, it) to it.id }
+        return loadsOf(world, colony).map { posts[it.key] to it.hands }
+    }
 
     private fun loadsOf(world: World, colony: Colony): List<Load> {
         val mine = orders().postsOf(colony).map { keyOf(world, it) }

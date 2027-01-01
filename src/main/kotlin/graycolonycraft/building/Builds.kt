@@ -137,7 +137,10 @@ class Builds internal constructor(
     internal fun handsOf(who: Colonist): Hands? = postOf(who)?.let { post -> worldOf(post.colony)?.let { loads.of(it, post) } }
 
     /** What all builders of [colony] carry, also what nobody has in his hands any more, see [Loads]. */
-    internal fun allHands(world: World, colony: Colony): List<Hands> = loads.of(world, colony)
+    internal fun allHands(world: World, colony: Colony): List<Hands> = loads.of(world, colony).map { it.second }
+
+    /** What all builders of [colony] carry, to be dealt out to its orders. [world] is the one that the colony is in. */
+    internal fun carried(world: World, colony: Colony) = DealtOut(loads.of(world, colony))
 
     private fun worldOf(colony: Colony) = plugin.server.worlds.find { it.key.toString() == colony.centre.world }
 
@@ -205,7 +208,7 @@ class Builds internal constructor(
     internal fun bringsBack(post: BuildPost): String? = loads.stateOf(post)
 
     /** A Builder's Hut that is not in use yet while there is no other one. It pays for itself, and goes before all else. */
-    private fun isFirstHut(building: Building) = isBuildersHut(building) && !building.isInUse && payingHut(colonyOf(building)) == null
+    internal fun isFirstHut(building: Building) = isBuildersHut(building) && !building.isInUse && payingHut(colonyOf(building)) == null
 
     private fun isBuildersHut(building: Building) = building.type == Blueprints.BUILDERS_HUT.name
 

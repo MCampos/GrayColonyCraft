@@ -16,6 +16,7 @@ import org.bukkit.inventory.RecipeChoice
 internal object BuilderFeature : Feature {
     override val designs = listOf(Blueprints.HUT, Blueprints.TOWN_HALL, Blueprints.BUILDERS_HUT) +
         listOf(Blueprints.TOWN_HALL, Blueprints.BUILDERS_HUT).flatMap { styledLevelsOf(it.name) }
+    override val most = mapOf(Blueprints.BUILDERS_HUT.name to 4)
     override val workplaces = listOf(Workplace(Blueprints.BUILDERS_HUT.name, Job.BUILDER))
 
     override fun recipes() = listOf(Blueprints.BUILDERS_HUT, Blueprints.TOWN_HALL).map { CoreRecipe(it, RecipeChoice.MaterialChoice(Tag.PLANKS)) }

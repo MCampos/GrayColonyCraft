@@ -194,7 +194,7 @@ internal class Request(
     val usesUp: Boolean = false,
     /** Else it is for a building under construction. Only [Wanted] says so. */
     val isOfFeature: Boolean = true,
-    /** It is for the building that the builder is at. */
+    /** It is for a building that a builder is at. */
     val isFirst: Boolean = false,
     val level: Int = TOP_LEVEL,
 ) {
