@@ -10,6 +10,7 @@ import graycolonycraft.building.isBeside
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.placeWith
+import graycolonycraft.building.Trip
 import graycolonycraft.building.putSafely
 import graycolonycraft.building.worth
 import graycolonycraft.colony.BlockPosition
@@ -441,9 +442,9 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
     private var way: Way? = null
 
-    /** Straight to [place], which is a few steps away. */
-    private fun goesTo(place: Location, body: Body): Boolean {
-        val way = way?.takeIf { it.place == place } ?: Way(place).also { way = it }
+    /** To [place], which is a few steps away unless it is [far]. */
+    private fun goesTo(place: Location, body: Body, far: Boolean = false): Boolean {
+        val way = way?.takeIf { it.place == place && it.hurried != far } ?: Way(place, hurried = !far).also { way = it }
         return when (way.look(body, LOOK_TICKS)) {
             Arrival.THERE -> true
             Arrival.ON_THE_WAY -> false
@@ -468,7 +469,8 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         val outside = tower.house.beforeDoor(world)
         val inside = tower.house.behindDoor(world) ?: throw Waits("something is blocking the way behind the door of the tower", told = true)
         if (!tower.house.isNearDoor(here) && outside != null) {
-            goesTo(outside, body)
+            // Who is badly hurt must not be out there for long.
+            goesTo(outside, body, far = now != Doing.REST)
             return false
         }
         shared.doors.open(tower.house, world, body)
@@ -512,8 +514,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
     private val seen = HashSet<UUID>()
     private var stop: Building? = null
     private var goal: Location? = null
-    private var walks = 0
-    private var walked = 0
+    private var trip: Trip? = null
     private var misses = 0
     private var staysUntil = 0
 
@@ -529,19 +530,15 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             return
         }
         val to = goal ?: return setsOff(world, tower, here)
-        walked += LOOK_TICKS
         val isThere = here.distance(to) < THERE
-        if (!isThere && walked < WALK_TICKS && (body.walking || walks++ < WALKS)) {
-            if (!body.walking) body.walkTo(to)
-            return
-        }
+        if (!isThere && (trip ?: Trip(to).also { trip = it }).goesOn(body, here, LOOK_TICKS)) return
         stop?.let { seen += it.id }
         goal = null
         misses = if (isThere) 0 else misses + 1
         if (misses >= MISSES) {
             // In a pit or behind a wall.
             misses = 0
-            tower.house.beforeDoor(world)?.let { body.putSafely(it, orNear = true) }
+            tower.house.beforeDoor(world)?.let { if (body.putSafely(it, orNear = true)) body.hasFailedToWalk(here, it) }
         }
         staysUntil = tick + if (isThere) STAY_TICKS else 0
         if (isThere) turnTo(world, building.corner)
@@ -563,8 +560,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
                 val design = building.design?.takeIf { world.hasLoaded(building.site, it) }
                 design?.let { world.placeFor(building.corner, building.site, it, from) }?.let { building to it }
             }
-        walks = 0
-        walked = 0
+        trip = null
         if (next == null) {
             seen.clear()
             if (tower.hasWayUp(world)) now = Doing.PLATFORM else staysUntil = tick + STAY_TICKS
@@ -619,12 +615,10 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
         /** Who heals has a point more after 80. */
         const val HEALS_TICKS = 200
-        const val WALK_TICKS = 1200
         const val STAY_TICKS = 100
         const val PLATFORM_TICKS = 600
 
-        /** So often it sets off to one place, and so many places in a row it may miss. */
-        const val WALKS = 3
+        /** So many places in a row it may miss. */
         const val MISSES = 4
 
         // In blocks.

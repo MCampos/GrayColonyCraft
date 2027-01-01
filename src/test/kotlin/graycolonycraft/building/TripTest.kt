@@ -1,0 +1,170 @@
+package graycolonycraft.building
+
+import graycolonycraft.feature.Arrival
+import graycolonycraft.feature.Way
+import org.bukkit.Location
+import org.bukkit.Material
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.MockBukkit
+import org.mockbukkit.mockbukkit.world.WorldMock
+
+/** Ways over a plain. The feet are at y = 70. */
+class TripTest {
+    /** Walks a fifth of a block each tick, straight on, but only when [finds] a way. */
+    private inner class FakeBody(var at: Location) : Body {
+        var target: Location? = null
+        val walks = mutableListOf<Location>()
+        val puts = mutableListOf<Location>()
+        val failed = mutableListOf<Pair<Location, Location>>()
+
+        override val location get() = at.clone()
+        override val walking get() = target != null
+
+        override fun walkTo(place: Location, slowly: Boolean) {
+            walks += place.clone()
+            target = place.clone().takeIf { finds(at, it) }
+        }
+
+        override fun putAt(place: Location) {
+            puts += place.clone()
+            at = place.clone()
+            target = null
+        }
+
+        override fun hasFailedToWalk(from: Location, to: Location) {
+            failed += from to to
+        }
+
+        override fun workAt(block: Location) = Unit
+        override fun rename(name: String) = Unit
+        override fun remove() = Unit
+
+        fun tick() {
+            val to = target ?: return
+            val way = to.toVector().subtract(at.toVector())
+            if (way.length() <= speed) {
+                at = to
+                target = null
+            } else {
+                at.add(way.normalize().multiply(speed))
+            }
+        }
+    }
+
+    private lateinit var world: WorldMock
+    private var finds: (Location, Location) -> Boolean = { _, _ -> true }
+    private var speed = 0.2
+    private val body by lazy { FakeBody(place(0, 0)) }
+
+    private fun place(x: Int, z: Int) = Location(world, x + 0.5, 70.0, z + 0.5)
+
+    @BeforeEach
+    fun start() {
+        MockBukkit.mock()
+        world = WorldMock(Material.GRASS_BLOCK, 69)
+        for (x in -5..18) for (z in -5..5) world.loadChunk(x, z)
+    }
+
+    @AfterEach
+    fun stop() = MockBukkit.unmock()
+
+    /** What came of it, and after how many ticks. */
+    private fun walk(way: Way, atMost: Int): Pair<Arrival, Int> {
+        for (tick in 1..atMost) {
+            body.tick()
+            if (tick % 2 != 0) continue
+            val now = way.look(body, 2)
+            if (now != Arrival.ON_THE_WAY) return now to tick
+        }
+        return Arrival.ON_THE_WAY to atMost
+    }
+
+    @Test
+    fun `a long way goes in stages, without a stop and without being put anywhere`() {
+        finds = { from, to -> from.distance(to) <= 40 }
+        val (end, ticks) = walk(Way(place(270, 0)), 5000)
+        assertEquals(Arrival.THERE, end)
+        assertEquals(0, body.puts.size)
+        assertTrue(ticks < 270 * 5 * 1.1, "$ticks")
+        assertTrue(body.walks.size in 8..20, "${body.walks.size}")
+    }
+
+    @Test
+    fun `a long way in one walk takes as long as it takes`() {
+        assertEquals(Arrival.THERE, walk(Way(place(200, 0)), 1100).first)
+        assertEquals(0, body.puts.size)
+    }
+
+    /** Nobody finds a way through the wall at x = 20, from z = -20 to 20. */
+    private fun isOpen(from: Location, to: Location): Boolean {
+        if ((from.x < 20) == (to.x < 20)) return true
+        val z = from.z + (to.z - from.z) * (20 - from.x) / (to.x - from.x)
+        return z !in -20.0..20.0
+    }
+
+    @Test
+    fun `who has to walk away from the goal first gets there`() {
+        finds = { from, to -> from.distance(to) <= 64 && isOpen(from, to) }
+        assertEquals(Arrival.THERE, walk(Way(place(40, 0)), 1400).first)
+        assertEquals(0, body.puts.size)
+    }
+
+    @Test
+    fun `who finds no way in any direction is put there soon, and that is told once`() {
+        finds = { _, _ -> false }
+        val (end, ticks) = walk(Way(place(30, 0)), 1000)
+        assertEquals(Arrival.THERE, end)
+        assertTrue(ticks < 250, "$ticks")
+        assertEquals(listOf(place(30, 0)), body.puts)
+        assertEquals(listOf(place(0, 0) to place(30, 0)), body.failed)
+        // Not only straight on.
+        assertEquals(setOf(-1, 0, 1), body.walks.map { if (it.z > 5) 1 else if (it.z < -5) -1 else 0 }.toSet(), "${body.walks}")
+    }
+
+    @Test
+    fun `who is shut in is put there in the end`() {
+        finds = { _, to -> to.x < 12 && to.z in -12.0..12.0 && to.x > -12 }
+        val (end, ticks) = walk(Way(place(60, 0)), 3000)
+        assertEquals(Arrival.THERE, end)
+        assertEquals(1, body.puts.size)
+        assertTrue(ticks < 1800, "$ticks")
+    }
+
+    @Test
+    fun `who walks on the spot is put there`() {
+        speed = 0.0
+        val (end, ticks) = walk(Way(place(30, 0)), 3000)
+        assertEquals(Arrival.THERE, end)
+        assertEquals(1, body.puts.size)
+        assertTrue(ticks <= 600 + 30 * 20 + 10, "$ticks")
+    }
+
+    @Test
+    fun `a goal that moves is followed, without beginning anew for the time`() {
+        finds = { _, _ -> true }
+        speed = 0.0001
+        val trip = Trip(place(20, 0))
+        var ticks = 0
+        while (trip.goesOn(body, body.at, 2)) {
+            ticks += 2
+            if (ticks % 50 == 0) trip.goal = place(20, ticks / 50)
+            assertTrue(ticks < 2000)
+        }
+        assertTrue(ticks in 900..1000, "$ticks")
+        assertTrue(body.walks.last().z >= trip.goal.z - 1, "${body.walks.last()}")
+    }
+
+    @Test
+    fun `in a hurry it is stuck after three walks`() {
+        finds = { _, _ -> false }
+        val trip = Trip(place(20, 0), hurried = true)
+        repeat(3) { assertTrue(trip.goesOn(body, body.at, 2)) }
+        assertFalse(trip.goesOn(body, body.at, 2))
+        assertEquals(List(3) { place(20, 0) }, body.walks)
+    }
+}

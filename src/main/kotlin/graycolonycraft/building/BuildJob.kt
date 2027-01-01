@@ -231,7 +231,7 @@ class BuildJob internal constructor(
         waiting = null
         lacks = null
         if (openRequest != null) {
-            if (++looks < MAX_LOOKS) return
+            if (builder?.isOnItsWay == true || ++looks < MAX_LOOKS) return
             openRequest = null
             return waitFor("the builder does not arrive")
         }

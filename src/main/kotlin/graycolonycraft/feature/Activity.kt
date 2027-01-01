@@ -2,6 +2,7 @@ package graycolonycraft.feature
 
 import graycolonycraft.building.Body
 import graycolonycraft.building.Landing
+import graycolonycraft.building.Trip
 import graycolonycraft.building.describe
 import graycolonycraft.building.harmBeside
 import graycolonycraft.building.putSafely
@@ -103,13 +104,14 @@ internal class Day(private val activities: () -> List<Activity>, private val fai
 internal enum class Arrival { THERE, ON_THE_WAY, STUCK }
 
 /**
- * The way of a body to [place]. Who does not get there on foot is put there; [Arrival.STUCK] when that does not work either. Nobody is put beside
- * what hurts: then it is put near there, and tries the last bit on foot.
+ * The way of a body to [place], on foot as a [Trip] goes. Who is stuck is put there; [Arrival.STUCK] when that does not work either. Nobody is put
+ * beside what hurts: then it is put near there, and tries the last bit on foot. Who is [hurried] does not try for long.
  */
-internal class Way(val place: Location) {
-    private var ticks = 0
-    private var walks = 0
-    private var put = false
+internal class Way(val place: Location, val hurried: Boolean = false) {
+    private var trip = Trip(place, hurried)
+
+    /** For how many ticks it has been put there. Null: it walks. */
+    private var put: Int? = null
     private var landing = Landing()
     private var isNear = false
 
@@ -120,49 +122,38 @@ internal class Way(val place: Location) {
     /** Call it again and again until it is there; [since] is how many ticks the last call is ago. */
     fun look(body: Body, since: Int): Arrival {
         val here = body.location ?: return Arrival.ON_THE_WAY
-        ticks += since
-        val near = here.world == place.world && max(abs(here.x - place.x), abs(here.z - place.z)) < NEAR && abs(here.y - place.y) < 0.6
-        when {
-            // First, so that it does not set off again in the air.
-            here.world == place.world && landing.isAwaited(body, here, place, since) -> Unit
-            near && !body.walking -> {
-                ticks = 0
-                walks = 0
-                put = false
-                landing = Landing()
-                isNear = false
-                return Arrival.THERE
-            }
-            ticks > LIMIT + GRACE -> return Arrival.STUCK
-            put || ticks > LIMIT || (!body.walking && walks == WALKS) -> {
-                if (body.putSafely(place)) {
-                    put = true
-                } else {
-                    val near = if (isNear) null else place.safePlace()
-                    if (near == null) {
-                        whyNot = "there is no way to the workplace on foot, and nobody can appear there, because ${place.harmBeside()?.describe()} is right beside it"
-                        return Arrival.STUCK
-                    }
-                    isNear = true
-                    ticks = 0
-                    walks = 0
-                    body.putSafely(near)
-                }
-            }
-            !body.walking || walks == 0 -> {
-                walks++
-                body.walkTo(place)
-            }
+        // First, so that it does not set off again in the air.
+        if (here.world == place.world && landing.isAwaited(body, here, place, since)) return Arrival.ON_THE_WAY
+        if (here.world == place.world && max(abs(here.x - place.x), abs(here.z - place.z)) < NEAR && abs(here.y - place.y) < 0.6 && !body.walking) {
+            trip = Trip(place, hurried)
+            put = null
+            landing = Landing()
+            isNear = false
+            return Arrival.THERE
         }
+        val before = put
+        if (before == null && trip.goesOn(body, here, since)) return Arrival.ON_THE_WAY
+        if (before != null && before > GRACE) return Arrival.STUCK
+        if (body.putSafely(place)) {
+            if (before == null) body.hasFailedToWalk(here, place)
+            put = (before ?: 0) + since
+            return Arrival.ON_THE_WAY
+        }
+        val near = if (isNear) null else place.safePlace()
+        if (near == null) {
+            whyNot = "there is no way to the workplace on foot, and nobody can appear there, because ${place.harmBeside()?.describe()} is right beside it"
+            return Arrival.STUCK
+        }
+        isNear = true
+        trip = Trip(place, hurried = true)
+        if (body.putSafely(near)) body.hasFailedToWalk(here, near)
         return Arrival.ON_THE_WAY
     }
 
     private companion object {
-        // In ticks.
-        const val LIMIT = 400
-        const val GRACE = 60
+        /** In ticks. */
+        const val GRACE = 100
 
-        const val WALKS = 3
         const val NEAR = 0.8
     }
 }

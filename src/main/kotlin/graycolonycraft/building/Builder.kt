@@ -22,6 +22,9 @@ interface Builder {
     /** It stands still for a moment, see [Person.isHeld]. Then the job does nothing and counts nothing. */
     val isHeld: Boolean get() = false
 
+    /** It is still on its way, however long that takes, and will answer. Then the job does not ask again. */
+    val isOnItsWay: Boolean get() = false
+
     /** How fast it works, see [Person.speed]. */
     val speed: Double get() = 1.0
 

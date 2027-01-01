@@ -33,7 +33,7 @@ const val CITIZENS = "Citizens"
  * that in memory only, and empties it when it stops or reloads. It has [name], 16 characters at most, above its head. The client dresses it
  * in one of its own skins, always the same one for the same [id].
  */
-class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place: Location) : Body {
+class CitizensBody internal constructor(private val holds: ChunkHolds, private val failed: FailedWalks, name: String, id: UUID, place: Location) : Body {
     private val npc: NPC = newNpc(name, id)
 
     init {
@@ -163,6 +163,8 @@ class CitizensBody(private val holds: ChunkHolds, name: String, id: UUID, place:
         // Also when it was falling.
         npc.entity?.fallDistance = 0f
     }
+
+    override fun hasFailedToWalk(from: Location, to: Location) = failed.add(npc.name, from, to)
 
     /** When it was last put somewhere. */
     private var moved = 0

@@ -684,7 +684,17 @@ class PopulationTest {
     }
 
     @Test
-    fun `who is far away walks back, and is put there when that fails twice`() {
+    fun `whose strolls end too early, but somewhere else, goes on strolling`() {
+        short = 2.9
+        begin()
+        looks(1500)
+        assertTrue(bodies.sumOf { it.walks.size } > 60)
+        val far = bodies.flatMap { it.puts }
+        assertTrue(far.size <= 2, "$far")
+    }
+
+    @Test
+    fun `who is far away walks back, and is put there when there is no way`() {
         begin()
         looks(1)
         bodies[0].at = Location(world, 30.5, 70.0, 0.5)

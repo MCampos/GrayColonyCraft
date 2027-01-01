@@ -301,13 +301,15 @@ class WalkingBuilderTest {
     }
 
     @Test
-    fun `without a way it is moved at once, and that is logged once for the job`() {
+    fun `without a way it is moved soon, and that is logged once for the job`() {
         walksAtAll = false
-        tick(STEP + 15)
+        tick(STEP + 20)
+        assertEquals(0, body.puts.size)
+        tick(160)
         assertEquals(1, built())
-        assertEquals(3, body.walks.size)
+        assertTrue(body.walks.size in 3..13, "${body.walks.size}")
         assertEquals(1, body.puts.size)
-        tick(LONG)
+        tick(LONG * 4)
         val moves = body.puts.size
         assertTrue(moves > 3)
         assertEquals(0, log.count { "in numbers" in it.message })
@@ -342,13 +344,12 @@ class WalkingBuilderTest {
     }
 
     @Test
-    fun `who walks for more than 15 seconds is moved`() {
+    fun `who hardly moves is moved after a while, and is not asked again before`() {
         speed = 0.001
-        tick(STEP + 298)
+        tick(STEP + 598)
         assertEquals(0, built())
         assertEquals(0, body.puts.size)
-        // It looks at the block first.
-        tick(12)
+        tick(300)
         assertEquals(1, built())
         assertEquals(1, body.puts.size)
     }
@@ -358,7 +359,7 @@ class WalkingBuilderTest {
         walksAtAll = false
         canBePut = false
         tick(STEP + 370)
-        assertEquals(1, built())
+        assertTrue(built() >= 1)
         assertEquals(1, body.removed)
         tick(STEP * 73)
         assertEquals("Your hut is finished.", said())
