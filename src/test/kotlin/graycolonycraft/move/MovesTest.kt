@@ -1099,9 +1099,11 @@ class MovesTest : HallTest() {
 
     private fun blocksIn(at: Building, design: Blueprint) = design.cells.map { blockAt(at, it) }.filterNot { it.isEmpty }
 
-    /** What the blocks of two designs are worth that stand there, without the core. */
-    private fun worthAt(at: Building, vararg designs: Blueprint): Map<Material, Int> = designs.flatMap { it.steps }.filter { it !in designs.map(Blueprint::core) && it.item != "water_bucket" }
-        .filter { step -> blockAt(at, step.cell).isOf(step.parts.getValue(step.cell)) }.distinctBy { it.cell }.groupingBy { Material.matchMaterial(it.item)!! }.eachCount()
+    /** What the blocks that stand there are worth, without the core. What may be of both levels is of [high]: a bed stands where a slab may be one too. */
+    private fun worthAt(at: Building, high: Blueprint, low: Blueprint): Map<Material, Int> {
+        fun standing(design: Blueprint) = design.steps.filter { it !== design.core && it.item != "water_bucket" && blockAt(at, it.cell).isOf(it.parts.getValue(it.cell)) }
+        return (standing(high) + standing(low).filterNot { blockAt(at, it.cell).isOf(high.parts[it.cell]) }).groupingBy { Material.matchMaterial(it.item)!! }.eachCount()
+    }
 
     @ParameterizedTest
     @ValueSource(ints = [10, 50, 90])
@@ -1158,6 +1160,7 @@ class MovesTest : HallTest() {
         val old = building(low, spot)
         setDown(old)
         add(old)
+        until("nothing is ordered") { builds.inTurn(colony).isEmpty() }
         hutChest().clear()
         builds.upgrade(world, row(old.id)!!, { error(it) }) {}
         until("ordered") { row(old.id)!!.level == 2 }
@@ -1168,8 +1171,9 @@ class MovesTest : HallTest() {
         assertEquals(1, row(old.id)!!.level)
         // The cancelling gives nothing back.
         assertEquals(emptyMap<Material, Int>(), inHut())
-        // One more of the next level, but by himself. Nothing else hangs on it.
-        val own = high.steps.last { step -> step.parts.size == 1 && step.cell !in low.parts && blockAt(old, step.cell).isEmpty && step.parts.values.single().block.endsWith("planks") || step.cell !in low.parts && blockAt(old, step.cell).isEmpty && "stairs" in step.item }
+        until("written") { builds.isWritten(row(old.id)!!) }
+        // One more of the next level, but by himself: the highest one, which lies on nothing of his.
+        val own = high.steps.filter { step -> step.parts.size == 1 && step.cell !in low.parts && blockAt(old, step.cell).isEmpty && Material.matchMaterial(step.item)!!.isSolid }.maxBy { it.cell.y }
         val worth = worthAt(old, high, low)
         blockAt(old, own.cell).setBlockData(server.createBlockData(old.site.blockString(own.parts.getValue(own.cell))), false)
         val new = building(low, there, old.id)
@@ -1178,11 +1182,33 @@ class MovesTest : HallTest() {
         hutChest().clear()
         until("moved") { hasMoved(old) }
         untilGone(row(new.id)!!)
-        val stays = blocksIn(old, high)
-        assertTrue(blockAt(old, own.cell) in stays)
-        assertTrue(stays.size <= 2, "${stays.map { it.type to it.location }}")
-        if (stays.size == 1) assertEquals(worth, inHut())
-        assertTrue(world.persistentDataContainer.keys.none { it.key.startsWith("cancelled_") } || row(new.id) != null)
+        assertEquals(listOf(blockAt(old, own.cell)), blocksIn(old, high))
+        assertEquals(worth, inHut())
+        assertTrue(world.persistentDataContainer.keys.none { it.key.startsWith("cancelled_") })
+    }
+
+    @Test
+    fun `after a cancelled upgrade that was done later, nothing of it is remembered`() {
+        begin()
+        val (low, high) = design("sawmill", 1) to design("sawmill", 2)
+        val old = building(low, spot)
+        setDown(old)
+        add(old)
+        until("nothing is ordered") { builds.inTurn(colony).isEmpty() }
+        fun isRemembered() = world.persistentDataContainer.keys.any { it.key.startsWith("cancelled_") }
+        fun upgrade() {
+            builds.upgrade(world, row(old.id)!!, { error(it) }) {}
+            until("ordered") { row(old.id)!!.level == 2 }
+        }
+        hutChest().clear()
+        upgrade()
+        raise(old, low, high, 20)
+        assertNull(builds.cancel(colony))
+        assertTrue(isRemembered())
+        upgrade()
+        raise(old, low, high, high.steps.size)
+        until("finished") { row(old.id)!!.state == BuildingState.FINISHED }
+        assertFalse(isRemembered())
     }
 
     @Test
