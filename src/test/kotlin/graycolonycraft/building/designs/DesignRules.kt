@@ -31,6 +31,7 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
     protected fun Blueprint.at(cell: Cell) = parts[cell]?.block
     protected fun Blueprint.count(block: String) = steps.count { it.parts.values.first().block == block }
     protected val Blueprint.label get() = "$title $style $level"
+    private val Blueprint.isLarge get() = Styles.isLarge(style)
     protected fun Cell.beside(side: Side) = this + Cell(side.dx, 0, side.dz)
     protected fun Side.back() = Side.entries[(ordinal + 2) % 4]
 
@@ -42,8 +43,8 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
             assertEquals(1, one.distinctBy { it.name to it.style }.size, one.first().label)
         }
         // The first one of a type is what its item places.
-        for ((name, own) in buildings.filter { it.first().style != Styles.SMALL }.groupBy { it.first().name }) {
-            assertEquals(Styles.all.map { it.id }, own.map { it.first().style }, name)
+        for ((name, own) in buildings.filter { it.first().style != Styles.SMALL }.groupBy { it.first().run { name to isLarge } }) {
+            assertEquals(Styles.all.map { it.id }, own.map { Styles.lookOf(it.first().style) }, "$name")
             assertEquals(1, own.map { it.size }.distinct().size, "$name has not as many levels in every style")
         }
     }
@@ -52,9 +53,9 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
     @Test
     fun `in every style a type has the ground, the core, the beds and at least the stores of the standard one`() {
         // The farm that stood in worlds first has a ground of its own. The large one is what the styles go by.
-        val standard = levels.filter { it.style == Blueprint.STYLE }.associateBy { it.name to it.level }
+        val standard = levels.filter { Styles.lookOf(it.style) == Blueprint.STYLE }.associateBy { Triple(it.name, it.level, it.isLarge) }
         for (one in levels.filter { it.style != Styles.SMALL }) {
-            val like = standard.getValue(one.name to one.level)
+            val like = standard.getValue(Triple(one.name, one.level, one.isLarge))
             assertEquals(like.title, one.title)
             assertEquals(like.width to like.depth, one.width to one.depth, one.label)
             assertEquals(like.core!!.cell to like.core.parts, one.core!!.cell to one.core.parts, one.label)
@@ -68,10 +69,12 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
     fun `none has more steps than allowed, and each level is richer than the one before`() {
         // These stand in worlds since before there was a limit, and a Town Hall is large in every style. The large field alone has 121 steps.
         val old = setOf(Blueprints.BUILDERS_HUT, Blueprints.LUMBERJACKS_HUT)
-        for (first in levels.filter { it.level == 1 && it !in old && it.name != "town_hall" && (it.name != "farm" || it in FARM_LEVELS) }) {
+        for (first in levels.filter { it.level == 1 && it !in old && it.name != "town_hall" && (it.name != "farm" || it in FARM_LEVELS) && !it.isLarge }) {
             assertTrue(first.steps.size <= 150, "${first.label} has ${first.steps.size} steps")
         }
-        for (one in levels) assertTrue(one.steps.size <= if (one.level == 5) 500 else 400, "${one.label} has ${one.steps.size} steps")
+        // A large one has a floor of 168 blocks at each level, and a roof as large.
+        for (one in levels.filter { it.isLarge }) assertTrue(one.steps.size <= if (one.level == 1) 500 else 1600, "${one.label} has ${one.steps.size} steps")
+        for (one in levels.filter { !it.isLarge }) assertTrue(one.steps.size <= if (one.level == 5) 500 else 400, "${one.label} has ${one.steps.size} steps")
         for ((lower, higher) in pairs) assertTrue(higher.steps.size > lower.steps.size, higher.label)
         // What a player does not have so early.
         val late = setOf("bookshelf", "bricks", "stone_bricks", "campfire", "carved_pumpkin", "red_wool", "blue_wool", "blast_furnace", "anvil")
@@ -113,7 +116,9 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
     fun `a chest can be opened`() {
         for (one in levels) for (cell in one.parts.filterValues { it.block == "chest" }.keys) {
             val above = one.at(cell + Cell(0, 1, 0))
-            assertTrue(above == null || above == "wall_torch", "${one.label}: $above over the chest at $cell")
+            // Over a stair, a slab and another chest it opens too: none of them is whole to the game.
+            val isOpen = above == null || above == "wall_torch" || one.isLarge && (above == "chest" || above.endsWith("_stairs") || above.endsWith("_slab"))
+            assertTrue(isOpen, "${one.label}: $above over the chest at $cell")
         }
     }
 
@@ -129,7 +134,9 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
     }
 
     /** Where somebody gets on foot from the ground before the front, but not through [shut]. Up only over a stair or a ladder, without a jump. */
-    protected fun Blueprint.reached(shut: Cell? = null): Set<Cell> {
+    protected fun Blueprint.reached(shut: Cell? = null): Set<Cell> = reached(setOfNotNull(shut))
+
+    private fun Blueprint.reached(shut: Set<Cell>): Set<Cell> {
         val reached = mutableSetOf(Cell(-1, 0, -1))
         val open = ArrayDeque(reached)
         while (open.isNotEmpty()) {
@@ -143,7 +150,7 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
             } + listOf(from + Cell(0, 1, 0), from + BELOW).filter { at(it) == "ladder" || at(from) == "ladder" && it.y > from.y }
             for (cell in next) {
                 if (cell.x !in -1..width || cell.z !in -1..depth || cell.y < 0 || !canStand(cell) && at(cell + BELOW) != "ladder") continue
-                if (cell != shut && isOpen(cell) && isOpen(cell + Cell(0, 1, 0)) && reached.add(cell)) open += cell
+                if (cell !in shut && isOpen(cell) && isOpen(cell + Cell(0, 1, 0)) && reached.add(cell)) open += cell
             }
         }
         return reached
@@ -156,7 +163,9 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
             for ((cell, part) in one.parts.filterValues { it.block in used }) {
                 // The furnace over a chimney and the head of a bed are reached from beside them too.
                 val from = if (part.states["part"] == "head") cell + Cell(0, 0, -1) else cell
-                assertTrue(Side.entries.any { from.beside(it) in reached }, "${one.label}: nobody gets to the ${part.block} at $cell")
+                // Of two chests, one on the other, the upper one is reached from where the lower one is.
+                val feet = if (one.at(from + BELOW) == "chest") from + BELOW else from
+                assertTrue(Side.entries.any { feet.beside(it) in reached }, "${one.label}: nobody gets to the ${part.block} at $cell")
             }
             for (earth in one.parts.filterValues { it.block == "dirt" }.keys.map { it + Cell(0, 1, 0) }) {
                 assertTrue(earth in reached, "${one.label} at $earth")
@@ -218,13 +227,15 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
     @Test
     fun `who is behind the door is inside, so that people can hide there`() {
         for (one in levels) {
-            val door = one.steps.filter { it.item.endsWith("_door") }.minByOrNull { it.cell.y }?.cell
+            // With two side by side both are shut.
+            val doors = one.steps.filter { it.item.endsWith("_door") }.map { it.cell }.let { all -> all.filter { it.y == all.minOf(Cell::y) } }
+            val door = doors.firstOrNull()
             if (one.name == "status_board") continue
             // The mine is open all round, a warehouse at first, and the standard one with every level.
             if (one.name == "mine" || one.name == "warehouse" && (one.level == 1 || one.style == Blueprint.STYLE)) continue
             assertTrue(door != null, "${one.label} has no door")
             val behind = door!! + Cell(0, 0, 1)
-            assertTrue(behind in one.reached() && behind !in one.reached(shut = door), one.label)
+            assertTrue(behind in one.reached() && behind !in one.reached(if (one.isLarge) doors.toSet() else setOf(door)), one.label)
             // Its platform is open, but nobody gets up there from outside.
             if (one.name == "guard_tower") continue
             val outside = mutableSetOf(Cell(-1, 0, -1))
@@ -276,8 +287,8 @@ abstract class DesignRules(protected val buildings: List<List<Blueprint>>) {
             val block = site.at(cell)
             val place = site.placesToReach(block, this).first()
             val aside = (block.x - place.x) * (block.x - place.x) + (block.z - place.z) * (block.z - place.z)
-            // 6 in the middle of the large field, 5 everywhere else.
-            val most = if (name == "farm" && this !in FARM_LEVELS) 6 else 5
+            // 8 in the middle of a large building, 6 in that of the large field, 5 everywhere else.
+            val most = if (isLarge) 8 else if (name == "farm" && this !in FARM_LEVELS) 6 else 5
             assertTrue(aside <= most * most, "$label at $cell")
             val up = block.y + 0.5 - (place.y + 1.62)
             aside + up * up > 4.5 * 4.5

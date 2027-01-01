@@ -40,8 +40,9 @@ data class Building(
      */
     val design: Blueprint? get() = blueprint ?: lowest
 
-    /** Level 1 in its style, or in the standard one when this version does not know its style. */
-    val lowest: Blueprint? get() = Blueprints.toOrder(type, style)
+    /** Level 1 in its style, or in the standard one of its size when this version does not know its style. */
+    val lowest: Blueprint?
+        get() = Blueprints.of(type, 1, style) ?: (if (Styles.isLarge(style)) Blueprints.of(type, 1, Styles.largeOf(Blueprint.STYLE)) else null) ?: Blueprints.all[type]
 
     /** It is finished, also when it is mended just now, or it was at a lower level and goes up to a higher one. */
     val isInUse: Boolean get() = state != BuildingState.UNDER_CONSTRUCTION || isUpgraded

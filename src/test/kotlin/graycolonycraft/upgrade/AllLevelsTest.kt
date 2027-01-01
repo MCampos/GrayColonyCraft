@@ -89,8 +89,10 @@ class AllLevelsTest : HallTest() {
         repeat(design.steps.size * 2) {
             if (now().state == BuildingState.FINISHED) return@repeat
             tick(STEP)
-            assertEquals(all, everything(box))
+            // To count a large one takes long.
+            if (box.size < 2500 || it % 50 == 0) assertEquals(all, everything(box))
         }
+        assertEquals(all, everything(box))
         val why = "${design.name}, level ${design.level}: ${builds.state(now())}. ${firstMissing(now(), design)}. ${log.mapNotNull { it.thrown }.distinctBy { "$it" }}"
         assertEquals(design.level to BuildingState.FINISHED, now().run { level to state }, why)
         assertStands(now(), design)
@@ -131,13 +133,15 @@ class AllLevelsTest : HallTest() {
 
     /** Orders it in its style, by the menu when that has it. The others are in the database, half ordered, as an older version has left them. */
     private fun put(design: Blueprint) {
-        val index = Styles.of(design.name).indexOfFirst { it.id == design.style }
+        // Under all of it, also when it is larger than the ground of the other tests.
+        for (x in 80..115) for (z in -19..2) world.getBlockAt(x, 69, z).type = Material.STONE
+        val index = Styles.of(design.name).indexOfFirst { Blueprints.newest(design.name, it.id) === design }
         if (index >= 0 && design.name != Blueprints.BUILDERS_HUT.name) {
             player.inventory.setItemInMainHand(BuildingItem.of(design))
             use(spot.getRelative(BlockFace.DOWN))
             press(BUTTON_STYLES + index)
             press(BUTTON_CONFIRM)
-            answer()
+            answer().let { assertTrue("is being built" in it, it) }
             return
         }
         val corner = Site.around(position(spot), Look.SOUTH, design).corner

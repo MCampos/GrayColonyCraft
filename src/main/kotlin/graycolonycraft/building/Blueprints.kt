@@ -17,13 +17,26 @@ object Styles {
      */
     const val SMALL = "small"
 
+    private const val LARGE = "large_"
+
+    /**
+     * The id for the larger design that a type has got in the same [look], with a ground of its own. Who orders such a building gets this one. Those that
+     * stood before keep the id without it, and with it their design, their ground and their next levels. The database holds both.
+     */
+    fun largeOf(look: String): String = LARGE + look
+
+    fun isLarge(id: String): Boolean = id.startsWith(LARGE)
+
+    /** What a player has picked for a building with the style [id]: one of [all], whatever its size. */
+    fun lookOf(id: String): String = id.removePrefix(LARGE)
+
     /** Those in which a building of this [type] can be ordered. */
-    fun of(type: String): List<Style> = all.filter { Blueprints.of(type, 1, it.id) != null }
+    fun of(type: String): List<Style> = all.filter { Blueprints.newest(type, it.id) != null }
 
     /** Those in which there is any building at all, for the default of a colony. */
-    fun offered(): List<Style> = all.filter { style -> Blueprints.all.keys.any { Blueprints.of(it, 1, style.id) != null } }
+    fun offered(): List<Style> = all.filter { style -> Blueprints.all.keys.any { Blueprints.newest(it, style.id) != null } }
 
-    fun titleOf(id: String): String = all.find { it.id == id }?.title ?: id
+    fun titleOf(id: String): String = all.find { it.id == lookOf(id) }?.title ?: id
 }
 
 /** Every building there is, and the designs of the first ones. */
@@ -113,12 +126,18 @@ object Blueprints {
         core = 'C',
     )
 
-    /** The lowest level of each in the standard style, by its name. A new one is registered with its [graycolonycraft.feature.Feature]. */
+    /**
+     * The lowest level of each in the standard style, by its name. It is good for the title and the core, which all designs of a type share, but not for the
+     * ground: see [newest]. A new one is registered with its [graycolonycraft.feature.Feature].
+     */
     val all: Map<String, Blueprint> get() = Features.designs.mapValues { it.value.first() }
 
     fun of(type: String, level: Int, style: String = Blueprint.STYLE): Blueprint? =
         Features.designs[type]?.find { it.level == level && it.style == style }
 
-    /** What a new building of this [type] looks like in [style], or in the standard one when it is not there in that. Null: the type is unknown. */
-    fun toOrder(type: String, style: String): Blueprint? = of(type, 1, style) ?: all[type]
+    /** What a new building of this [type] looks like in this [look], one of [Styles.all]: the large design where there is one. Null: there is none in it. */
+    fun newest(type: String, look: String): Blueprint? = of(type, 1, Styles.largeOf(look)) ?: of(type, 1, look)
+
+    /** The same, or the standard look when it is not there in that one. Null: the type is unknown. */
+    fun toOrder(type: String, look: String): Blueprint? = newest(type, look) ?: newest(type, Blueprint.STYLE)
 }

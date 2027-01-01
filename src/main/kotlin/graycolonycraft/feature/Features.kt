@@ -68,10 +68,12 @@ internal object Features {
             .mapValues { (_, levels) -> levels.sortedWith(compareBy({ it.level }, { it.style != Blueprint.STYLE })) }
         for ((name, levels) in designs) {
             require(levels.first().style == Blueprint.STYLE) { "$name is not there in the style ${Blueprint.STYLE}" }
+            val large = levels.find { it.style == Styles.largeOf(Blueprint.STYLE) }
             for (other in levels) {
                 val isSmall = other.style == Styles.SMALL
-                require(isSmall || Styles.all.any { it.id == other.style }) { "$name has the unknown style ${other.style}" }
-                require(if (isSmall) other.hasCoreOf(levels.first()) else other.hasGroundOf(levels.first())) { "$name, level ${other.level}, ${other.style}: it has another ground or core" }
+                require(isSmall || Styles.all.any { it.id == Styles.lookOf(other.style) }) { "$name has the unknown style ${other.style}" }
+                val like = if (Styles.isLarge(other.style)) requireNotNull(large) { "$name is not there in the style ${Styles.largeOf(Blueprint.STYLE)}" } else levels.first()
+                require(other.hasCoreOf(levels.first()) && (isSmall || other.hasGroundOf(like))) { "$name, level ${other.level}, ${other.style}: it has another ground or core" }
             }
         }
         for ((look, levels) in designs.values.flatten().groupBy { it.name to it.style }) {
