@@ -372,9 +372,11 @@ class WalkingBuilderTest {
     fun `when it cannot be moved the last bit the hut goes on without it`() {
         endsBeside = 0.5
         canBePut = false
-        tick(STEP * 75)
-        assertEquals("Your hut is finished.", said())
+        tick(STEP + 370)
+        assertTrue(built() >= 1)
         assertEquals(1, body.removed)
+        tick(STEP * 73)
+        assertEquals("Your hut is finished.", said())
         assertEquals(1, warnings("goes up without it: it could not be moved the last bit to"))
     }
 
