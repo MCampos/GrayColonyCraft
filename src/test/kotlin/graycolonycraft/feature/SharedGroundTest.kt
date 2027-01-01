@@ -649,6 +649,7 @@ internal class SharedGroundTest {
         val farm = building("farm", 0, -30)
         begin()
         world.blockAt(Stores(service).chestOf(hut)!!).type = Material.CHEST
+        shared.builds.resume()
         assertNotNull(shared.builds.current(home))
         inventoryOf(hut).addItem(ItemStack.of(Material.OAK_PLANKS, 1))
         asked = listOf(Request("bread", 3, "all"), Request("wheat_seeds", 2, "the Farm", farm), Request("wheat_seeds", 0, "the Farm", farm))
