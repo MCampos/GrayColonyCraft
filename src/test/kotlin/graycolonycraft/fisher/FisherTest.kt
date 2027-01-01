@@ -28,6 +28,8 @@ import graycolonycraft.feature.Features
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
@@ -791,5 +793,18 @@ internal class FisherTest {
         val fine = listOf(Material.COD, Material.SALMON, Material.TROPICAL_FISH, Material.PUFFERFISH, Material.STRING)
         assertTrue(fine.all { recipe.around.test(ItemStack.of(it)) })
         assertFalse(recipe.around.test(ItemStack.of(Material.COOKED_COD)))
+    }
+
+    @Test
+    fun `it learns by each catch that it keeps, and not by one that it throws away`() {
+        lake()
+        val hut = hut()
+        begin(strong())
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        until("it has caught something") { pulls == 3 }
+        learnt.assertIs(3 * Act.FISH_CAUGHT.points)
+        catches = { emptyList() }
+        until("it has caught nothing") { pulls == 6 }
+        learnt.assertIs(3 * Act.FISH_CAUGHT.points)
     }
 }

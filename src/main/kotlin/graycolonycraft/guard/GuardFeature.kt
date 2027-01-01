@@ -16,15 +16,21 @@ import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
+import graycolonycraft.feature.isShotByColonist
+import graycolonycraft.life.isFoe
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.picture
+import graycolonycraft.skill.Act
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.World
+import org.bukkit.entity.AbstractArrow
+import org.bukkit.entity.Entity
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.entity.EntityDamageByEntityEvent
 import org.bukkit.event.entity.EntityDamageEvent
 import org.bukkit.event.entity.EntityDamageEvent.DamageCause
 import org.bukkit.inventory.RecipeChoice
@@ -109,6 +115,15 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         shared.people.whoIs(event.entity)?.let(::guardOf)?.isHit(event.damage, event.entity.location, event.damageSource.causingEntity)
     }
 
+    /** An arrow of a guard that hurts a foe teaches it. When it hits somebody else it does not. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun on(event: EntityDamageByEntityEvent) {
+        val arrow = event.damager as? AbstractArrow ?: return
+        if (!isShotByColonist(arrow) || event.finalDamage <= 0 || !isFoe(event.entity)) return
+        val who = (arrow.shooter as? Entity)?.let(shared.people::whoIs) ?: return
+        if (guardOf(who) != null) shared.colonies.skills.learns(who, Act.ARROW_HIT)
+    }
+
     // ---- Goods
 
     override fun keeps(building: Building, item: Material): Int = if (building.type == GuardFeature.TYPE && item == Material.ARROW) ARROWS else 0
@@ -132,7 +147,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
 
     override fun menu(colony: Colony): List<MenuEntry> {
         if (towersOf(colony).isEmpty()) return emptyList()
-        val lines = "Shows each Guard Tower, and whether its guards take a sword or a bow.".inLines()
+        val lines = "Choose for each Guard Tower whether its guards use a sword or a bow.".inLines()
         return listOf(MenuEntry(picture(Material.SHIELD, "Guards", lines)) { player -> shared.open(player, page(colony)) })
     }
 
@@ -142,7 +157,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val world = worldOf(tower) ?: return null
         val chosen = Weapons.of(world, tower)
         val words = when (chosen) {
-            null -> "Weapon: the better one of those that are there."
+            null -> "Weapon: the better one of those in the chest."
             Tool.SWORD -> "Weapon: a sword, if there is one."
             else -> "Weapon: a bow, if there is one with arrows."
         }
@@ -153,7 +168,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         }
         val at = tower.corner
         val lacksArmour = all.any { it.building.id == tower.id && it.who != null && it.lacksArmour }
-        val armour = "Its chest has too little armour for a full set. Armour in there is worn by itself.".takeIf { lacksArmour }
+        val armour = "There is not enough armor in the chest for a full set. Guards put on what they find there.".takeIf { lacksArmour }
         val lines = listOfNotNull("At ${at.x}, ${at.y}, ${at.z}", words, crew.stateOf(tower).orEmpty().replaceFirstChar(Char::uppercase), armour, "Click to change the weapon.")
         return MenuEntry(picture(icon, "Guard Tower, level ${tower.level}", lines.flatMap { it.inLines() })) {
             Weapons.choose(world, tower, CHOICES[(CHOICES.indexOf(Weapons.of(world, tower)) + 1) % CHOICES.size])

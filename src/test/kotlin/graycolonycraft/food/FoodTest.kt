@@ -25,6 +25,8 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
 import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.LookOnly
+import graycolonycraft.skill.diggingFactorOf
+import graycolonycraft.skill.workFactorOf
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
@@ -49,6 +51,7 @@ import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
 
 private const val MINUTE = 1200L
 private const val DAY_TICKS = 20 * MINUTE
@@ -153,7 +156,7 @@ internal class FoodTest {
     private fun count(type: Material) = chest.contents.filterNotNull().filter { it.type == type }.sumOf { it.amount }
     private fun calledAway(who: Colonist) = shared.people.personOf(who)!!.calledAway
     private fun messages() =
-        generateSequence { player.nextComponentMessage() }.map { PlainTextComponentSerializer.plainText().serialize(it) }.filter { "Colonists" in it }.toList()
+        generateSequence { player.nextComponentMessage() }.map { PlainTextComponentSerializer.plainText().serialize(it) }.filter { "Your colonists" in it }.toList()
 
     @Test
     fun `a full colonist is hungry after a day and starves after two`() {
@@ -165,7 +168,7 @@ internal class FoodTest {
         ticks(DAY_TICKS - MINUTE)
         assertNull(calledAway(people.first()))
         ticks(MINUTE + 40)
-        assertEquals("is starving and needs food in the store of the colony", calledAway(people.first()))
+        assertEquals("is starving and needs food in the colony's store", calledAway(people.first()))
         assertEquals(0.0, life().food)
     }
 
@@ -314,7 +317,7 @@ internal class FoodTest {
             // Five, and two for enough to eat, two less without a home, and one more or less for a job: as it was before there were kinds.
             val works = life(it).job != null
             assertEquals(if (works) 6.0 else 4.0, life(it).happiness)
-            assertEquals(if (works) 1.05 else 0.95, shared.people.personOf(it)!!.speed, 1e-9)
+            assertEquals((if (works) 1.05 else 0.95) * shared.workFactorOf(it), shared.people.personOf(it)!!.speed, 1e-9)
             assertEquals(mapOf("bread" to 100), life(it).meals)
             assertEquals(110, life(it).lived)
         }
@@ -336,10 +339,10 @@ internal class FoodTest {
             assertEquals(kept, service.keptFoodOf(colony))
         }
         val bread = FOODS.keys.indexOf(Material.BREAD)
-        assertEquals("Bread: fills There: 4 Is eaten. Click to forbid it", words(bread))
+        assertEquals("Bread: fills There: 4 Colonists may eat this. Click to forbid it", words(bread))
         page().at(bread)!!(player)
         // At once, also while it is on its way to the storage.
-        assertTrue("Must not be eaten" in words(bread), words(bread))
+        assertTrue("Colonists may not eat this" in words(bread), words(bread))
         settled(setOf("bread"))
         assertEquals(setOf("bread"), storage.keptFood[colony.id])
         feedAll(5.0)
@@ -356,7 +359,7 @@ internal class FoodTest {
         service.untilStored(storage)
         ticks(1)
         assertEquals(setOf("bread"), service.keptFoodOf(colony))
-        assertTrue("Must not be eaten" in words(bread), words(bread))
+        assertTrue("Colonists may not eat this" in words(bread), words(bread))
         storage.isFull = false
         page().at(bread)!!(player)
         settled(emptySet())
@@ -446,10 +449,10 @@ internal class FoodTest {
         begin(farm)
         feedAll(9.0)
         ticks(3 * MINUTE)
-        assertEquals(listOf("Colonists are hungry and work more slowly: there is no food, such as bread, in the chest of the Builder's Hut."), messages())
+        assertEquals(listOf("Your colonists are hungry and working more slowly: there is no food, such as bread, in the chest of the Builder's Hut."), messages())
         feedAll(0.0)
         ticks(3 * MINUTE)
-        assertEquals(1, messages().count { it.startsWith("Colonists are starving and have stopped working.") })
+        assertEquals(1, messages().count { it.startsWith("Your colonists are starving and have stopped working.") })
         // Two for each: after one they would still be hungry.
         chest.addItem(ItemStack.of(Material.BREAD, 8))
         ticks(2 * MINUTE)
@@ -464,10 +467,11 @@ internal class FoodTest {
         begin()
         service.change(people.first()) { it.copy(happiness = happiness) }
         ticks(100)
-        assertEquals(0.75 + happiness / 20, shared.people.personOf(people.first())!!.speed, 1e-9)
+        val skill = shared.workFactorOf(people.first())
+        assertEquals((0.75 + happiness / 20) * skill, shared.people.personOf(people.first())!!.speed, 1e-9)
         service.change(people.first()) { it.copy(food = 5.0) }
         ticks(100)
-        assertEquals((0.75 + happiness / 20) * 0.7, shared.people.personOf(people.first())!!.speed, 1e-9)
+        assertEquals((0.75 + happiness / 20) * 0.7 * skill, shared.people.personOf(people.first())!!.speed, 1e-9)
     }
 
     @Test
@@ -500,20 +504,22 @@ internal class FoodTest {
     fun `the menu and the info say how they are`() {
         begin(farm)
         chest.addItem(ItemStack.of(Material.BREAD, 6))
+        val speed = (shared.workFactorOf(people.first()) * 100).roundToInt()
+        val digging = (shared.diggingFactorOf(people.first()) * 100).roundToInt()
         assertEquals(listOf("Food: enough for 1.5 days", "Kinds of food that are missing: meat, fish, vegetables and fruit, sweets"), food.info(colony))
         assertEquals(
-            listOf("Food: 20 of 20", "Happiness: 5 of 10: enough to eat (+2), no home and no bed (-2), something to do (+1)", "Speed of work: 100%", "Eaten in the last day: nothing"),
+            listOf("Food: 20 of 20", "Happiness: 5 of 10: enough to eat (+2), no home and no bed (-2), something to do (+1)", "Speed of work: $speed%, and $digging% when it digs", "Eaten in the last day: nothing"),
             food.about(people.first()),
         )
         service.change(people.first()) { it.copy(food = 20.0, lived = 100, meals = mapOf("cooked_beef" to 90, "carrot" to 100, "bread" to 50)) }
         assertEquals(
-            listOf("Eaten in the last day: carrot, cooked beef", "Thanks to its food it works 15% faster, gets hungry 25% slower, works 5% faster for 3 kinds in 3 days"),
+            listOf("Eaten in the last day: carrot, cooked beef", "Thanks to this food: works 15% faster, gets hungry 25% slower, works 5% faster for eating 3 kinds of food in 3 days"),
             food.about(people.first()).takeLast(2),
         )
         chest.clear()
         feedAll(0.0)
         val starving = people.count { life(it).job != Job.FARMER.id }
-        assertEquals("Food: enough for 0.0 days, 4 of 4 are hungry, $starving starve and do not work", food.info(colony).first())
+        assertEquals("Food: enough for 0.0 days, 4 of 4 are hungry, $starving too hungry to work", food.info(colony).first())
         assertEquals("Food: 0 of 20, hungry", food.about(people.first()).first())
     }
 }

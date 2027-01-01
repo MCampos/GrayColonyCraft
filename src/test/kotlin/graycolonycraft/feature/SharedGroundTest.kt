@@ -469,7 +469,7 @@ internal class SharedGroundTest {
         assertTrue(inside(far, lives), "${bodyOf(lives)!!.at}")
         for (who in all - lives) assertTrue(inside(near, who), "${bodyOf(who)!!.at}")
         assertFalse(isOpen(near) || isOpen(far))
-        assertTrue(all.all { people.personOf(it)!!.calledAway == "hides, because there is an alarm" })
+        assertTrue(all.all { people.personOf(it)!!.calledAway == "is hiding, because there is an alarm" })
         // It ends by itself after 10 seconds, and some are out within the next 2.
         var opens = false
         repeat(240) {

@@ -11,6 +11,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.food.item
+import graycolonycraft.skill.Act
 import org.bukkit.Material
 import org.bukkit.World
 import kotlin.math.ceil
@@ -162,7 +163,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
         doing = "the ${at.title} takes things out of an oven"
         if (!isAt(world, oven)) return
         swingAt(world, oven.place)
-        ovens.empty(world, oven.place, alsoRaw = oven.fire == Fire.COLD)
+        learns(Act.PIECE_SMELTED, times = ovens.empty(world, oven.place, alsoRaw = oven.fire == Fire.COLD))
         pause(STEP)
     }
 

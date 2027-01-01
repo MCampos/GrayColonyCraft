@@ -19,8 +19,10 @@ import graycolonycraft.building.placeFor
 import graycolonycraft.building.whyNotTakeAway
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.feature.Labourer
+import graycolonycraft.feature.Lately
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
+import graycolonycraft.skill.Act
 import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.World
@@ -80,6 +82,9 @@ internal class Farmer(
 
     /** It has begun to put its things away, and goes on until its hands are empty. */
     private var bringing = false
+
+    /** Where it has sown. Who pulls the young crops out again and again teaches it nothing. */
+    private val sown = Lately<BlockPosition>(SOWN_TICKS)
 
     /** Where its work was refused, and until when it stays away. */
     private val leftAlone = HashMap<BlockPosition, Int>()
@@ -184,6 +189,8 @@ internal class Farmer(
             if (over > 0 && isStuck(world, barrel, type)) hands.take(type, over)
         }
         harvested = crop
+        sown.forget(place)
+        learns(Act.CROP_HARVESTED)
         wentWell()
         pause(ticks)
     }
@@ -215,7 +222,9 @@ internal class Farmer(
         val crop = harvested?.takeIf { hands.count(it.seed) > 0 } ?: seedInHands() ?: return
         put(world, owner, place, crop.block, crop.seed.key.key, hands)
         // It is refused, or it has broken off again and its seed lies there.
-        if (world.blockAt(place).type == crop.block) wentWell() else leaveAlone(place)
+        if (world.blockAt(place).type != crop.block) return leaveAlone(place)
+        wentWell()
+        if (sown.isNew(place, at.plugin.server.currentTick)) learns(Act.CROP_PLANTED)
     }
 
     private fun betweenTendings(): Int = DAY / tendings(at.building.level, hands.tool?.isUsable == true)
@@ -241,6 +250,7 @@ internal class Farmer(
         val event = BlockGrowEvent(block, block.state.apply { blockData = (before.clone() as Ageable).apply { age += 1 } })
         if (!goesOnAfter { at.plugin.server.pluginManager.callEvent(event) } || event.isCancelled || block.blockData != before) return
         block.blockData = event.newState.blockData
+        if (block.blockData != before) learns(Act.CROP_TENDED)
     }
 
     private fun put(world: World, owner: Player, place: BlockPosition, block: Material, item: String, payer: Payer?) {
@@ -362,6 +372,7 @@ internal class Farmer(
         const val STEP = 10
         const val LOOK_AGAIN = 100
         const val LEFT_ALONE = 20 * 600
+        const val SOWN_TICKS = 20 * 300
 
         /** Of the game. */
         const val DAY = 24000

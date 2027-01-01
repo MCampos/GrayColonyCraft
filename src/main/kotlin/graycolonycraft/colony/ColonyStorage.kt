@@ -1,6 +1,7 @@
 package graycolonycraft.colony
 
 import graycolonycraft.building.Building
+import graycolonycraft.skill.Skills
 import java.util.UUID
 
 /** The stored data is damaged, newer than this plugin or not ours. It was not changed, and trying again does not help. */
@@ -21,6 +22,12 @@ interface ColonyStorage : AutoCloseable {
 
     /** How each colonist lives, by its id. */
     fun loadLives(): Map<UUID, Life>
+
+    /** What each colonist can, by its id. Who has not begun yet is not in it. */
+    fun loadSkills(): Map<UUID, Skills>
+
+    /** Who has not begun yet, but had work before there were skills: [Skills.hadWork] by the id of the colonist. */
+    fun loadHadWork(): Map<UUID, String>
 
     /**
      * Stores [colony] with its first [colonists] unless a rule forbids it beside the stored ones; then nothing is stored and the refusal comes back.
@@ -56,6 +63,9 @@ interface ColonyStorage : AutoCloseable {
 
     /** All or none, by the id of the colonist. Who is not stored is left out. */
     fun update(lives: Map<UUID, Life>)
+
+    /** Both by the id of the colonist: all of it or nothing. Who is not stored is left out. */
+    fun update(lives: Map<UUID, Life>, skills: Map<UUID, Skills>)
 
     /** Its colony must be stored. */
     fun add(building: Building)

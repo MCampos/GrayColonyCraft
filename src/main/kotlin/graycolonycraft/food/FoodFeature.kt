@@ -3,6 +3,7 @@ package graycolonycraft.food
 import graycolonycraft.building.Body
 import graycolonycraft.building.Cell
 import graycolonycraft.building.EDGE
+import graycolonycraft.building.Job
 import graycolonycraft.building.Store
 import graycolonycraft.building.canStandAt
 import graycolonycraft.building.placeFor
@@ -20,6 +21,10 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Way
 import graycolonycraft.life.isKeptInByWeather
+import graycolonycraft.skill.COURIER
+import graycolonycraft.skill.diggingFactorOf
+import graycolonycraft.skill.walkFactorOf
+import graycolonycraft.skill.workFactorOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -57,7 +62,13 @@ private class Needs(private val shared: Shared) : Running {
         if (shared.plugin.server.getPlayer(colony.owner) == null) return
         val world = shared.worldOf(colony) ?: return
         val people = colonies.colonistsOf(colony)
-        people.forEach { shared.people.personOf(it)?.speed = speedOf(colonies.lifeOf(it)) }
+        people.forEach { who ->
+            val person = shared.people.personOf(who) ?: return@forEach
+            val life = colonies.lifeOf(who)
+            person.speed = speedOf(life, shared.workFactorOf(who))
+            person.diggingSpeed = speedOf(life, shared.diggingFactorOf(who))
+            person.walkingSpeed = shared.walkFactorOf(who)
+        }
         val store = shared.storeOf(world, colony) ?: return
         val now = (looks[colony.id] ?: 0) + 1
         looks[colony.id] = now % LOOKS
@@ -82,9 +93,9 @@ private class Needs(private val shared: Shared) : Running {
         val starving = lives.any { shared.isStarving(world, colony, it) }
         if (!known.add(starving)) return
         val message = if (starving) {
-            "Colonists are starving and have stopped working. They go on as soon as there is food, such as bread, in ${store.name}."
+            "Your colonists are starving and have stopped working. They will start again as soon as there is food, such as bread, in ${store.name}."
         } else {
-            "Colonists are hungry and work more slowly: there is no food, such as bread, in ${store.name}."
+            "Your colonists are hungry and working more slowly: there is no food, such as bread, in ${store.name}."
         }
         shared.plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
     }
@@ -93,11 +104,17 @@ private class Needs(private val shared: Shared) : Running {
 
     override fun about(colonist: Colonist): List<String> {
         val life = colonies.lifeOf(colonist)
+        fun percent(skill: Double) = (speedOf(life, skill) * 100).roundToInt()
         val reasons = reasonsOf(life).joinToString { "${it.what} (${if (it.points > 0) "+" else ""}${it.points})" }
         return listOf(
             "Food: ${life.food.roundToInt()} of ${FULL.toInt()}" + if (isHungry(life)) ", hungry" else "",
             "Happiness: ${life.happiness.roundToInt()} of ${topOf(life).roundToInt()}: $reasons",
-            "Speed of work: ${(speedOf(life) * 100).roundToInt()}%",
+            "Speed of work: ${percent(shared.workFactorOf(colonist))}%" +
+                when (life.job) {
+                    Job.BUILDER.id -> ", and ${percent(shared.diggingFactorOf(colonist))}% when it digs"
+                    COURIER -> ", and ${(shared.walkFactorOf(colonist) * 100).roundToInt()}% when it walks"
+                    else -> ""
+                },
         ) + mealsOf(life)
     }
 
@@ -113,7 +130,7 @@ private class Needs(private val shared: Shared) : Running {
         val starving = lives.count { shared.isStarving(world, colony, it) }
         return listOfNotNull(
             "Food: enough for $days days" + (if (hungry > 0) ", $hungry of ${lives.size} are hungry" else "") +
-                if (starving > 0) ", $starving starve and do not work" else "",
+                if (starving > 0) ", $starving too hungry to work" else "",
             lacking.takeIf { it.isNotEmpty() }?.let { "Kinds of food that are missing: ${it.joinToString { kind -> kind.title }}" },
         )
     }
@@ -221,7 +238,7 @@ private class Eating(private val shared: Shared) : Activity {
 
 /** Does no work, and walks about. [Eating] goes first as soon as there is food. */
 private class Starving(private val shared: Shared) : Activity {
-    override val what = "is starving and needs food in the store of the colony"
+    override val what = "is starving and needs food in the colony's store"
     override val priority = Activity.EAT - 1
 
     override fun wants(who: Colonist, colony: Colony, world: World) = shared.isStarving(world, colony, shared.colonies.lifeOf(who))

@@ -217,12 +217,12 @@ internal class Mortals(private val shared: Shared) : Running, Listener, Activity
             condition.isDying = false
             if (result == StoreResult.STORED) {
                 conditions -= who.id
-                gone(colony, who, place, "Your $title ${who.name} $how at ${place.blockX}, ${place.blockY}, ${place.blockZ}." + if (left) " What ${who.name} carried lies there." else "")
+                gone(colony, who, place, "Your $title ${who.name} $how at ${place.blockX}, ${place.blockY}, ${place.blockZ}." + if (left) " Everything ${who.name} was carrying is there." else "")
             } else {
                 condition.sparedUntil = server.currentTick + SPARED_TICKS
                 // Killed without a blow, its body is dead already, and nobody else takes that for gone. It gets another one, as always.
                 shared.people.personOf(who)?.run { if (body?.being?.isDead != false) vanish() }
-                plugin.logger.warning("The colonist ${who.name} of the colony ${colony.id} $how, but that could not be stored. So it lives on")
+                plugin.logger.warning("The colonist ${who.name} of the colony ${colony.id} $how, but that could not be stored. So ${who.name} lives on")
             }
         }
     }

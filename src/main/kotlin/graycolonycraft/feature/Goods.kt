@@ -42,11 +42,14 @@ internal class Goods(private val shared: Shared) {
 
     private fun spare(world: World, hut: Building, takes: Boolean): Map<Material, Int> {
         val ordered = if (hut.type == Blueprints.BUILDERS_HUT.name) stillNeeded(world, hut, takes) else emptyMap()
-        return containersOf(world, hut)
-            .flatMap { it.contents().entries }.groupBy({ it.key }, { it.value })
-            .mapValues { (type, counts) -> counts.sum() - maxOf(keeps(hut, type), ordered[type] ?: 0) }
-            .filter { (type, count) -> count > 0 && type.maxDurability <= 0 }
+        return spareOf(hut, contentsOf(containersOf(world, hut)), ordered)
     }
+
+    private fun spareOf(hut: Building, there: Map<Material, Int>, ordered: Map<Material, Int>): Map<Material, Int> =
+        there.mapValues { (type, count) -> count - maxOf(keeps(hut, type), ordered[type] ?: 0) }.filter { (type, count) -> count > 0 && type.maxDurability <= 0 }
+
+    private fun contentsOf(chests: List<Store>): Map<Material, Int> =
+        chests.flatMap { it.contents().entries }.groupBy({ it.key }, { it.value }).mapValues { (_, counts) -> counts.sum() }
 
     /**
      * Each container of [building] by itself for somebody who fetches there, without what stays, as in [spare]. Out of the Warehouse all may go but tools.
@@ -171,18 +174,71 @@ internal class Goods(private val shared: Shared) {
     fun lacking(world: World, colony: Colony): List<Request> = orders(world, colony).firstOrNull().orEmpty() + asked(world, colony)
 
     /** What features ask for with [Request.to], but for tools. Of what is to be used up only as much as [free] allows. */
-    fun asked(world: World, colony: Colony): List<Request> = askedIn(colony).mapNotNull { request ->
-        val count = if (request.usesUp) minOf(request.count, freeElsewhere(world, request)) else request.count
-        if (count > 0) request.with(count) else null
-    }
+    fun asked(world: World, colony: Colony): List<Request> = Tally(world, colony).asked()
 
     private fun askedIn(colony: Colony) = shared.running.flatMap { it.requests(colony) }.filter { it.count > 0 && it.to != null && it.kind == null }
 
     // ---- What is spoken for
 
-    private fun freeElsewhere(world: World, request: Request): Int {
-        val type = Material.matchMaterial(request.item) ?: return 0
-        return maxOf(0, free(world, request.to!!, type) - containersOf(world, request.to).sumOf { it.count(request.item) })
+    /**
+     * What lies where in [colony] now, for who has many questions about it at once: each container is read once, and what the features keep, lack and ask
+     * for is asked once. Use it for one plan and forget it in the same tick: what comes or goes afterwards is not in it. Who takes something asks anew.
+     */
+    inner class Tally(private val world: World, private val colony: Colony) {
+        private val buildings = shared.colonies.buildingsOf(colony)
+        val huts: List<Building> = huts(colony)
+        private val chests = HashMap<Building, List<Stock>>()
+        private val insides = HashMap<Building, Map<Material, Int>>()
+        private val shorts = HashMap<Building, List<Map<Material, Int>>>()
+        private val requests by lazy(LazyThreadSafetyMode.NONE) { askedIn(colony) }
+        private val ordered by lazy(LazyThreadSafetyMode.NONE) { buildings.firstOrNull()?.let { stillNeeded(world, it) }.orEmpty() }
+        private val lacking by lazy(LazyThreadSafetyMode.NONE) { if (isCarried(colony)) huts.map { it to runsShortOf(it) } else emptyList() }
+
+        fun chestsOf(building: Building): List<Stock> = chests.getOrPut(building) { containersOf(world, building) }
+
+        /** All plain items in its containers. */
+        private fun inside(building: Building): Map<Material, Int> = insides.getOrPut(building) { contentsOf(chestsOf(building)) }
+
+        fun count(building: Building, type: Material): Int = inside(building)[type] ?: 0
+
+        /** As [Goods.spare]. */
+        fun spare(hut: Building): Map<Material, Int> = spareOf(hut, inside(hut), if (hut.type == Blueprints.BUILDERS_HUT.name) ordered else emptyMap())
+
+        /** What [hut] runs short of, one map for each feature, whoever brings it. */
+        fun runsShortOf(hut: Building): List<Map<Material, Int>> = shorts.getOrPut(hut) { shared.running.map { it.runsShortOf(hut) { type -> count(hut, type) } } }
+
+        /** As [Goods.asked]. */
+        fun asked(): List<Request> = requests.mapNotNull { request ->
+            val count = if (request.usesUp) minOf(request.count, freeElsewhere(request)) else request.count
+            if (count > 0) request.with(count) else null
+        }
+
+        private fun freeElsewhere(request: Request): Int {
+            val type = Material.matchMaterial(request.item) ?: return 0
+            return maxOf(0, free(request.to!!, type) - count(request.to, type))
+        }
+
+        /** As [Goods.free]. */
+        fun free(building: Building, type: Material): Int = maxOf(0, inReach(building, type) - spokenFor(building, type, ordered))
+
+        /** How much of [type] is in all containers of [Goods.inReach] together. */
+        private fun inReach(building: Building, type: Material): Int {
+            val common = buildings.filter { it.id != building.id && isCommon(it) }.sumOf { count(it, type) }
+            // As a [Spare] shows it: no tools, and not what the hut keeps.
+            val others = if (type.maxDurability > 0) 0 else huts.filter { it.id != building.id }.sumOf { hut ->
+                count(hut, type).let { if (it == 0) 0 else maxOf(0, it - keeps(hut, type)) }
+            }
+            return count(building, type) + common + others
+        }
+
+        /**
+         * What others than [building] still need of [type]: all [orders] of the builder, what other huts run short of while a courier brings it, and what was
+         * asked for before [building] did. Nobody holds something for longer than [HELD] by asking, or two could wait for each other.
+         */
+        fun spokenFor(building: Building, type: Material, orders: Map<Material, Int>): Int {
+            val asked = requests.filter { it.item == type.key.key }.takeWhile { it.to!!.id != building.id }.filter(::isHeld).sumOf { it.count }
+            return (orders[type] ?: 0) + shortOf(lacking, building, type) + asked
+        }
     }
 
     /** Something lies ready in [owner], or is on its way there. [key] says which place that is: no other one has it. */
@@ -306,8 +362,10 @@ internal class Goods(private val shared: Shared) {
      * How much of [type] who works in [building] may use up now, over all places together: what lies ready, less what is [spokenFor]. This is the one
      * place that decides it. Ask before you set off, and again when you take: [toUseUp] does that.
      */
-    fun free(world: World, building: Building, type: Material): Int =
-        maxOf(0, inReach(world, building).sumOf { it.count(type.key.key) } - spokenFor(world, building, type))
+    fun free(world: World, building: Building, type: Material): Int {
+        val colony = shared.colonies.all().find { it.id == building.colony } ?: return containersOf(world, building).sumOf { it.count(type.key.key) }
+        return Tally(world, colony).free(building, type)
+    }
 
     /** Where who works in [building] gets what he uses up. It never gives more than is [free] at that moment, and takes from his own hut first. Null: he has no hut. */
     fun toUseUp(world: World, building: Building): Store? {
@@ -327,16 +385,9 @@ internal class Goods(private val shared: Shared) {
         return containersOf(world, building) + of(WAREHOUSE) + othersFor(world, building) + of(Blueprints.BUILDERS_HUT.name)
     }
 
-    /**
-     * What others than [building] still need of [type]: all orders of the builder, what other huts run short of while a courier brings it, and what was
-     * asked for before [building] did. Nobody holds something for longer than [HELD] by asking, or two could wait for each other.
-     */
-    private fun spokenFor(world: World, building: Building, type: Material, orders: Map<Material, Int> = stillNeeded(world, building)): Int {
-        val colony = shared.colonies.all().find { it.id == building.colony } ?: return 0
-        val ordered = orders[type] ?: 0
-        val asked = askedIn(colony).filter { it.item == type.key.key }.takeWhile { it.to!!.id != building.id }.filter(::isHeld).sumOf { it.count }
-        return ordered + shortOf(shortsIn(colony) { hut -> Looks().let { looks -> Together(containersOf(world, hut).map { it.counted(looks) }) } }, building, type) + asked
-    }
+    /** See [Tally.spokenFor]. It is reckoned at this moment. */
+    private fun spokenFor(world: World, building: Building, type: Material, orders: Map<Material, Int>): Int =
+        shared.colonies.all().find { it.id == building.colony }?.let { Tally(world, it).spokenFor(building, type, orders) } ?: 0
 
     /** How much of [type] the others than [building] run short of, while a courier brings it. What is [coming] to them already is off. */
     private fun shortOf(shorts: List<Pair<Building, List<Map<Material, Int>>>>, building: Building, type: Material, coming: (Building, Material) -> Int = { _, _ -> 0 }): Int =
@@ -368,7 +419,7 @@ internal class Goods(private val shared: Shared) {
     fun orders(world: World, colony: Colony): List<List<Request>> {
         val turn = shared.builds.inTurn(colony).ifEmpty { return emptyList() }
         val hut = shared.colonies.buildingsOf(colony).find { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse } ?: return emptyList()
-        val chests = shared.stores.ownOf(world, hut)?.takeIf { it.whyNot == null } ?: return emptyList()
+        val chests = shared.stores.ownOf(world, hut)?.takeIf { it.whyNot == null }?.counted(Looks()) ?: return emptyList()
         val hands = shared.builds.handsAt(world, hut.site)
         val left = HashMap<String, Int>()
         return turn.map { building ->

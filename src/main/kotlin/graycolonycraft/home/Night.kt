@@ -72,10 +72,10 @@ internal class Night(val body: Body, val house: House, val bed: BedPlace, privat
     /** For the owner. */
     val state: String
         get() = when {
-            inBed -> "Sleeps in its bed"
-            onFloor -> "Sleeps on the floor: its bed is broken, or somebody else lies in it"
-            lost -> "Cannot get to its bed"
-            else -> "Goes to bed"
+            inBed -> "Asleep in bed"
+            onFloor -> "Asleep on the floor: the bed is broken, or somebody else is in it"
+            lost -> "Cannot get to bed"
+            else -> "Going to bed"
         }
 
     /** Every second. False: it cannot get there, and walks about. */

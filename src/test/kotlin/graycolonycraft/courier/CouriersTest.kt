@@ -42,6 +42,8 @@ import graycolonycraft.fisher.FisherFeature
 import graycolonycraft.guard.GuardFeature
 import graycolonycraft.guard.Weapons
 import graycolonycraft.npc.Population
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.WarehouseFeature
 import graycolonycraft.warehouse.WarehouseWith
@@ -70,6 +72,7 @@ import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
 import java.util.UUID
+import kotlin.random.Random
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -260,10 +263,10 @@ internal class CouriersTest {
     }
 
     /** Two couriers, who both look for something to do. A new colony has too few people for that. */
-    private fun beginWithTwo() {
-        storage.colonists += Colonist.NAMES.take(6).mapIndexed { i, name -> Colonist(UUID.randomUUID(), colony.id, name, Instant.EPOCH.plusSeconds(i.toLong())) }
+    private fun beginWithTwo(people: Int = 6, isIdle: Boolean = true) {
+        storage.colonists += Colonist.NAMES.take(people).mapIndexed { i, name -> Colonist(UUID.randomUUID(), colony.id, name, Instant.EPOCH.plusSeconds(i.toLong())) }
         begin(mill, forge, warehouse, hut, second)
-        until("both look for work") { listOf(hut, second).all { "there is nothing to carry" in stateOf(it) } }
+        if (isIdle) until("both look for work") { listOf(hut, second).all { "there is nothing to carry" in stateOf(it) } }
     }
 
     private fun startWork() {
@@ -811,6 +814,33 @@ internal class CouriersTest {
         assertEquals(3 to 2, counts(mill, Material.IRON_INGOT) to visits.size, "$visits")
     }
 
+    /** After each tick [look] sees that nothing is there twice or gone. */
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2, 3, 4])
+    fun `two couriers empty many huts, bring each what it asks for, and see what somebody puts in or takes out meanwhile`(seed: Int) {
+        val huts = List(10) { building(Sheds.types[it % 2], -60 + 10 * it, -50) }
+        val random = Random(seed)
+        val kinds = listOf(Material.OAK_LOG, Material.STONE, Material.IRON_INGOT, Material.BREAD, Material.COAL)
+        for (one in huts) for (type in kinds) if (random.nextBoolean()) give(one, type, random.nextInt(1, 200))
+        give(warehouse, Material.COAL, 90)
+        give(warehouse, Material.BREAD, 40)
+        beginWithTwo(people = 16, isIdle = false)
+        val wanted = listOf(Triple(huts[1], Material.COAL, 90), Triple(huts[4], Material.BREAD, 40))
+        // So much is asked for as is not there.
+        fun ask() {
+            Sheds.asked = wanted.map { (to, type, count) -> Request(type.key.key, count - counts(to, type), "somebody", to) }.filter { it.count > 0 }
+        }
+        val stays = wanted.map { (to, type) -> to to type }
+        fun isOver() = huts.all { one -> kinds.all { type -> one to type in stays || counts(one, type) == 0 } }
+        until("the first things are carried", 300) { ask(); visits.size >= 6 }
+        // One takes everything out of a hut, and puts something new into another one.
+        boxes(huts[9]).forEach { it.clear() }
+        give(huts[0], Material.GOLD_INGOT, 5)
+        counted()
+        until("all is carried", 1800) { ask(); isOver() && counts(warehouse, Material.GOLD_INGOT) == 5 }
+        for ((to, type, count) in wanted) assertTrue(counts(to, type) >= count, "$type")
+    }
+
     @Test
     fun `what a hut has just got is not fetched there for another one that asks for the same`() {
         begin(mill, forge, warehouse, hut)
@@ -1285,5 +1315,52 @@ internal class CouriersTest {
         begin(mill, warehouse, high)
         until("it carries") { !handsOf(high).isEmpty && "brings" in stateOf(high) }
         assertEquals(stacks * 64, handsOf(high).count(Material.STONE))
+    }
+
+    // ---- What it learns
+
+    @Test
+    fun `it learns by each stack that it brings`() {
+        begin(mill, forge, warehouse, hut)
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        give(mill, Material.OAK_LOG, 200)
+        counted()
+        until("it carries") { handsOf(hut).count(Material.OAK_LOG) == 200 }
+        learnt.assertIs(0.0)
+        until("all is there") { counts(warehouse, Material.OAK_LOG) == 200 }
+        learnt.assertIs(4 * Act.STACK_DELIVERED.points)
+    }
+
+    @Test
+    fun `it learns nothing by what it only puts away after a stop`() {
+        begin(mill, warehouse, hut)
+        give(mill, Material.OAK_LOG, 64)
+        counted()
+        until("it carries") { handsOf(hut).count(Material.OAK_LOG) == 64 }
+        val learnt = Learnt(service, service.workerOf(hut)!!)
+        running.forEach { it.close() }
+        people.close()
+        server.scheduler.cancelTasks(plugin)
+        hands.clear()
+        bodies.clear()
+        startWork()
+        while (hut.id !in hands) server.scheduler.performOneTick()
+        until("it is there") { counts(warehouse, Material.OAK_LOG) == 64 }
+        learnt.assertIs(0.0)
+    }
+
+    @Test
+    fun `what is carried back again teaches nothing for a day, and a stack in two containers counts once`() {
+        begin(mill, forge, warehouse, hut)
+        val couriers = Couriers(shared)
+        val log = Material.OAK_LOG
+        val there = Errand(mill, warehouse, mutableMapOf(log to 100))
+        assertEquals(listOf(1, 0, 1), listOf(40, 24, 36).map { couriers.hasCome(there, log, it) })
+        assertEquals(0, couriers.hasCome(Errand(warehouse, mill, mutableMapOf(log to 64)), log, 64))
+        // Another kind, and to somewhere else.
+        assertEquals(1, couriers.hasCome(Errand(warehouse, mill, mutableMapOf(Material.BREAD to 64)), Material.BREAD, 64))
+        assertEquals(1, couriers.hasCome(Errand(warehouse, forge, mutableMapOf(log to 64)), log, 64))
+        server.scheduler.performTicks(24000)
+        assertEquals(1, couriers.hasCome(Errand(warehouse, mill, mutableMapOf(log to 64)), log, 64))
     }
 }

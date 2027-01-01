@@ -70,8 +70,11 @@ internal enum class Mood(val colour: NamedTextColor) {
     PAUSED(NamedTextColor.GRAY),
 }
 
-/** What stands on one sign: a [title] in the colour of its [mood] and what of the [entries] fits. [fullTitle] is for where there is room. */
-internal class SignText(val title: String, val mood: Mood, val entries: List<Entry>, private val fullTitle: String = title) {
+/**
+ * What stands on one sign: a [title] in the colour of its [mood] and what of the [entries] fits. [fullTitle] is for where there is room, and [more] is
+ * only said there.
+ */
+internal class SignText(val title: String, val mood: Mood, val entries: List<Entry>, private val fullTitle: String = title, private val more: List<String> = emptyList()) {
     constructor(title: String, mood: Mood, vararg entries: Entry) : this(title, mood, entries.toList())
 
     /** Always four. */
@@ -79,5 +82,6 @@ internal class SignText(val title: String, val mood: Mood, val entries: List<Ent
         listOf(text(title, mood.colour)) + fit(entries).let { all -> List(LINES) { all.getOrNull(it)?.let { line -> text(line, NamedTextColor.WHITE) } ?: empty() } }
 
     /** For the chat, where there is room for all of it. */
-    val inFull: Component = entries.fold(text(fullTitle, mood.colour) as Component) { all, entry -> all.append(text("\n- ${entry.words}", NamedTextColor.WHITE)) }
+    val inFull: Component =
+        (entries.map { it.words } + more).fold(text(fullTitle, mood.colour) as Component) { all, words -> all.append(text("\n- $words", NamedTextColor.WHITE)) }
 }

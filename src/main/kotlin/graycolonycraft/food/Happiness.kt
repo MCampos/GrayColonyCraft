@@ -1,6 +1,7 @@
 package graycolonycraft.food
 
 import graycolonycraft.colony.Life
+import graycolonycraft.skill.FASTEST
 
 /** Something that makes a colonist happier, or less happy when [points] is below 0. */
 internal class Reason(val points: Int, val what: String)
@@ -35,6 +36,6 @@ internal fun happinessAfter(life: Life, by: Double): Double = life.happiness + (
 /** The best that [life] can be now, for the owner: after sweets it comes down slowly. */
 internal fun topOf(life: Life): Double = if (Kind.SWEETS in kindsIn(life) || life.happiness > HAPPY) HAPPIEST else HAPPY
 
-/** From 0.75 to 1.25 by happiness, to 1.35 with sweets; faster by what it has eaten, and slower when hungry. */
-internal fun speedOf(life: Life): Double =
-    (0.75 + life.happiness.coerceIn(0.0, HAPPIEST) / 20) * (1 + fasterBy(life)) * if (isHungry(life)) SLOWER else 1.0
+/** From 0.75 to 1.25 by happiness, to 1.35 with sweets; faster by what it has eaten, and slower when hungry. By its [skill] so many times as fast, and never above [FASTEST]. */
+internal fun speedOf(life: Life, skill: Double = 1.0): Double =
+    minOf(FASTEST, (0.75 + life.happiness.coerceIn(0.0, HAPPIEST) / 20) * (1 + fasterBy(life)) * (if (isHungry(life)) SLOWER else 1.0) * skill)

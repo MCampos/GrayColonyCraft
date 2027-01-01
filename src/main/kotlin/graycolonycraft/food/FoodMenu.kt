@@ -28,7 +28,7 @@ internal class FoodMenu(private val shared: Shared) {
             stores.isEmpty() -> "There is no store that can be used now."
             lacking.isEmpty() -> "Every kind of food is there."
             else -> "Not there: ${lacking.joinToString { it.title }}."
-        }.inLines() + (if (kept.isEmpty()) emptyList() else "Must not be eaten: ${kept.sorted().joinToString { it.replace('_', ' ') }}.".inLines()) +
+        }.inLines() + (if (kept.isEmpty()) emptyList() else "Colonists may not eat: ${kept.sorted().joinToString { it.replace('_', ' ') }}.".inLines()) +
             line("Click to see and to choose", NamedTextColor.YELLOW)
         return MenuEntry(picture(Material.BREAD, "Food", lines)) { player ->
             // What was clicked and is not stored yet: the page shows it already.
@@ -45,7 +45,7 @@ internal class FoodMenu(private val shared: Shared) {
         return FOODS.map { (type, food) ->
             val isKept = chosen[type.item] ?: (type.item in kept)
             val about = if (food.kinds.isEmpty()) listOf("Only fills") else food.kinds.map { "${it.title}: ${it.benefit}".replaceFirstChar(Char::uppercase) }
-            val last = if (isKept) line("Must not be eaten. Click to allow it", NamedTextColor.RED) else line("Is eaten. Click to forbid it", NamedTextColor.GREEN)
+            val last = if (isKept) line("Colonists may not eat this. Click to allow it", NamedTextColor.RED) else line("Colonists may eat this. Click to forbid it", NamedTextColor.GREEN)
             val lines = about.flatMap { it.inLines() } + line("There: ${there[type] ?: 0}") + last
             val name = type.item.replace('_', ' ').replaceFirstChar(Char::uppercase)
             MenuEntry(picture(type, name, lines)) { player -> choose(player, colony, type.item, !isKept, chosen) }

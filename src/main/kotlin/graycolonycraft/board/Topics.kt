@@ -32,6 +32,10 @@ import graycolonycraft.growth.ageOf
 import graycolonycraft.home.bedsOf
 import graycolonycraft.life.isSentInside
 import graycolonycraft.request.Requests
+import graycolonycraft.skill.isBeginner
+import graycolonycraft.skill.levelsOf
+import graycolonycraft.skill.neededNowBy
+import graycolonycraft.skill.tradesAt
 import graycolonycraft.upgrade.Upgrades
 import graycolonycraft.warehouse.emptySlots
 import graycolonycraft.work.WHO_WORKS_WHERE
@@ -184,7 +188,7 @@ internal class Topics(private val shared: Shared) {
         val calls = callsOf(colony)
         if (!colonies.canWrite()) all += Entry("Nothing can be stored any more. Please tell an administrator.", "Nothing is stored")
         if (lives.any(::isHungry) && hasNoFood(colony, world)) {
-            all += Entry("Nobody finds anything to eat. Put food into the ${Blueprints.BUILDERS_HUT.title}.", "Put food into the store", "No food left")
+            all += Entry("Your colonists have nothing to eat. Put food into the ${Blueprints.BUILDERS_HUT.title}.", "Put food into the store", "No food left")
         }
         val stops = all.isNotEmpty() || calls.any { it.stops }
         calls.mapTo(all) { Entry(wordsOf(it), *listOfNotNull(it.todo, it.brief).toTypedArray()) }
@@ -195,9 +199,9 @@ internal class Topics(private val shared: Shared) {
             val (there, posts) = colonies.workersOf(building).size to building.posts
             if (there >= posts) continue
             val who = if (there == 0) "Nobody works in the $title" else "Only $there of $posts work in the $title"
-            all += Entry("$who: everybody has other work. With more beds more people come, or choose somebody at the Town Hall, under \"$WHO_WORKS_WHERE\".", if (there == 0) "$title: no worker" else "$title: $there of $posts at work")
+            all += Entry("$who: everybody has other work. More beds bring more people, or choose somebody at the Town Hall, under \"$WHO_WORKS_WHERE\".", if (there == 0) "$title: no worker" else "$title: $there of $posts at work")
         }
-        return if (all.isEmpty()) SignText("Attention", Mood.WELL, Entry("Everybody has all that it needs", "All is well")) else SignText("Attention", if (stops) Mood.NEEDS_OWNER else Mood.COULD_DO, all)
+        return if (all.isEmpty()) SignText("Attention", Mood.WELL, Entry("Everybody has all they need", "All is well")) else SignText("Attention", if (stops) Mood.NEEDS_OWNER else Mood.COULD_DO, all)
     }
 
     private fun callsOf(colony: Colony) = colonies.colonistsOf(colony).mapNotNull { workOf(it)?.needs } + shared.running.flatMap { it.calls(colony) }
@@ -229,7 +233,7 @@ internal class Topics(private val shared: Shared) {
         return SignText(
             "Food", mood,
             Entry("Enough for $shown days: ${some(there.values.sum(), "piece")} for ${some(people, "colonist")}", "For $shown days"),
-            if (lacking.isEmpty()) Entry("All kinds are there") else Entry("Not there: ${lacking.joinToString()}. Each kind does them good", "No ${lacking.joinToString()}", "${lacking.size} kinds missing"),
+            if (lacking.isEmpty()) Entry("All kinds are there") else Entry("Not there: ${lacking.joinToString()}. Each kind is good for your colonists", "No ${lacking.joinToString()}", "${lacking.size} kinds missing"),
             Entry("Brought in today: ${came.first}, the day before: ${came.second}", "Brought today: ${came.first}", "Came in: ${came.first}"),
         )
     }
@@ -266,7 +270,7 @@ internal class Topics(private val shared: Shared) {
         val missing = people.size - beds.all
         val children = people.mapNotNull { who -> colonies.ageOf(who)?.let { who.name to CHILDHOOD - it } }.sortedBy { it.second }
         val grow = children.map { (name, minutes) -> "$name grows up ${daysUntil(minutes)}" }
-        val next = children.firstOrNull()?.let { (_, minutes) -> "${children.size} children, next adult ${daysUntil(minutes)}" }
+        val next = children.firstOrNull()?.let { (_, minutes) -> "${some(children.size, "child", "children")}, next adult ${daysUntil(minutes)}" }
         val room = if (missing > 0) Entry("${some(beds.all, "bed")}, $missing missing") else Entry("${some(beds.all, "bed")}, ${beds.free} free")
         return SignText("Homes", if (missing > 0) Mood.COULD_DO else Mood.WELL, listOf(room, if (next == null) Entry("No children") else Entry(grow.joinToString(), next)))
     }
@@ -329,7 +333,7 @@ internal class Topics(private val shared: Shared) {
         val inside = people.count { shared.isSentInside(it) }
         return SignText(
             "Safety", if (alarm) Mood.NEEDS_OWNER else Mood.WELL,
-            if (alarm) Entry("Danger! Everybody goes inside", "Danger!") else Entry("No alarm"),
+            if (alarm) Entry("Danger! Everybody is going inside", "Danger!") else Entry("No alarm"),
             if (guards == 0) Entry("No guard yet") else Entry("${some(guards, "guard")}, $onDuty on duty", "${some(guards, "guard")}, $onDuty out"),
             Entry("$inside of ${people.size} are inside or on their way there", "$inside of ${people.size} inside"),
         )
@@ -347,12 +351,25 @@ internal class Topics(private val shared: Shared) {
 
     private fun workOf(who: Colonist) = shared.running.firstNotNullOfOrNull { it.workOf(who) }
 
+    /** Who would do the work of [who] best, of all who are grown up, and what the owner reads about it. Null: nobody knows what it asks for. */
+    private fun bestAt(colony: Colony, who: Colonist, job: Job): Pair<Colonist, String>? {
+        val needed = shared.neededNowBy(who) ?: return null
+        val best = colonies.skills.bestOf(colonies.colonistsOf(colony).filter { colonies.lifeOf(it).childSince == null }, needed) ?: return null
+        val type = colonies.buildingsOf(colony).find { it.id == colonies.lifeOf(who).workplace }?.type
+        val trade = (type?.let(::tradesAt)?.find { it.skills == needed }?.title ?: job.title).lowercase()
+        val levels = colonies.skills.levelsOf(best, needed)
+        return best to if (best.id == who.id) "The best $trade in ${colony.name}, with $levels" else "The best $trade in ${colony.name} would be ${best.name}, with $levels"
+    }
+
+    /** Whoever is the best at the work, and no beginner, has a star behind the name, if there is room. */
     private fun worker(colony: Colony, who: Colonist, job: Job): SignText {
         val life = colonies.lifeOf(who)
-        val name = nameOf(who, job)
+        val best = bestAt(colony, who, job)
+        val name = nameOf(who, job).let { if (best?.first?.id == who.id && !colonies.skills.isBeginner(who, shared.neededNowBy(who)!!) && fits("$it $STAR")) "$it $STAR" else it }
+        val more = listOfNotNull(best?.second)
         val place = colonies.buildingsOf(colony).find { it.id == life.workplace }
         if (place != null && shared.plugin.server.whyPaused(colony, place) != null) {
-            return SignText(name, Mood.PAUSED, Entry("Paused, because nobody is near its hut", "Paused: nobody is near"))
+            return SignText(name, Mood.PAUSED, Entry("Paused, because nobody is near the hut", "Paused: nobody is near"))
         }
         val work = workOf(who)
         val state = shared.people.personOf(who)?.calledAway
@@ -368,10 +385,10 @@ internal class Topics(private val shared: Shared) {
         val food = life.food.roundToInt()
         val full = FULL.toInt()
         val hunger = if (hungry) Entry("Hungry: food $food of $full", "Hungry: $food/$full") else Entry("Food $food of $full")
-        val tool = work?.tool ?: return SignText(name, mood, listOf(first, hunger), fullNameOf(who, job))
+        val tool = work?.tool ?: return SignText(name, mood, listOf(first, hunger), fullNameOf(who, job), more)
         // What it does comes first. When that needs two lines, the rest has to do with one.
         val rest = if (first.within(1) != listOf(Entry.MORE)) listOf(tool(tool), hunger) else listOf(both(tool, food))
-        return SignText(name, mood, listOf(first) + rest, fullNameOf(who, job))
+        return SignText(name, mood, listOf(first) + rest, fullNameOf(who, job), more)
     }
 
     private fun nameOf(tool: ItemStack) = tool.type.key.key.replace('_', ' ').replaceFirstChar(Char::uppercase)
@@ -401,6 +418,7 @@ internal class Topics(private val shared: Shared) {
 
     private companion object {
         const val COLONY = "Your colony"
+        const val STAR = "★"
         val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH)
     }
 }

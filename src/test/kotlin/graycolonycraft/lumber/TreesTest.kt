@@ -3,6 +3,7 @@ package graycolonycraft.lumber
 import org.bukkit.Axis
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.data.Orientable
@@ -12,6 +13,7 @@ import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -83,6 +85,7 @@ internal class TreesTest {
         server = MockBukkit.mock()
         world = server.addSimpleWorld("world")
         for (x in -30..30) for (z in -30..30) world.getBlockAt(x, GROUND, z).type = Material.GRASS_BLOCK
+        GrownTrees.readAgain()
     }
 
     @AfterEach
@@ -412,8 +415,8 @@ internal class TreesTest {
         val trees = (0..5).map { x -> world.growReal(x, 0, 5) }
         put(Material.OAK_PLANKS, -1, 1, 0)
         assertEquals("oak_planks touches it", judged(trees[0][0]).why)
-        assertEquals(AT_LOGS, judged(trees[2][0]).why)
-        assertNotNull(judged(trees[5][0]).tree)
+        assertEquals(AT_LOGS, judged(trees[1][0]).why)
+        assertNotNull(judged(trees[2][0]).tree)
     }
 
     @Test
@@ -493,11 +496,11 @@ internal class TreesTest {
     }
 
     @Test
-    fun `one log that a player has put into a grove keeps what is around it`() {
+    fun `one log that a player has put into a grove keeps the trees that touch it, and no others`() {
         val trees = (0..11).map { x -> world.growReal(x, 0, 5) }
         PlacedLogs.on(BlockPlaceEvent(trees[2][3], trees[2][3].state, trees[2][2], ItemStack.of(Material.OAK_LOG), server.addPlayer(), true, EquipmentSlot.HAND))
-        assertEquals(listOf(7, 8, 9, 10, 11), (0..11).filter { judged(trees[it][0]).tree != null })
-        assertEquals(AT_LOGS, judged(trees[4][0]).why)
+        assertEquals(listOf(0, 4, 5, 6, 7, 8, 9, 10, 11), (0..11).filter { judged(trees[it][0]).tree != null })
+        assertEquals(AT_LOGS, judged(trees[3][0]).why)
     }
 
     @Test
@@ -685,6 +688,124 @@ internal class TreesTest {
     @Test
     fun `a neighbour that was only looked at leaves no gap`() {
         for (root in twoWithGaps { trees -> trees.forEach { assertNotNull(judged(it[0]).tree) } }) assertEquals(AT_LOGS, judged(root).why)
+    }
+
+    // ---- Oaks as they stood on a server, where somebody had felled three of them
+
+    private fun load() {
+        for (x in -3..3) for (z in -3..3) world.loadChunk(x, z)
+    }
+
+    /** Fells [some] and judges all [roots] that are left each time. */
+    private fun fellsEach(some: List<Block>, roots: List<Block>) {
+        for ((number, root) in some.withIndex()) {
+            for (one in roots - some.take(number).toSet()) assertNotNull(judged(one).tree, "after $number at ${one.x}, ${one.z}: ${judged(one).why}")
+            fell(root)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2, 3, 4, 5])
+    fun `a real grove whose neighbours were felled before is felled in any order, also over a stop`(order: Int) {
+        load()
+        val roots = world.growRecorded()
+        assertEquals(21, roots.size)
+        val shuffled = roots.shuffled(Random(order))
+        for (part in shuffled.chunked(5)) {
+            fellsEach(part, shuffled.dropWhile { it != part[0] })
+            GrownTrees.readAgain()
+        }
+        for (x in 0..14) for (y in 1..17) for (z in 0..14) assertNull(TreeKind.of(at(x, y, z).type), "$x, $y, $z")
+    }
+
+    /** From the top down or from the bottom up, and the server stops afterwards. */
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `a player who fells some trees of a grove by hand does not keep the others from being felled`(down: Boolean) {
+        load()
+        val roots = world.growRecorded()
+        val his = listOf(9 to 7, 8 to 8, 8 to 9, 6 to 5, 7 to 6, 5 to 8).map { (x, z) -> at(x, 1, z) }
+        for (root in his) judged(root).logs.sortedBy { if (down) -it.y else it.y }.forEach(::breaks)
+        GrownTrees.readAgain()
+        val rest = roots - his.toSet()
+        fellsEach(rest, rest)
+    }
+
+    /** The real oak at the hole without one of the signs of a hole: then it may as well be a post that stands at a grove. */
+    @Test
+    fun `a crown that lacks one side counts only at a hole in a grove, among three whole trees`() {
+        fun why() = judged(at(9, 1, 8)).why
+        world.growRecorded()
+        assertNotNull(judged(at(9, 1, 8)).tree)
+        // Nothing goes on behind the hole.
+        for (x in 10..14) for (z in 5..14) for (y in 1..17) if (at(x, y, z).type == Material.OAK_LEAVES && x >= 11) put(Material.AIR, x, y, z)
+        assertEquals(AT_LOGS, why())
+        world.growRecorded()
+        // No trunk can have stood on stone.
+        for (x in 10..11) for (z in 8..10) put(Material.STONE, x, 0, z)
+        assertEquals(AT_LOGS, why())
+        world.growRecorded()
+        // Right at the trunk something is bare.
+        for (y in 2..5) put(Material.AIR, 10, y, 8)
+        assertEquals(AT_LOGS, why())
+        world.growRecorded()
+        assertNotNull(judged(at(9, 1, 8)).tree)
+        // Fewer trees touch it.
+        for (log in judged(at(8, 1, 9)).logs) log.type = Material.AIR
+        assertEquals(AT_LOGS, why())
+    }
+
+    /** From before the plugin remembered logs: posts, one alone and in rows, at the edge of a grove, where three trees and more touch each. */
+    @Test
+    fun `posts at the edge of a grove stay, whatever their height`() {
+        for (high in 1..9) for (long in 1..3) {
+            for (x in 0..5) for (z in 0..2) world.growReal(x, z, 5 + (x + z) % 2)
+            val posts = (1..long).map { x -> (1..high).map { put(Material.OAK_LOG, x, it, 3) } }
+            for (log in posts.flatten()) assertNull(judged(log).tree, "$high, $long")
+            clear()
+        }
+    }
+
+    /** The world has it. */
+    private val kept = NamespacedKey("graycolonycraft", "grown_trees")
+
+    /** More chunks than are kept in memory, and one that is not loaded while a neighbour is felled. */
+    @Test
+    fun `what the chunks remember is not lost when others are looked at, nor when one is not loaded`() {
+        load()
+        val trees = (6..8).map { world.growReal(it, 6, 5) }
+        fell(trees[0][0])
+        val chunk = trees[0][0].chunk
+        val before = chunk.persistentDataContainer.get(kept, PersistentDataType.LONG_ARRAY)!!.toList()
+        for (x in 100..700) GrownTrees.onBreak(world.getBlockAt(x * 16, GROUND, 0))
+        // Something changes in the chunk, and what it knew is still there.
+        world.growReal(6, 12, 5)
+        world.growReal(7, 12, 5)
+        fell(at(6, 1, 12))
+        val after = chunk.persistentDataContainer.get(kept, PersistentDataType.LONG_ARRAY)!!.toList()
+        assertEquals(true, after.containsAll(before) && after.size > before.size)
+
+        assertNotNull(judged(trees[1][0]).tree)
+        GrownTrees.readAgain()
+        world.unloadChunk(0, 0)
+        trees[1].forEach { GrownTrees.onBreak(it); it.type = Material.AIR }
+        world.loadChunk(0, 0)
+        // The second time from the data alone, as after a stop.
+        repeat(2) {
+            assertEquals(setOf(6 to 6, 7 to 6), GrownTrees.gapsOf(Grove(trees[2][0]).trunkOf(trees[2][0])!!, trees[2].toSet()))
+            GrownTrees.readAgain()
+        }
+    }
+
+    @Test
+    fun `what is kept in the chunk is forgotten with the tree`() {
+        load()
+        val trees = (6..8).map { world.growReal(it, 6, 5) }
+        val chunk = trees[0][0].chunk
+        fell(trees[0][0])
+        assertEquals(true, chunk.persistentDataContainer.has(kept))
+        trees.drop(1).forEach { fell(it[0]) }
+        assertEquals(false, chunk.persistentDataContainer.has(kept))
     }
 
     private fun clear() {

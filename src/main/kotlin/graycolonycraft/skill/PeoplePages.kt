@@ -1,0 +1,228 @@
+package graycolonycraft.skill
+
+import graycolonycraft.building.Building
+import graycolonycraft.building.Job
+import graycolonycraft.building.jobsOf
+import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Life
+import graycolonycraft.feature.MenuEntry
+import graycolonycraft.feature.Shared
+import graycolonycraft.food.fasterBy
+import graycolonycraft.food.isHungry
+import graycolonycraft.food.speedOf
+import graycolonycraft.food.topOf
+import graycolonycraft.food.worldOf
+import graycolonycraft.placing.Clickable
+import graycolonycraft.placing.ColonyMenu
+import graycolonycraft.placing.inLines
+import graycolonycraft.placing.line
+import graycolonycraft.placing.picture
+import graycolonycraft.placing.rowsFor
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.Component.text
+import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Material
+import org.bukkit.Server
+import org.bukkit.entity.Player
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.ItemStack
+import java.util.UUID
+import kotlin.math.roundToInt
+
+/** Who opens the pages of the people out of another menu. */
+internal interface ShowsPeople {
+    fun showAll(player: Player, colony: Colony)
+
+    fun show(player: Player, colony: Colony, who: Colonist)
+}
+
+/** A menu with gaps: [entries] by their slots, asked for again after each click. */
+internal class PageMenu(
+    private val server: Server,
+    private val title: String,
+    override val owner: UUID,
+    private val entries: () -> Map<Int, MenuEntry>,
+) : Clickable {
+    private val shown = entries()
+    private val menu: Inventory = server.createInventory(this, rowsFor((shown.keys.maxOrNull() ?: 0) + 1), text(title))
+
+    init {
+        // The number at a picture is a level.
+        menu.maxStackSize = TOP_LEVEL
+        for ((slot, entry) in shown) menu.setItem(slot, entry.picture)
+    }
+
+    override fun at(slot: Int) = shown[slot]?.click
+
+    override fun again() = PageMenu(server, title, owner, entries)
+
+    override fun getInventory(): Inventory = menu
+}
+
+/** The page "People" of the Town Hall, and one for each colonist. Everything is asked anew when it is drawn. Server thread only. */
+internal class PeoplePages(private val shared: Shared) : ShowsPeople {
+    private val colonies = shared.colonies
+    private val skills = colonies.skills
+
+    fun entry(colony: Colony): MenuEntry {
+        val lines = "What each of your colonists is good at, and how fast they work.".inLines() + line("Click to see everybody", NamedTextColor.YELLOW)
+        return MenuEntry(picture(Material.BOOK, PEOPLE, lines)) { showAll(it, colony) }
+    }
+
+    override fun showAll(player: Player, colony: Colony) = showAll(player, colony, 0)
+
+    private fun showAll(player: Player, colony: Colony, page: Int) = shared.open(player, PageMenu(player.server, PEOPLE, colony.owner) { everybody(colony, page) })
+
+    override fun show(player: Player, colony: Colony, who: Colonist) = shared.open(player, PageMenu(player.server, who.name, colony.owner) { about(colony, who) })
+
+    // ---- Everybody
+
+    private fun everybody(colony: Colony, wanted: Int): Map<Int, MenuEntry> {
+        val pages = colonies.jobsOf(colony).chunked(ON_A_PAGE)
+        val page = wanted.coerceIn(0, maxOf(0, pages.size - 1))
+        val people = pages.getOrNull(page).orEmpty()
+        val last = rowsFor(people.size)
+        val turns = listOfNotNull(
+            if (page > 0) last + 3 to MenuEntry(picture(Material.ARROW, "Page $page", emptyList())) { showAll(it, colony, page - 1) } else null,
+            if (page < pages.size - 1) last + 5 to MenuEntry(picture(Material.ARROW, "Page ${page + 2}", emptyList())) { showAll(it, colony, page + 1) } else null,
+        )
+        return people.withIndex().associate { (slot, one) -> slot to one(colony, one.first, one.second) } + turns + (last to toTownHall(colony))
+    }
+
+    private fun toTownHall(colony: Colony) = MenuEntry(picture(Material.LECTERN, "Back to the Town Hall", emptyList())) { player ->
+        shared.worldOf(colony)?.let { shared.open(player, ColonyMenu(player.server, colonies, shared.builds, { shared.running }, colony, it)) }
+    }
+
+    private fun one(colony: Colony, who: Colonist, job: Job): MenuEntry {
+        val its = skills.of(who)
+        val needed = shared.neededNowBy(who)
+        val good = if (needed != null) skills.markOf(who, needed) else suits(who).firstOrNull()?.let { "Would suit best: ${it.title}, ${skills.levelsOf(who, it.skills)}" }
+        val lines = workOf(colony, who, job).inLines() + good?.inLines().orEmpty() + line("Gift: ${its.gift.title}", NamedTextColor.GREEN) +
+            line("Weakness: ${its.weakness.title}", NamedTextColor.RED) + line("Click to see more", NamedTextColor.YELLOW)
+        return MenuEntry(picture(job.icon, who.name, lines).withLevel(needed?.let { skills.levelOf(who, it.main) } ?: 1)) { show(it, colony, who) }
+    }
+
+    /** As in "Miner, in the Mine". */
+    private fun workOf(colony: Colony, who: Colonist, job: Job): String {
+        val place = colonies.lifeOf(who).workplace?.let { buildingOf(colony, it) }
+        return if (job == Job.NONE) "No job" else if (place == null) job.title else "${job.title}, in the ${shared.builds.title(place)}"
+    }
+
+    private fun buildingOf(colony: Colony, id: UUID): Building? = colonies.buildingsOf(colony).find { it.id == id }
+
+    /** Every trade, the one that suits [who] best first. */
+    private fun suits(who: Colonist): List<Trade> = allTrades().sortedByDescending { skills.suitOf(who, it.skills) }
+
+    // ---- One of them
+
+    private fun about(colony: Colony, who: Colonist): Map<Int, MenuEntry> {
+        val back = BACK to MenuEntry(picture(Material.ARROW, "Back to everybody", emptyList())) { showAll(it, colony) }
+        val job = colonies.jobsOf(colony).find { it.first.id == who.id }?.second
+            ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "${who.name} does not live here any more", emptyList())), back)
+        val needed = shared.neededNowBy(who)
+        val sorted = Skill.entries.sortedBy { if (it == needed?.main) 0 else if (it == needed?.second) 1 else 2 }
+        return listOfNotNull(
+            0 to MenuEntry(picture(job.icon, who.name, workOf(colony, who, job).inLines() + shared.running.flatMap { it.about(who) }.flatMap { it.inLines() })),
+            2 to MenuEntry(speed(who, needed)),
+            4 to MenuEntry(picture(Material.NAME_TAG, "Good at", suits(who).take(3).flatMap { "${it.title}: ${skills.markOf(who, it.skills)}".inLines() })),
+            6 to MenuEntry(home(colony, who, needed)),
+            tool(who)?.let { 8 to it },
+            back,
+        ).toMap() + SKILL_SLOTS.zip(sorted).associate { (slot, skill) -> slot to MenuEntry(picture(who, skill, needed)) }
+    }
+
+    /** The next better tool, and the level for it. Null: there is nothing to say, because everybody takes the best tool there is. */
+    @Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
+    private fun tool(who: Colonist): MenuEntry? = null
+
+    private fun picture(who: Colonist, skill: Skill, needed: JobSkills?): ItemStack {
+        val its = skills.of(who)
+        val level = its.levelOf(skill)
+        val notes = listOfNotNull(
+            line("The main skill for this job", NamedTextColor.AQUA).takeIf { skill == needed?.main },
+            line("The second skill for this job", NamedTextColor.AQUA).takeIf { skill == needed?.second },
+            line("A gift: ${who.name} learns this faster", NamedTextColor.GREEN).takeIf { skill == its.gift },
+            line("A weakness: ${who.name} learns this more slowly", NamedTextColor.RED).takeIf { skill == its.weakness },
+        )
+        return picture(ICONS.getValue(skill), "${skill.title}: level $level", progress(its, skill, level) + notes + usesOf(skill).flatMap { it.inLines() }).withLevel(level)
+    }
+
+    private fun progress(its: Skills, skill: Skill, level: Int): List<Component> {
+        if (level >= TOP_LEVEL) return listOf(bar(1.0), line("The highest level there is"))
+        val (from, to) = pointsAt(level) to pointsAt(level + 1)
+        val part = (((its.points[skill] ?: 0.0) - from) / (to - from)).coerceIn(0.0, 1.0)
+        return listOf(bar(part), line("${(part * 100).toInt()}% of the way to level ${level + 1}"))
+    }
+
+    private fun bar(part: Double): Component {
+        val full = (part * BAR).toInt()
+        return line("|".repeat(full), NamedTextColor.GREEN).append(line("|".repeat(BAR - full), NamedTextColor.DARK_GRAY))
+    }
+
+    /** What [skill] is good for. */
+    private fun usesOf(skill: Skill): List<String> {
+        if (skill == Skill.INTELLIGENCE) return listOf("Whoever has more of it learns everything faster.")
+        fun names(which: (JobSkills) -> Skill) = allTrades().filter { which(it.skills) == skill }.joinToString { it.title }.ifEmpty { null }
+        val uses = listOfNotNull(names(JobSkills::main)?.let { "Main skill for: $it" }, names(JobSkills::second)?.let { "Second skill for: $it" })
+        return uses.ifEmpty { listOf("No job needs this skill.") }
+    }
+
+    private fun speed(who: Colonist, needed: JobSkills?): ItemStack {
+        val life = colonies.lifeOf(who)
+        if (needed == null) return picture(Material.CLOCK, "Speed of work", "${who.name} has no work to be fast at.".inLines())
+        val level = skills.levelOf(who, needed.main)
+        val factor = shared.workFactorOf(who)
+        val all = speedOf(life, factor)
+        val full = life.copy(food = Life().food)
+        val skill = "${needed.main.title} $level: " + if (shared.isCourier(who)) "walks ${percent(shared.walkFactorOf(who))}" else percent(factor)
+        val lines = listOfNotNull(
+            skill,
+            if (life.job == Job.BUILDER.id) "Digs by ${needed.second.title} ${skills.levelOf(who, needed.second)}: ${percent(shared.diggingFactorOf(who))}" else null,
+            "Happiness ${life.happiness.roundToInt()} of ${topOf(life).roundToInt()}: ${percent(speedOf(full.copy(meals = emptyMap())))}",
+            if (fasterBy(life) > 0) "Good food: ${percent(1 + fasterBy(life))}" else null,
+            if (isHungry(life)) "Hungry: ${percent(speedOf(life) / speedOf(full))}" else null,
+            if (all >= FASTEST) "Nobody can work faster than this." else null,
+        )
+        return picture(Material.CLOCK, "Speed of work: ${(all * 100).roundToInt()}%", lines.flatMap { it.inLines() })
+    }
+
+    private fun percent(factor: Double): String {
+        val more = ((factor - 1) * 100).roundToInt()
+        return if (more > 0) "$more% faster" else if (more < 0) "${-more}% slower" else "neither faster nor slower"
+    }
+
+    /** Whether it holds [who] back. */
+    private fun home(colony: Colony, who: Colonist, needed: JobSkills?): ItemStack {
+        val home = colonies.lifeOf(who).home?.let { buildingOf(colony, it) }
+        val limit = skills.limitOf(who)
+        val title = if (home == null) "No home" else "Home: ${shared.builds.title(home)}, level ${home.level}"
+        val rule = if (limit >= TOP_LEVEL) "In this home there is no limit to what ${who.name} can learn."
+        else if (home == null) "Without a home nobody can learn beyond level $limit." else "In this home ${who.name} can learn up to level $limit."
+        val stuck = if (limit >= TOP_LEVEL) emptyList() else listOfNotNull(needed?.main, needed?.second).filter { skills.levelOf(who, it) >= limit }
+        val held = when {
+            limit >= TOP_LEVEL || needed == null -> emptyList()
+            stuck.isEmpty() -> "It does not hold ${who.name} back yet.".inLines().map { it.color(NamedTextColor.GREEN) }
+            else -> "${stuck.joinToString(" and ") { it.title }} cannot rise any further. ${who.name} needs a better home to learn more.".inLines().map { it.color(NamedTextColor.RED) }
+        }
+        return picture(Material.RED_BED, title, rule.inLines() + held)
+    }
+
+    /** The level is the number at the picture, so that it is seen at a glance. */
+    private fun ItemStack.withLevel(level: Int) = apply { amount = level }
+
+    private companion object {
+        const val PEOPLE = "People"
+
+        /** Five rows, and the last one leads to other pages. */
+        const val ON_A_PAGE = 45
+        const val BACK = 36
+        const val BAR = 40
+        val SKILL_SLOTS = (19..25) + (28..31)
+        val ICONS = mapOf(
+            Skill.ATHLETICS to Material.LEATHER, Skill.DEXTERITY to Material.STRING, Skill.STRENGTH to Material.ANVIL, Skill.AGILITY to Material.FEATHER,
+            Skill.STAMINA to Material.BREAD, Skill.MANA to Material.AMETHYST_SHARD, Skill.ADAPTABILITY to Material.CRAFTING_TABLE, Skill.FOCUS to Material.ENDER_EYE,
+            Skill.CREATIVITY to Material.PAINTING, Skill.KNOWLEDGE to Material.BOOK, Skill.INTELLIGENCE to Material.LANTERN,
+        )
+    }
+}

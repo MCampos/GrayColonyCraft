@@ -11,6 +11,7 @@ import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.food.item
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -97,6 +98,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         task.takes.forEach { (type, count) -> check(hands.take(type, count * times)) }
         // What it is made of has counted when it came in.
         hands.addKnown(product, task.recipe.makes * times)
+        learns(Act.PIECE_MADE)
         task.times -= times
         if (task.times == 0) task.isOver = true
     }

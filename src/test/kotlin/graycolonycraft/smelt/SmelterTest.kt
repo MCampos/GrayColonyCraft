@@ -26,6 +26,8 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.item
 import graycolonycraft.npc.Population
+import graycolonycraft.skill.Act
+import graycolonycraft.skill.Learnt
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.Warehouses
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -701,5 +703,18 @@ internal class SmelterTest {
         ticks(100)
         assertEquals(0, smeltery.keeps(forge, Material.COAL))
         assertFalse(smeltery.keeps(cookhouse, Material.COAL) > 0)
+    }
+
+    @Test
+    fun `it learns by each piece that it takes out, and not by what it puts in`() {
+        inventoryOf(house).put(Material.RAW_IRON, 10)
+        inventoryOf(house).put(Material.COAL, 5)
+        asked = listOf(Material.IRON_INGOT to 10)
+        begin("iron_ingot")
+        val learnt = Learnt(service, service.workerOf(forge)!!)
+        until("it burns", 1200) { inOvens(Material.RAW_IRON) > 0 }
+        learnt.assertIs(0.0)
+        until("the iron is there", 4000) { all(Material.IRON_INGOT) == 10 }
+        learnt.assertIs(10 * Act.PIECE_SMELTED.points)
     }
 }

@@ -23,6 +23,8 @@ import graycolonycraft.feature.Way
 import graycolonycraft.feature.Workshop
 import graycolonycraft.home.homeDesignOf
 import graycolonycraft.life.isFoe
+import graycolonycraft.life.withArticle
+import graycolonycraft.skill.Act
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -49,7 +51,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         PATROL("the guard patrols"),
         PLATFORM("the guard keeps watch on the platform"),
         FIGHT("the guard fights"),
-        FETCH("the guard gets its weapon ready"),
+        FETCH("the guard gets a weapon ready"),
         REST("the guard is badly hurt and recovers in the tower"),
     }
 
@@ -65,8 +67,8 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
     override val doing: String
         get() {
-            val foe = lookout.foe?.takeIf { now == Doing.FIGHT }?.let { " a ${it.type.key.key.replace('_', ' ')}" }.orEmpty()
-            return now.words + foe + if (isArmed) "" else ". It has no weapon, and can only raise the alarm: put a sword, or a bow with arrows, into its chest"
+            val foe = lookout.foe?.takeIf { now == Doing.FIGHT }?.let { " ${withArticle(it)}" }.orEmpty()
+            return now.words + foe + if (isArmed) "" else ". No weapon, so the guard can only raise the alarm: put a sword, or a bow with arrows, into the chest of the tower"
         }
 
     override val carried: String? get() = hands.count(Material.ARROW).takeIf { it > 0 }?.let { "$it arrows" }
@@ -235,7 +237,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             isTold = false
         } else if (!isTold && store.bestTool(kind) == null) {
             isTold = true
-            val message = "Your guard has no weapon. It goes on patrol, but can only raise the alarm. Put a sword, or a bow with arrows, into the chest of the Guard Tower."
+            val message = "Your guard has no weapon, and can only patrol and raise the alarm. Put a sword, or a bow with arrows, into the chest of the Guard Tower."
             owner.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         return false
@@ -259,7 +261,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
     // ---- Its work
 
     override fun work(world: World, owner: Player) {
-        val tower = tower() ?: throw Waits("this version of the plugin does not know its building", ticks = Waits.SLOW)
+        val tower = tower() ?: throw Waits("this version of the plugin does not know the building", ticks = Waits.SLOW)
         val body = at.personOf()?.body?.takeIf { it.location?.world == world }
         if (body == null) {
             isAt(world, store(world))
@@ -337,6 +339,8 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         return world.getNearbyEntities(door, AT_DOOR, 2.0, AT_DOOR) { it is Mob && isFoe(it) && it.location.distance(door) <= AT_DOOR }.isNotEmpty()
     }
 
+    override fun hasHurt() = learns(Act.BLOW)
+
     /** What is beside it on its way home gets a blow, and it does not stop for that. No creeper: it would swell. */
     private fun strikesOnTheWay(world: World, body: Body) {
         val being = body.being?.takeIf { isArmed && !shoots } ?: return
@@ -396,7 +400,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         return when (way.look(body, LOOK_TICKS)) {
             Arrival.THERE -> true
             Arrival.ON_THE_WAY -> false
-            Arrival.STUCK -> throw Waits(way.whyNot ?: "it neither walks nor can be moved. Please tell an administrator", told = true, ticks = Waits.SLOW)
+            Arrival.STUCK -> throw Waits(way.whyNot ?: "the guard can neither walk nor be moved. Please tell an administrator", told = true, ticks = Waits.SLOW)
         }
     }
 

@@ -16,6 +16,7 @@ import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.life.Weather
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.skill.Act
 import org.bukkit.Location
 import org.bukkit.Particle
 import org.bukkit.Sound
@@ -265,7 +266,9 @@ internal class Fisher(
         world.playSound(spot.stand.middle(world), Sound.ENTITY_FISHING_BOBBER_RETRIEVE, 0.5f, 0.5f)
         world.spawnParticle(Particle.SPLASH, place, 20, 0.2, 0.0, 0.2, 0.0)
         // The hands hold plain things only. A worn boot or a bottle would come out as another thing than it was, so it goes back into the water.
-        hands.add(catch(place, owner, rod).filter { !it.isEmpty && ItemStack.of(it.type).isSimilar(it) })
+        val kept = catch(place, owner, rod).filter { !it.isEmpty && ItemStack.of(it.type).isSimilar(it) }
+        hands.add(kept)
+        if (kept.isNotEmpty()) learns(Act.FISH_CAUGHT)
         wear(world.blockAt(spot.stand))
         wentWell()
     }

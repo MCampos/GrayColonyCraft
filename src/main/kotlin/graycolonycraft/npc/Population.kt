@@ -28,6 +28,7 @@ import org.bukkit.World
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
+import java.time.Instant
 import java.util.UUID
 import java.util.logging.Level
 import kotlin.math.abs
@@ -162,6 +163,14 @@ class Population internal constructor(
     /** [who] as it is seen. Null: it is in no colony. */
     fun personOf(who: Colonist): Person? =
         colonies.all().find { it.id == who.colony }?.let(::residentsOf)?.find { it.colonist.id == who.id }?.person
+
+    /** Who is seen as [person], or null. */
+    internal fun colonistOf(person: Person): Colonist? = residents.values.find { it.person === person }?.colonist
+
+    /** A body for somebody who is no colonist, with [name] above its head. Nothing here knows of it afterwards: who asks looks after it and removes it. */
+    internal fun guest(id: UUID, name: String, place: Location): Body? =
+        // Only for the call. It is in no list and is never stored.
+        newBody(Colonist(id, id, name, Instant.EPOCH), name, place)
 
     /** Whose body [being] is, or null. */
     fun whoIs(being: Entity): Colonist? =

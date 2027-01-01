@@ -2,14 +2,17 @@ package graycolonycraft.mine
 
 import graycolonycraft.building.BELOW
 import graycolonycraft.building.Body
+import graycolonycraft.building.Building
 import graycolonycraft.building.Cell
 import graycolonycraft.building.Look
+import graycolonycraft.building.Looks
 import graycolonycraft.building.Part
 import graycolonycraft.building.Payer
 import graycolonycraft.building.Side
 import graycolonycraft.building.Site
 import graycolonycraft.building.Step
 import graycolonycraft.building.Store
+import graycolonycraft.building.counted
 import graycolonycraft.building.describe
 import graycolonycraft.building.isFree
 import graycolonycraft.building.isUsable
@@ -20,6 +23,7 @@ import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.lumber.position
+import graycolonycraft.skill.Act
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
@@ -76,6 +80,34 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
         private set
 
     private val now: Int get() = at.plugin.server.currentTick
+
+    /** What is in the containers that it may take from, each read once. For one look: whoever takes something asks the store itself. */
+    protected class Stocked(store: Store) {
+        private val places = Looks().let { looks -> store.from.map { it.building to it.counted(looks) } }
+        private val counts = HashMap<String, List<Pair<Building, Int>>>()
+
+        /** The containers that have some of it, the first first. */
+        private fun of(item: String) = counts.getOrPut(item) { places.map { (building, there) -> building to there.count(item) }.filter { it.second > 0 } }
+
+        fun count(item: String): Int = of(item).sumOf { it.second }
+        fun countIn(building: Building, item: String): Int = of(item).filter { it.first.id == building.id }.sumOf { it.second }
+
+        /** The building whose container it would be taken out of. */
+        fun placeOf(item: String): Building? = of(item).firstOrNull()?.first
+    }
+
+    private var stocked: Stocked? = null
+
+    /** At the begin of each look: what was counted in the last one does not count any more. */
+    protected fun countsAnew() {
+        stocked = null
+    }
+
+    protected fun inStore(store: Store): Stocked = stocked ?: Stocked(store).also { stocked = it }
+
+    /** As [isBrought], for who only plans. */
+    protected fun comes(store: Store, item: String, count: Int): Boolean =
+        inStore(store).placeOf(item)?.id != at.building.id && at.stores.carrier.brings(at.building, item, count)
 
     fun carries(item: String): Int = hands.count(plain(item).type)
 
@@ -156,16 +188,16 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
         val missing = missing(store)
         if (missing.isNotEmpty()) {
             lacks = missing
-            isComing = missing.all { (item, _) -> isBrought(store, item, Tunnel.SUPPORT.getValue(item)) }
+            isComing = missing.all { (item, _) -> comes(store, item, Tunnel.SUPPORT.getValue(item)) }
         }
         return missing.isEmpty()
     }
 
-    private fun has(store: Store, item: String, count: Int) = carries(item) >= count || !isBrought(store, item, count) && carries(item) + store.count(item) >= count
+    private fun has(store: Store, item: String, count: Int) = carries(item) >= count || !comes(store, item, count) && carries(item) + inStore(store).count(item) >= count
 
     /** What one support needs and neither the hands nor the store have. */
     private fun missing(store: Store): Map<String, Int> = Tunnel.SUPPORT.filterNot { (item, count) -> has(store, item, count) }.mapValues { (item, count) ->
-        maxOf(1, count - carries(item) - store.from.filter { it.building.id == at.building.id }.sumOf { it.count(item) })
+        maxOf(1, count - carries(item) - inStore(store).countIn(at.building, item))
     }
 
     private fun leavesTunnel() {
@@ -273,10 +305,18 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
         if (breaks(ore) && tunnel.whyNotOpen(ore, at.colony.claim) == null) takesOut(owner, ore, Holes)
     }
 
+    /** [takeAway], and it learns by that. Not by the cobblestone that a miner has put there: it could dig that again and again. */
+    protected fun mines(block: Block, owner: Player): Boolean {
+        val isOwn = block in OwnStones
+        if (!takeAway(block, owner, ItemStack.of(Material.IRON_PICKAXE))) return false
+        if (!isOwn) learns(Act.BLOCK_MINED)
+        return true
+    }
+
     /** That it was the miner is written down in the same tick, also after an error. */
     private fun takesOut(owner: Player, block: Block, into: Marks) {
         try {
-            if (!takeAway(block, owner, ItemStack.of(Material.IRON_PICKAXE))) throw Ends("another plugin or a protected area refuses ${block.describe()}")
+            if (!mines(block, owner)) throw Ends("another plugin or a protected area refuses ${block.describe()}")
         } finally {
             if (!Shaft.isWall(block)) into.add(block)
         }

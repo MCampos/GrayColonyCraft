@@ -2,6 +2,7 @@ package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.herd.Pen
+import graycolonycraft.skill.Act
 import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.Animals
@@ -42,6 +43,9 @@ interface Body {
 
     /** Whether it flees. Then it walks through water at once, and not only after a walk that has failed. */
     fun flees(yes: Boolean) = Unit
+
+    /** So many times the usual speed it goes from its next walk on, but not when it only strolls. */
+    fun hurries(times: Double) = Unit
 
     /** Stops and is at [place] at once, whatever is there: see [putSafely]. */
     fun putAt(place: Location)
@@ -118,7 +122,7 @@ internal class Landing {
  * A builder that is seen: it walks to a place beside the site, from which the block can be reached, and answers there.
  * It always answers "yes" in the end, after [LIMIT] and [GRACE] at most while the place is loaded, because a building
  * must not fail on a bad path. [person] is the colonist that does it; between two requests and after the job it is free.
- * [isInUse]: the building stands and only gets better, so the animals in its pen belong there.
+ * [isInUse]: the building stands and only gets better, so the animals in its pen belong there. [learnt] hears what it has done.
  */
 class WalkingBuilder(
     private val plugin: Plugin,
@@ -128,6 +132,7 @@ class WalkingBuilder(
     private val person: Person,
     override val hands: Hands? = null,
     private val isInUse: Boolean = false,
+    private val learnt: (Act) -> Unit = {},
 ) : Builder {
     /** [site] with its [blueprint] is the building that [block] belongs to: the one that goes up, or the one with the chest. */
     private class Request(val block: BlockPosition, val site: Site, val blueprint: Blueprint, val answer: (Boolean) -> Unit) {
@@ -154,6 +159,7 @@ class WalkingBuilder(
     override val remark get() = ""
     override val calledAway get() = person.calledAway
     override val speed get() = person.speed
+    override val diggingSpeed get() = person.diggingSpeed
 
     private val body: Body? get() = person.body
     private var request: Request? = null
@@ -201,6 +207,8 @@ class WalkingBuilder(
     override fun hold(tool: ItemStack?) {
         body?.hold(tool)
     }
+
+    override fun learns(act: Act) = learnt(act)
 
     override fun release() {
         close()

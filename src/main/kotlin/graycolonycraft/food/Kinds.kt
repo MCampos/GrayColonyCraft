@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
 internal enum class Kind(val title: String, val benefit: String) {
     BREAD("bread", "fills"),
     MEAT("meat", "works 15% faster"),
-    FISH("fish", "heals twice as fast and takes 20% less harm"),
+    FISH("fish", "heals twice as fast and takes 20% less damage"),
     PLANTS("vegetables and fruit", "gets hungry 25% slower"),
     SWEETS("sweets", "is 2 points happier"),
 }
@@ -80,7 +80,7 @@ internal fun harmOf(life: Life): Double = if (Kind.FISH in kindsIn(life)) 0.8 el
 /** For the owner, below the colonist. */
 internal fun mealsOf(life: Life): List<String> {
     val eaten = eatenIn(life).joinToString { it.replace('_', ' ') }.ifEmpty { "nothing" }
-    val variety = varietyOf(life).takeIf { it > 0 }?.let { "works ${(it * 100).roundToInt()}% faster for ${kindsIn(life, VARIETY).size} kinds in $VARIETY days" }
+    val variety = varietyOf(life).takeIf { it > 0 }?.let { "works ${(it * 100).roundToInt()}% faster for eating ${kindsIn(life, VARIETY).size} kinds of food in $VARIETY days" }
     val benefits = kindsIn(life).filter { it != Kind.BREAD }.map { it.benefit } + listOfNotNull(variety)
-    return listOf("Eaten in the last day: $eaten") + if (benefits.isEmpty()) emptyList() else listOf("Thanks to its food it ${benefits.joinToString()}")
+    return listOf("Eaten in the last day: $eaten") + if (benefits.isEmpty()) emptyList() else listOf("Thanks to this food: ${benefits.joinToString()}")
 }

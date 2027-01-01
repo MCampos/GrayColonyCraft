@@ -119,6 +119,10 @@ internal fun Block.beside(way: Triple<Int, Int, Int>) = getRelative(way.first, w
 /** Whether a sapling that is planted on it grows. */
 internal fun Block.isSoil() = Tag.SUBSTRATE_OVERWORLD.isTagged(type)
 
+/** Whether from here down to soil, at most [deep] blocks, there is nothing but air and plants: a trunk may have stood there. */
+internal fun Block.isOpenToSoil(deep: Int): Boolean =
+    generateSequence(this) { it.getRelative(0, -1, 0) }.take(deep + 1).find { it.type !in growing }?.isSoil() == true
+
 /** Whether every chunk is loaded that is [margin] blocks away from [x], [z] or less. */
 internal fun World.isLoadedAround(x: Int, z: Int, margin: Int): Boolean {
     fun chunks(at: Int) = ((at - margin) shr 4)..((at + margin) shr 4)
