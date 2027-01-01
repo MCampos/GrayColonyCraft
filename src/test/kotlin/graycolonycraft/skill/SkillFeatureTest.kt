@@ -283,7 +283,7 @@ internal class SkillFeatureTest {
         ticks(21)
         kind = Tool.PICKAXE
         service.skills.set(miner, levels(Skill.STRENGTH to 14))
-        assertEquals(listOf("Works with: stone pickaxe", "${miner.name} may use any pickaxe up to iron. Of diamond from Strength 20 on. It is 14 now."), toolOf(miner))
+        assertEquals(listOf("Works with: stone pickaxe", "${miner.name} may use any pickaxe up to iron. Can use diamond from Strength 20 on (now 14)."), toolOf(miner))
         service.skills.set(miner, levels(Skill.STRENGTH to 35))
         assertEquals(listOf("Works with: stone pickaxe", "${miner.name} may use every pickaxe there is."), toolOf(miner))
         assertEquals(emptyList<String>(), toolOf(farmhand))

@@ -159,7 +159,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             best == SIMPLE -> "${who.name} may use a $what of wood, gold, stone or copper."
             else -> "${who.name} may use any $what up to $best."
         }
-        val then = next?.let { (material, level) -> "Of $material from ${skills.neededBy(who)?.main?.title} $level on. It is ${limit.level} now." }
+        val then = next?.let { (material, level) -> "Can use $material from ${skills.neededBy(who)?.main?.title} $level on (now ${limit.level})." }
         val name = inUse?.type?.key?.key?.replace('_', ' ')
         val lines = may.inLines() + then?.inLines().orEmpty().map { it.color(NamedTextColor.AQUA) } + tooGood.flatMap { "$it.".inLines() }.map { it.color(NamedTextColor.YELLOW) }
         val title = if (name != null) "Works with: $name" else if (isBuilder) "Tools" else "Has no $what now"

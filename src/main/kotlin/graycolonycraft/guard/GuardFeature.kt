@@ -249,9 +249,9 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val tower = shared.colonies.all().flatMap(::towersOf).find { it.id == life.workplace } ?: return null
         val report = worldOf(tower)?.let { armoury.reports(it, tower) }?.get(who.id) ?: return null
         val best = bestMaterialAt(report.limit.level)
-        val may = "${who.name} may wear " + if (best == null) "all armor there is." else if (best == SIMPLE) "armor of leather, gold, copper or chain." else "armor of up to $best."
+        val may = "${who.name} may wear " + if (best == null) "any armor." else if (best == SIMPLE) "armor of leather, gold, copper or chain." else "any armor up to $best."
         val skill = report.limit.skill
-        val next = if (skill == null) null else nextMaterialAfter(report.limit.level)?.let { (material, level) -> "Of $material from ${skill.title} $level on. It is ${report.limit.level} now." }
+        val next = if (skill == null) null else nextMaterialAfter(report.limit.level)?.let { (material, level) -> "Can wear $material from ${skill.title} $level on (now ${report.limit.level})." }
         val lines = may.inLines() + next?.inLines().orEmpty().map { it.color(NamedTextColor.AQUA) } + linesOf(report, lackingIn(tower))
         return MenuEntry(picture(report.worn.values.firstOrNull()?.type ?: Material.LEATHER_CHESTPLATE, "Wears ${report.worn.size} of ${ARMOUR.size} pieces of armor", lines))
     }
@@ -267,7 +267,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val worn = report.worn[kind]
         val where = lacking.find { (one, _) -> one.request.kind == kind && one.request.level == tierOf(report.limit.level) }
         val first = if (worn != null) "$title: ${worn.type.key.key.replace('_', ' ')}".inLines().map { it.color(NamedTextColor.GREEN) }
-        else "$title: none${where?.let { (_, words) -> ". Lacking: $words" }.orEmpty()}".inLines().map { it.color(if (where?.first?.nobody == 0) NamedTextColor.YELLOW else NamedTextColor.RED) }
+        else "$title: none${where?.let { (_, words) -> " yet ($words)" }.orEmpty()}".inLines().map { it.color(if (where?.first?.nobody == 0) NamedTextColor.YELLOW else NamedTextColor.RED) }
         first + report.tooGood[kind]?.let { "$it.".inLines() }.orEmpty().map { it.color(NamedTextColor.YELLOW) }
     }
 
