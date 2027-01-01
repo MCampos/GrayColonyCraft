@@ -2,10 +2,14 @@ package graycolonycraft.herd
 
 import graycolonycraft.building.Store
 import graycolonycraft.building.blockAt
+import graycolonycraft.building.counted
 import graycolonycraft.building.describe
+import graycolonycraft.building.inOneList
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.livingAt
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.putSafely
+import graycolonycraft.building.some
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.feature.Day
 import graycolonycraft.feature.Labourer
@@ -155,7 +159,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     }
 
     private fun brings(world: World, own: Store) {
-        doing = "the herder brings ${hands.contents.values.sum()} items to the hut"
+        doing = "the herder brings ${some(hands.contents.values.sum(), "item")} to the hut"
         if (leaves(world) && deliver(world, own)) bringing = false
     }
 
@@ -239,9 +243,8 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         }
         if (allowed.any { at.stores.carrier.brings(at.building, it.item, due) }) return rests(world, own, awaits("feed", LOOK_AGAIN))
         lacking = due
-        val words = kind.eats.map { it.item.replace('_', ' ') }
-        val any = words.dropLast(1).joinToString() + (if (words.size > 1) " or " else "") + words.last()
-        rests(world, own, Waits("there is no feed for the ${kind.many}", told = true, ticks = LOOK_AGAIN, advice = ". They eat $any", brief = "no feed", todo = "Put $due ${this.feed.replace('_', ' ')} into $house"))
+        val any = kind.eats.map { manyOf(it.item) }.inOneList("or")
+        rests(world, own, Waits("there is no feed for the ${kind.many}", told = true, ticks = LOOK_AGAIN, advice = ". They eat $any", brief = "no feed", todo = "Put ${counted(due, this.feed)} into $house"))
     }
 
     private fun shears(world: World, owner: Player, sheep: Sheep) {
@@ -315,7 +318,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
 
     /** It is out of the world and in the hands in the same moment. */
     private fun picksUp(world: World, item: Item) {
-        doing = "the herder picks up ${item.itemStack.type.item.replace('_', ' ')}"
+        doing = "the herder picks up ${item.itemStack.run { counted(amount, type.item) }}"
         if (!gets(world, item) || !isYield(item)) return
         val stack = item.itemStack
         item.remove()

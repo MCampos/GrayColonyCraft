@@ -1,5 +1,6 @@
 package graycolonycraft.building
 
+import graycolonycraft.life.withArticle
 import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.block.Block
@@ -144,17 +145,15 @@ internal fun Block.stuckIn(): Entity? = BoundingBox.of(this).let { here ->
     world.getNearbyEntities(here.clone().expand(1.0)) { (it is Vehicle || it is Hanging || it is EnderCrystal) && it.boundingBox.overlaps(here) }.firstOrNull()
 }
 
-private fun Entity.what() = "a ${type.key.key.replace('_', ' ')}"
-
 /** Why this block cannot go now, for all that would happen elsewhere, or null. [isListed] and [isFilled]: what was confirmed. */
 internal fun Block.whyNotLoosen(isListed: (Block) -> Boolean, isFilled: (Block) -> Boolean): String? =
     loosened(isListed).firstOrNull()?.let { "${it.describe()} is in the way: it would come loose when ${describe()} is removed" }
-        ?: hangsOn()?.let { "${it.what()} is in the way: it hangs on ${describe()}" }
+        ?: hangsOn()?.let { "${withArticle(it)} is in the way: it hangs on ${describe()}" }
         ?: floodedBy(isFilled)?.let { "${it.describe()} would flow in when ${describe()} is removed" }
 
 /** Why dirt cannot come here now, for all that would happen besides, or null. What lives here is another question. */
 internal fun Block.whyNotCover(isFilled: (Block) -> Boolean): String? =
-    stuckIn()?.let { "${it.what()} is in the way at ${place()}" }
+    stuckIn()?.let { "${withArticle(it)} is in the way at ${place()}" }
         ?: getRelative(BlockFace.DOWN).takeIf { it.isTilled() && !isFilled(it) }?.let { "${it.describe()} is in the way: it would turn to dirt" }
         ?: driedBy(isFilled)?.let { "${it.describe()} would lose its water when dirt comes to ${place()}" }
 

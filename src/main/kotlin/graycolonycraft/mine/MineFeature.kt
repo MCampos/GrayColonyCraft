@@ -63,7 +63,7 @@ internal object MineFeature : Feature {
             override fun requests(colony: Colony): List<Request> = crew.requests(colony) + working(colony).flatMap { (mine, miner) ->
                 val own = shared.plugin.server.worlds.find { it.key.toString() == mine.corner.world }?.let { shared.stores.containersOf(it, mine) }.orEmpty()
                 if (own.isEmpty()) return@flatMap emptyList()
-                miner.supplies.orEmpty().map { (item, count) -> Request(item, count - miner.carries(item) - own.sumOf { it.count(item) }, "the tunnels of the Mine", mine) }
+                miner.supplies.orEmpty().map { (item, count) -> Request(item, count - miner.carries(item) - own.sumOf { it.count(item) }, "the tunnels of the ${shared.builds.title(mine)}", mine) }
                     .filter { it.count > 0 }
             }
 
@@ -76,7 +76,7 @@ internal object MineFeature : Feature {
                 val toBring = miner.toBring ?: return emptyList()
                 val lacking = shared.wanted.lackingIn(colony, building, age = 100)
                 if (lacking.isNotEmpty() && lacking.none { it.nobody > 0 }) return emptyList()
-                return listOf(Call("Miner: no supports", "The miner cannot go on with the tunnel. ${miner.lacking}.", "Put $toBring into the Mine", stops = false))
+                return listOf(Call("Miner: no supports", "The miner cannot go on with the tunnel. ${miner.lacking}.", "Put $toBring into the ${shared.builds.title(building)}", stops = false))
             }
 
             override fun menu(colony: Colony) = crew.menu(colony) + menu.entries(colony) { miners[it.id] }

@@ -6,6 +6,7 @@ import graycolonycraft.building.Job
 import graycolonycraft.building.Store
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.jobsOf
+import graycolonycraft.building.some
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -198,7 +199,7 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
 
     override fun about(colonist: Colonist): List<String> {
         val hands = pockets[colonist.id]?.takeUnless { it.isEmpty }?.hands ?: return emptyList()
-        return listOf("Has picked up: ${hands.contents.values.sum() + (hands.tool?.amount ?: 0)} items")
+        return listOf("Has picked up: ${some(hands.contents.values.sum() + (hands.tool?.amount ?: 0), "item")}")
     }
 
     /** Its special stack is no tool to work with. */

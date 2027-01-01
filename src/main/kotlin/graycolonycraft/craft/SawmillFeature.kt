@@ -2,8 +2,10 @@ package graycolonycraft.craft
 
 import graycolonycraft.building.Building
 import graycolonycraft.building.Tool
+import graycolonycraft.building.areSeveral
 import graycolonycraft.building.designs.SAWMILL_LEVELS
 import graycolonycraft.building.isPrecious
+import graycolonycraft.building.manyOf
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Hint
 import graycolonycraft.feature.Request
@@ -25,7 +27,7 @@ internal object SawmillFeature : TradeFeature(SAWMILL, SAWMILL_LEVELS, Material.
                 building.type == trade.type && !tool.isPrecious && (Tool.BOW.all.isTagged(tool.type) || Tool.FISHING_ROD.all.isTagged(tool.type))
 
             override fun hintFor(colony: Colony, request: Request): Hint? = running.hintFor(colony, request)
-                ?: from[request.item]?.takeIf { request.to?.type == trade.type }?.let { Hint("${request.item.replaceFirstChar(Char::uppercase)} comes $it. Bring some.") }
+                ?: from[request.item]?.takeIf { request.to?.type == trade.type }?.let { Hint("${manyOf(request.item).replaceFirstChar(Char::uppercase)} ${if (areSeveral(request.item)) "come" else "comes"} $it. Bring some.") }
         }
     }
 }

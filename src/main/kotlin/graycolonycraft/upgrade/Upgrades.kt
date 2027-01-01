@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.counted
 import graycolonycraft.colony.Colony
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.MenuEntry
@@ -99,7 +100,7 @@ internal class Upgrades(private val shared: Shared) : Running {
             design.parts.values.count { it.states["part"] != "head" && (it.block == what || it.block.endsWith("_$what")) }
         val more = listOf("bed", "chest", "barrel", "furnace").mapNotNull { what ->
             val count = count(higher, what) - count(lower, what)
-            if (count > 0) "$count $what${if (count > 1) "s" else ""}" else null
+            if (count > 0) counted(count, what) else null
         }
         return if (more.isEmpty()) emptyList() else "Level ${higher.level} has more: ${more.joinToString()}.".inLines()
     }
@@ -109,7 +110,7 @@ internal class Upgrades(private val shared: Shared) : Running {
         val ordered = building.copy(level = higher.level, state = BuildingState.UNDER_CONSTRUCTION)
         val needs = world?.let { builds.needs(it, ordered) } ?: return emptyList()
         val costs = needs.map {
-            line("${it.needed} ${it.item.replace('_', ' ')}, in store: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
+            line("${counted(it.needed, it.item)}, in store: ${it.inChest}", if (it.missing == 0) NamedTextColor.GREEN else NamedTextColor.GRAY)
         }
         return "Level ${higher.level} costs, and what is already in store:".inLines() + costs + "Anything taken down for it goes into the store.".inLines()
     }

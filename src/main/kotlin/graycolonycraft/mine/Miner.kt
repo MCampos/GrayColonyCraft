@@ -11,8 +11,10 @@ import graycolonycraft.building.Store
 import graycolonycraft.building.Tool
 import graycolonycraft.building.canStandAt
 import graycolonycraft.building.describe
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.place
 import graycolonycraft.building.plain
+import graycolonycraft.building.some
 import graycolonycraft.building.whyNotTakeAway
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
@@ -58,8 +60,8 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         get() {
             val y = at.building.corner.y - depth
             return when {
-                bringing -> "the miner brings ${hands.contents.values.sum()} items to the store"
-                wanted != null -> "the miner fetches ${wanted!!.replace('_', ' ')}"
+                bringing -> "the miner brings ${some(hands.contents.values.sum(), "item")} to the store"
+                wanted != null -> "the miner fetches ${manyOf(wanted!!)}"
                 inTheWay != null -> "the miner waits until $inTheWay is out of the way"
                 tunnel != null -> tunnel!!.let { "the miner digs a tunnel to the ${it.way}, at height ${at.building.corner.y - it.depth}" }
                 end != null -> "the miner digs at the bottom, at height $y. The shaft ends there: $end" + lacking?.let { ". $it" }.orEmpty()

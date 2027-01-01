@@ -7,6 +7,7 @@ import graycolonycraft.building.canStandAt
 import graycolonycraft.building.holdsLiquid
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.putSafely
+import graycolonycraft.building.some
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.feature.Day
 import graycolonycraft.feature.LOOK_TICKS
@@ -77,7 +78,7 @@ internal class Fisher(
 
     override val doing: String
         get() = when {
-            bringing -> "the fisher brings $load items to the hut"
+            bringing -> "the fisher brings ${some(load, "item")} to the hut"
             biteIn != null || turned -> "the fisher fishes"
             else -> "the fisher walks to the water"
         }

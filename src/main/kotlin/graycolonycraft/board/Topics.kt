@@ -6,8 +6,11 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Job
 import graycolonycraft.building.Store
 import graycolonycraft.building.callFor
+import graycolonycraft.building.counted
 import graycolonycraft.building.jobsOf
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.posts
+import graycolonycraft.building.some
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Call
@@ -169,7 +172,7 @@ internal class Topics(private val shared: Shared) {
         val what = if (isRepair) Entry("Repair: ${titleOf(now.building)}$percent", "${titleOf(now.building)}$percent") else Entry("${titleOf(now.building)} ${now.building.level}$percent")
         val call = builds.callFor(now)
         // The last one leaves room for a long title. The sign "Missing" has the rest.
-        val short = now.lacks?.let { (item, count) -> "$count ${item.replace('_', ' ')}" }?.let { listOf("Put in $it", it, "Put in material") }
+        val short = now.lacks?.let { (item, count) -> counted(count, item) }?.let { listOf("Put in $it", it, "Put in material") }
         val how = call?.let { Entry(wordsOf(it), *(listOfNotNull(it.todo) + (short ?: listOf("Needs you"))).toTypedArray()) }
             ?: now.waits?.let { long(it.replaceFirstChar(Char::uppercase)) } ?: now.doing?.let { Entry("The builder $it", "The builder ${it.substringBefore(',')}", it.substringBefore(',').replaceFirstChar(Char::uppercase)) }
             ?: Entry("The builder is at work")
@@ -193,20 +196,20 @@ internal class Topics(private val shared: Shared) {
         val missing = shared.wanted.answer(colony)
         // What the owner has to see to comes first.
         val byItem = missing.all.filter { it.nobody > 0 }.groupBy { it.request.item }.map { (item, all) ->
-            val short = "${all.sumOf { it.nobody }} ${item.replace('_', ' ')}"
+            val short = counted(all.sumOf { it.nobody }, item)
             Entry("$short, for ${all.map { it.request.who }.distinct().joinToString()}: $NOBODY_HAS_IT", short)
         }
         // These lie somewhere already, and only have to get there.
         val ready = missing.all.flatMap { one -> shared.readyOf(colony, one).map { one.request to it } }
             .groupBy { (request, where) -> request.item to where.words }.map { (what, all) ->
-                val short = "${all.sumOf { (_, where) -> where.count }} ${what.first.replace('_', ' ')}"
+                val short = counted(all.sumOf { (_, where) -> where.count }, what.first)
                 val where = all.first().second
-                Entry("$short, for ${all.map { it.first.who }.distinct().joinToString()}: ${where.words}", "$short: ${where.brief}", "${sentence(where.brief)}: ${what.first.replace('_', ' ')}")
+                Entry("$short, for ${all.map { it.first.who }.distinct().joinToString()}: ${where.words}", "$short: ${where.brief}", "${sentence(where.brief)}: ${manyOf(what.first)}")
             }
         val unknown = missing.unknown.map { Entry("Not known for $it", "Not all is known") }
         // Nobody has to do anything about it.
         val made = missing.all.flatMap { one -> one.made.map { (maker, count) -> (one.request.item to titleOf(maker)) to count } }.groupBy({ it.first }, { it.second }).map { (what, counts) ->
-            val short = "${counts.sum()} ${what.first.replace('_', ' ')}"
+            val short = counted(counts.sum(), what.first)
             Entry("The ${what.second} makes $short", "Makes $short", short)
         }
         return when {
@@ -266,12 +269,10 @@ internal class Topics(private val shared: Shared) {
         return SignText(
             "Food", mood,
             Entry("Enough for $shown days: ${some(there.values.sum(), "piece")} for ${some(people, "colonist")}", "For $shown days"),
-            if (lacking.isEmpty()) Entry("All kinds are there") else Entry("Missing: ${lacking.joinToString()}. Each kind is good for your colonists", "No ${lacking.joinToString()}", "${lacking.size} kinds missing"),
+            if (lacking.isEmpty()) Entry("All kinds are there") else Entry("Missing: ${lacking.joinToString()}. Each kind is good for your colonists", "No ${lacking.joinToString()}", "${some(lacking.size, "kind")} missing"),
             Entry("Brought in today: ${came.first}, the day before: ${came.second}", "Brought today: ${came.first}", "Came in: ${came.first}"),
         )
     }
-
-    private fun some(count: Int, one: String, more: String = "${one}s") = "$count ${if (count == 1) one else more}"
 
     private fun days(days: Double) = "%.1f".format(Locale.ROOT, days)
 
@@ -284,7 +285,7 @@ internal class Topics(private val shared: Shared) {
         val things = store.into.map(Store::contents).flatMap { it.entries }.groupBy({ it.key }, { it.value }).mapValues { it.value.sum() }
         // What takes the most room comes first.
         val most = things.entries.sortedByDescending { (type, count) -> count.toDouble() / type.maxStackSize }.take(LINES - 1)
-            .map { (type, count) -> "$count ${type.key.key.replace('_', ' ')}" }.map { Entry(it) }
+            .map { (type, count) -> Entry(counted(count, type.item)) }
         val mood = if (full >= 95) Mood.NEEDS_OWNER else if (full >= 80) Mood.COULD_DO else Mood.WELL
         return SignText("Store", mood, listOf(if (full >= 95) Entry("$full% full. Make room", "$full% full") else Entry("$full% full")) + most)
     }

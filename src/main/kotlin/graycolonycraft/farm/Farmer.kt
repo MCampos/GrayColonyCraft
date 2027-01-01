@@ -14,6 +14,7 @@ import graycolonycraft.building.Tool
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.isFree
 import graycolonycraft.building.isUsable
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.place
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.whyNotTakeAway
@@ -306,7 +307,7 @@ internal class Farmer(
         if (place == null) {
             val tooMany = Crop.entries.map { it.seed }.find { barrel.count(it.key.key) > sowing }
             if (tooMany != null && hands.contents.keys.none(store::hasRoom)) {
-                val seeds = tooMany.key.key.replace('_', ' ').let { if (it.endsWith("s")) it else if (it.endsWith("o")) "${it}es" else "${it}s" }
+                val seeds = manyOf(tooMany.key.key)
                 // With a warehouse, full or not in use now, the name of the store says so.
                 val advice = ". Take some of them out" + if (store.name == at.stores.ownOf(world, at.building)?.name) ", or build a Warehouse" else ""
                 throw full(store, "${store.name} is full, with more $seeds than the farm needs", advice)

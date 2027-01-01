@@ -1,6 +1,7 @@
 package graycolonycraft.food
 
 import graycolonycraft.building.Store
+import graycolonycraft.building.manyOf
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.refuse
@@ -28,7 +29,7 @@ internal class FoodMenu(private val shared: Shared) {
             stores.isEmpty() -> "There is no store that can be used now."
             lacking.isEmpty() -> "Every kind of food is there."
             else -> "Missing: ${lacking.joinToString { it.title }}."
-        }.inLines() + (if (kept.isEmpty()) emptyList() else "Colonists may not eat: ${kept.sorted().joinToString { it.replace('_', ' ') }}.".inLines()) +
+        }.inLines() + (if (kept.isEmpty()) emptyList() else "Colonists may not eat: ${kept.sorted().joinToString(transform = ::manyOf)}.".inLines()) +
             line("Click to see and to choose", NamedTextColor.YELLOW)
         return MenuEntry(picture(Material.BREAD, "Food", lines)) { player ->
             // What was clicked and is not stored yet: the page shows it already.
@@ -56,7 +57,7 @@ internal class FoodMenu(private val shared: Shared) {
         chosen[item] = keep
         shared.colonies.keepFood(colony, item, keep) { result ->
             chosen -= item
-            if (result != StoreResult.STORED) player.refuse("That could not be saved, so nothing has changed for the ${item.replace('_', ' ')}.")
+            if (result != StoreResult.STORED) player.refuse("That could not be saved, so nothing has changed for the ${manyOf(item)}.")
         }
     }
 }
