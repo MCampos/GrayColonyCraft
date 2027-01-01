@@ -710,7 +710,7 @@ internal class HerderTest {
         until("it is in the pen") { body?.at?.let(::isInPen) == true }
         isStuck = true
         // After 20 seconds it leaves the beef alone for a minute.
-        until("it gives up", 60) { "picks up beef" !in state }
+        until("it gives up", 60) { "picks up" !in state }
         repeat(3) { animal(it - 1, 3) }
         isStuck = false
         seconds(40)

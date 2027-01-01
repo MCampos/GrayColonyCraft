@@ -4,6 +4,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Claim
 import graycolonycraft.herd.Pen
 import graycolonycraft.hutsign.isHutSign
+import graycolonycraft.life.withArticle
 import graycolonycraft.lumber.PlacedLogs
 import graycolonycraft.lumber.JUDGED
 import graycolonycraft.lumber.TreeKind
@@ -74,7 +75,7 @@ internal class Groundwork(
 
     /** For the owner: "12 oak planks, 1 torch". */
     private fun counted(some: Collection<Taken>) = some.groupingBy { it.type }.eachCount().entries.sortedByDescending { it.value }
-        .joinToString { (type, count) -> "$count ${type.key.key.replace('_', ' ')}" }
+        .joinToString { (type, count) -> counted(count, type.key.key) }
 
     /** What may be a player's goes. All kinds of it, with their numbers. Null: nothing does. */
     val warning: String? get() = yours.values.takeIf { it.isNotEmpty() }?.let { "Will be taken down, and may be yours: ${counted(it)}." }
@@ -83,7 +84,7 @@ internal class Groundwork(
     val outlook: List<String>
         get() = listOfNotNull(
             clear.values.filterNot { it.yours }.takeIf { it.isNotEmpty() }?.let { "Will be cleared away: ${counted(it)}." },
-            fill.size.takeIf { it > 0 }?.let { "Will be filled with dirt: $it blocks." },
+            fill.size.takeIf { it > 0 }?.let { "Will be filled with dirt: ${some(it, "block")}." },
         )
 
     /** Into the data of [world], for the building with this [id]. It is there until [forget], and after a crash too. */
@@ -220,8 +221,7 @@ internal class Surveyor(
     /** Why the building cannot be here, or null. Call it once; [work] is complete after null only. */
     fun refusal(): String? {
         world.getNearbyEntities(boxOf().expand(0.05)) { it is Hanging }.firstOrNull()?.let {
-            val what = it.type.key.key.replace('_', ' ')
-            return "There is no room for the ${blueprint.title}: something hangs there (a $what) at ${it.location.block.place()}."
+            return "There is no room for the ${blueprint.title}: something hangs there (${withArticle(it)}) at ${it.location.block.place()}."
         }
         for ((at, cell) in box) whyNotIn(world.blockAt(at), cell)?.let { return it }
         (aboveBox() ?: liquidBeside() ?: underFloor() ?: harmInPen())?.let { return it }
@@ -245,7 +245,7 @@ internal class Surveyor(
             block.hangsOn()?.let { return "There is no room for the ${blueprint.title}: something hangs on ${block.describe()}." }
         }
         work.fill.map(world::blockAt).forEach { block ->
-            block.stuckIn()?.let { return "There is no room for the ${blueprint.title}: a ${it.type.key.key.replace('_', ' ')} is in the way at ${block.place()}." }
+            block.stuckIn()?.let { return "There is no room for the ${blueprint.title}: ${withArticle(it)} is in the way at ${block.place()}." }
             block.driedBy(::isFilled)?.takeIf { it.at() !in work.clear }?.let {
                 return "The ${blueprint.title} cannot stand here: ${it.describe()} would lose its water."
             }

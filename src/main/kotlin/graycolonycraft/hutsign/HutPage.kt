@@ -5,6 +5,7 @@ import graycolonycraft.board.sentence
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.counted
 import graycolonycraft.building.hasSeveral
 import graycolonycraft.building.posts
 import graycolonycraft.colony.Colonist
@@ -103,7 +104,7 @@ internal class HutPage(private val shared: Shared) {
         val hint = if (one.nobody > 0) shared.running.firstNotNullOfOrNull { it.hintFor(colony, one.request) } else null
         val lines = parts + any + todo + hint?.words?.inLines().orEmpty().map { it.color(NamedTextColor.YELLOW) }
         val type = Material.matchMaterial(item)?.takeIf { it.isItem } ?: Material.CHEST
-        return MenuEntry(picture(type, "Missing: ${one.request.count} ${item.replace('_', ' ')}", lines), hint?.click)
+        return MenuEntry(picture(type, "Missing: ${counted(one.request.count, item)}", lines), hint?.click)
     }
 
     // ---- News

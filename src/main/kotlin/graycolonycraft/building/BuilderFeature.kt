@@ -46,6 +46,5 @@ internal fun Builds.callFor(now: Progress): Call? {
     val waits = now.waits?.takeIf { now.needsOwner } ?: return null
     val words = "The ${title(now.building)} waits: $waits."
     val (item, count) = now.lacks ?: return Call("Builder: needs you", words)
-    val name = item.replace('_', ' ')
-    return Call("Builder: no $name", words, "Put $count $name into the ${Blueprints.BUILDERS_HUT.title}")
+    return Call("Builder: no ${manyOf(item)}", words, "Put ${counted(count, item)} into the ${Blueprints.BUILDERS_HUT.title}")
 }

@@ -1,11 +1,12 @@
 package graycolonycraft.smelt
 
+import graycolonycraft.building.counted
 import graycolonycraft.building.placeFor
 import graycolonycraft.cook.FIRE
 import graycolonycraft.craft.Crafter
 import graycolonycraft.craft.Desk
 import graycolonycraft.craft.Task
-import graycolonycraft.craft.words
+import graycolonycraft.craft.many
 import graycolonycraft.feature.LOOK_TICKS
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
@@ -52,7 +53,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
         val kitchen = ovens.look(world)
         if (kitchen.gone.isNotEmpty() && toldAt.let { it == null || now - it >= Ovens.LEFT_FOR }) {
             toldAt = now
-            val what = kitchen.gone.entries.joinToString(" and ") { (type, count) -> "$count ${type.words}" }
+            val what = counted(kitchen.gone.mapKeys { (type, _) -> type.item })
             at.tell("somebody has taken $what, or the material for that, out of an oven of $house. That oven is left alone for ten minutes")
         }
         return kitchen
@@ -116,7 +117,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
         lackedAt = null
         stuck = null
         if (hands.count(raw) < task.times) return get(world, task, raw, 1)
-        doing = "the ${at.title} fills an oven to make ${product.words}"
+        doing = "the ${at.title} fills an oven to make ${product.many}"
         // With nothing in its hands to burn, only one in which something lies.
         val oven = if (fuelIn(product) > 0) free.first() else free.first { it.fuelTo(product) > 0 }
         if (!isAt(world, oven) || !mayStillBurn(product, oven)) return

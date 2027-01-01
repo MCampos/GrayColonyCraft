@@ -4,6 +4,7 @@ import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.Store
 import graycolonycraft.building.Tool
+import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isBeside
 import graycolonycraft.building.isUsable
@@ -73,7 +74,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             return now.words + foe + if (isArmed) "" else ". No weapon, so the guard can only raise the alarm: put a sword, or a bow with arrows, into the chest of the tower"
         }
 
-    override val carried: String? get() = hands.count(Material.ARROW).takeIf { it > 0 }?.let { "$it arrows" }
+    override val carried: String? get() = hands.count(Material.ARROW).takeIf { it > 0 }?.let { counted(it, ARROW) }
 
     // ---- When it is on duty
 
@@ -248,7 +249,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         } else if (!isTold && store.bestTool(kind, limitFor(kind).level) == null) {
             isTold = true
             val why = tooGood?.let { " $it." }.orEmpty()
-            val message = "Your guard has no weapon, and can only patrol and raise the alarm.$why Put a sword, or a bow with arrows, into the chest of the Guard Tower."
+            val message = "Your guard has no weapon, and can only patrol and raise the alarm.$why Put a sword, or a bow with arrows, into the chest of $house."
             owner.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         return false

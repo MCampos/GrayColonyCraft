@@ -9,6 +9,8 @@ import graycolonycraft.building.hangsOn
 import graycolonycraft.building.holdsLiquid
 import graycolonycraft.building.loosened
 import graycolonycraft.building.place
+import graycolonycraft.building.singleOf
+import graycolonycraft.building.withArticle
 import graycolonycraft.colony.Claim
 import graycolonycraft.lumber.isLoadedAround
 import org.bukkit.HeightMap
@@ -197,7 +199,7 @@ internal class Tunnel(val shaft: Shaft, val depth: Int, val side: Side) {
             if (face == BlockFace.UP && next.type.hasGravity() && !isClosedAtOnce) return "${next.describe()} would fall"
         }
         block.loosened { false }.firstOrNull()?.let { return "${it.describe()} would come loose" }
-        return block.hangsOn()?.let { "a ${it.type.key.key.replace('_', ' ')} hangs on ${block.describe()}" }
+        return block.hangsOn()?.let { "${withArticle(singleOf(it.type.key.key))} hangs on ${block.describe()}" }
     }
 
     /** The next ore that hangs together with the walls of the slice [a], at most [ORE] blocks behind them, and may go. */

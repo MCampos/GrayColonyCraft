@@ -169,7 +169,7 @@ internal class Loads(
     /** What happens to the load of [colony] while nothing is built. Null: there is none. */
     fun stateOf(colony: Colony): String? {
         val load = all[colony.id]?.takeIf { !it.hands.isBare && !isBuilding(colony) } ?: return null
-        val items = "${load.hands.contents.values.sum() + if (load.hands.tool == null) 0 else 1} items"
+        val items = some(load.hands.contents.values.sum() + if (load.hands.tool == null) 0 else 1, "item")
         return load.waiting?.let { "the builder waits: $it. Still to bring back: $items" } ?: "the builder brings back $items"
     }
 

@@ -1,5 +1,6 @@
 package graycolonycraft.food
 
+import graycolonycraft.building.manyOf
 import graycolonycraft.colony.Life
 import org.bukkit.Material
 import kotlin.math.roundToInt
@@ -79,7 +80,7 @@ internal fun harmOf(life: Life): Double = if (Kind.FISH in kindsIn(life)) 0.8 el
 
 /** For the owner, below the colonist. */
 internal fun mealsOf(life: Life): List<String> {
-    val eaten = eatenIn(life).joinToString { it.replace('_', ' ') }.ifEmpty { "nothing" }
+    val eaten = eatenIn(life).joinToString(transform = ::manyOf).ifEmpty { "nothing" }
     val variety = varietyOf(life).takeIf { it > 0 }?.let { "works ${(it * 100).roundToInt()}% faster for eating ${kindsIn(life, VARIETY).size} kinds of food in $VARIETY days" }
     val benefits = kindsIn(life).filter { it != Kind.BREAD }.map { it.benefit } + listOfNotNull(variety)
     return listOf("Eaten in the last day: $eaten") + if (benefits.isEmpty()) emptyList() else listOf("Thanks to this food: ${benefits.joinToString()}")

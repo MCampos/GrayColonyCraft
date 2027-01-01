@@ -36,9 +36,25 @@ internal class Crew(private val shared: Shared, private val type: String, privat
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), LOOK_TICKS.toLong(), LOOK_TICKS.toLong())
     }
 
-    override fun stateOf(building: Building): String? =
-        if (building.type != type) null
-        else all.values.filter { it.building.id == building.id }.map { it.worker.state }.distinct().joinToString("; ").ifEmpty { "nobody works here yet" }
+    override fun stateOf(building: Building): String? {
+        if (building.type != type) return null
+        val there = all.values.filter { it.building.id == building.id }
+        val workers = shared.colonies.workersOf(building)
+        if (building.posts < 2 || workers.isEmpty()) return there.firstOrNull()?.worker?.state ?: NOT_YET
+        val states = there.mapNotNull { work -> posts.workerAt(work.whose, work.building)?.let { withName(it, work.worker.state) } }
+        val free = when (val count = building.posts - workers.size) {
+            in Int.MIN_VALUE..0 -> null
+            1 -> "one post is free"
+            else -> "$count posts are free"
+        }
+        return (states + listOfNotNull(free)).joinToString("; ").ifEmpty { NOT_YET }
+    }
+
+    /** As in "Ada patrols", of "the guard patrols": where several work the owner reads who does what. */
+    private fun withName(who: Colonist, state: String): String {
+        val subject = "the ${Features.workplaces[type]?.job?.title?.lowercase()} "
+        return if (state.startsWith(subject)) "${who.name} ${state.removePrefix(subject)}" else "${who.name}: $state"
+    }
 
     override fun keepsTool(building: Building, tool: ItemStack): Boolean =
         all.values.any { it.building.id == building.id && it.worker.usesTool(tool) }
@@ -125,6 +141,8 @@ internal class Crew(private val shared: Shared, private val type: String, privat
     }
 
     private companion object {
+        const val NOT_YET = "nobody works here yet"
+
         /** Once a second. */
         const val LOOKS_FOR_LEFT = 20 / LOOK_TICKS
     }

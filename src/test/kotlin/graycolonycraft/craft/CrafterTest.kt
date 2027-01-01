@@ -299,7 +299,7 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_FENCE to 12)
         rests()
         assertEquals(20, all(Material.OAK_FENCE))
-        assertEquals("the sawyer waits: there is nothing to make: the Warehouse has enough oak fence", state)
+        assertEquals("the sawyer waits: there is nothing to make: the Warehouse has enough oak fences", state)
     }
 
     @Test
@@ -484,7 +484,7 @@ internal class CrafterTest {
         asked = listOf(Material.OAK_PLANKS to 4)
         rests()
         assertEquals(5 to 0, all(Material.OAK_LOG) to all(Material.OAK_PLANKS))
-        assertEquals("the sawyer waits: the work needs oak log, and nobody can spare any", state)
+        assertEquals("the sawyer waits: the work needs oak logs, and nobody can spare any", state)
     }
 
     @Test
@@ -672,7 +672,7 @@ internal class CrafterTest {
         ticks(400)
         assertEquals(4, inventoryOf(house).count(Material.OAK_LOG))
         assertEquals(setOf("oak_log" to 4), waitedFor)
-        until("it says so") { state == "the sawyer waits: the courier is bringing oak log" }
+        until("it says so") { state == "the sawyer waits: the courier is bringing oak logs" }
         // Two of them are in nobody's chest now.
         inventoryOf(house).removeItem(ItemStack.of(Material.OAK_LOG, 2))
         ticks(200)
@@ -824,7 +824,7 @@ internal class CrafterTest {
         ticks(1000)
         assertEquals(listOf("Sawmill #1: teach it"), sawmill.calls(colony).map { it.brief })
         assertEquals(1, messages().size)
-        assertEquals("Nobody has taught the Sawmill #1 to make oak door. Click to teach it.", hint(Material.OAK_DOOR)!!.words)
+        assertEquals("Nobody has taught the Sawmill #1 to make oak doors. Click to teach it.", hint(Material.OAK_DOOR)!!.words)
         assertEquals(listOf("Sawmill #1: recipes", "Sawmill #2: recipes"), listOf(mill, second).map { plain(sawmill.menuOf(it).single().picture.itemMeta.itemName()) })
         assertEquals(listOf("Sawmill: recipes"), sawmill.menu(colony).map { plain(it.picture.itemMeta.itemName()) })
         sawmill.menu(colony).single().click!!(player)
@@ -961,7 +961,7 @@ internal class CrafterTest {
             override fun brings(building: Building, item: String, count: Int) = true
         }
         asked = listOf(Material.OAK_PLANKS to 16)
-        until("it waits") { "courier is bringing oak log" in state }
+        until("it waits") { "courier is bringing oak logs" in state }
         service.unlearn(mill, "minecraft:oak_planks") {}
         until("it says what is wrong") { state.startsWith("the sawyer waits: no recipes have been taught") || "have not been taught" in state }
         assertEquals(emptyList<Any>(), shared.wanted.missing(colony).made)
@@ -1050,8 +1050,8 @@ internal class CrafterTest {
         ticks(6000)
         assertEquals(20, all(Material.OAK_LOG))
         val told = messages().single()
-        assertTrue("does not know any recipes yet. The colony needs: oak stairs, oak slab, oak door and 2 more." in told, told)
-        assertEquals("the sawyer waits: these recipes have not been taught yet: oak stairs, oak slab, oak door and 2 more", state)
+        assertTrue("does not know any recipes yet. The colony needs: oak stairs, oak slabs, oak doors and 2 more." in told, told)
+        assertEquals("the sawyer waits: these recipes have not been taught yet: oak stairs, oak slabs, oak doors and 2 more", state)
         val call = sawmill.calls(colony).single()
         assertTrue(call.stops && "oak stairs" in call.words, call.words)
         val hint = hint(Material.OAK_STAIRS)!!
@@ -1073,7 +1073,7 @@ internal class CrafterTest {
         rests()
         asked = listOf(Material.OAK_FENCE to 1)
         ticks(3000)
-        assertEquals(listOf("Nobody has taught the Sawmill what the colony needs: oak fence. You can teach recipes at the sign beside the door or at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
+        assertEquals(listOf("Nobody has taught the Sawmill what the colony needs: oak fences. You can teach recipes at the sign beside the door or at the Town Hall, under \"Sawmill: recipes\" or under \"Requests\"."), messages())
     }
 
     @Test
@@ -1124,13 +1124,15 @@ internal class CrafterTest {
         repeat(4) {
             seen += texts().filter { !it.startsWith("Page") }
             val arrow = (0 until opened!!.inventory.size).last { opened!!.inventory.getItem(it)?.type == Material.ARROW }
+            val isLast = texts().any { text -> text.startsWith("Page") && text.substringBefore(':').split(' ').let { it[1] == it[3] } }
+            assertEquals(if (isLast) "Click to go back to page 1" else "Click for the next one", texts().single { it.startsWith("Page") }.substringAfter(": "))
             opened!!.at(arrow)!!(player)
             opened = opened!!.again()
         }
         assertEquals(SAWMILL.recipes.size, seen.size)
         assertEquals(seen.size, seen.toSet().size)
-        assertEquals("Oak fence: Makes 3 from 4 oak planks and 2 stick Needed now Not taught. Click to teach it", seen[0])
-        assertEquals("Oak planks: Makes 4 from 1 oak log or stripped oak log or oak wood or stripped oak wood Taught. Click to forget it", seen[1])
+        assertEquals("Oak fence: Makes 3 from 4 oak planks and 2 sticks Needed now Not taught. Click to teach it", seen[0])
+        assertEquals("Oak planks: Makes 4 from 1 oak log, stripped oak log, oak wood or stripped oak wood Taught. Click to forget it", seen[1])
         assertTrue("Chest: Makes 1 from 8 planks of one kind Not taught. Click to teach it" in seen)
         assertNotNull(opened)
     }

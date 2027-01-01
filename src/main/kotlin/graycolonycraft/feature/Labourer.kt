@@ -7,14 +7,18 @@ import graycolonycraft.building.Person
 import graycolonycraft.building.Store
 import graycolonycraft.building.Stores
 import graycolonycraft.building.Tool
+import graycolonycraft.building.areSeveral
 import graycolonycraft.building.canStandAt
+import graycolonycraft.building.counted
 import graycolonycraft.building.describe
 import graycolonycraft.building.harmBeside
 import graycolonycraft.building.isUsable
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.orSafePlace
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.placeWith
 import graycolonycraft.building.plain
+import graycolonycraft.building.some
 import graycolonycraft.building.ticksFor
 import graycolonycraft.building.titleOf
 import graycolonycraft.building.withoutNumbers
@@ -133,7 +137,7 @@ internal abstract class Labourer(protected val at: Workshop) {
     protected abstract val doing: String
 
     /** For the owner, as in "5 logs". Null: nothing. */
-    protected open val carried: String? get() = hands.contents.values.sum().takeIf { it > 0 }?.let { if (it == 1) "1 item" else "$it items" }
+    protected open val carried: String? get() = hands.contents.values.sum().takeIf { it > 0 }?.let { some(it, "item") }
 
     /** One step. [Waits] says why there is none. The [owner] is online, and the building is there and loaded. */
     protected abstract fun work(world: World, owner: Player)
@@ -577,10 +581,10 @@ internal abstract class Labourer(protected val at: Workshop) {
     protected fun fetch(world: World, store: Store, item: String, count: Int): Boolean {
         val left = count - hands.count(plain(item).type)
         if (left <= 0) return true
-        val name = item.replace('_', ' ')
+        val name = manyOf(item)
         val isShort = store.count(item) < left
         if (isBrought(store, item, count) || isShort && at.stores.carrier.brings(at.building, item, left)) throw awaits(name)
-        if (isShort) throw Waits("there is not enough $name in ${store.name}: $count needed", told = true, brief = "no $name", todo = "Put $left $name into $house")
+        if (isShort) throw Waits("there ${if (areSeveral(item)) "are" else "is"} not enough $name in ${store.name}: $count needed", told = true, brief = "no $name", todo = "Put ${counted(left, item)} into $house")
         val place = store.placeWith(item) ?: return false
         if (!isAt(world, place)) return false
         swingAt(world, place.chest)

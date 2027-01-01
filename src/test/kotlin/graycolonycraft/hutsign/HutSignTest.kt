@@ -25,12 +25,14 @@ import org.bukkit.block.BlockFace
 import org.bukkit.block.Sign
 import org.bukkit.block.sign.Side
 import org.bukkit.event.Event
+import org.bukkit.event.block.Action
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockBurnEvent
 import org.bukkit.event.block.BlockFromToEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.block.SignChangeEvent
 import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
@@ -382,6 +384,26 @@ internal class HutSignTest : ClaimTest() {
         val other = mill.blueprint!!.signPlaces().map { mill.at(it.cell) }.first { it.isEmpty }
         other.type = Material.OAK_WALL_SIGN
         assertEquals(Event.Result.DENY, use(other, BlockFace.SOUTH, by = stranger).useInteractedBlock())
+    }
+
+    @Test
+    fun `a stranger who strikes it reads once why it stays, and so does the owner who breaks it`() {
+        stand(new("sawmill"), new("sawmill", x = 90))
+        val sign = signOf(colonies.buildingsOf(colony()).first { it.type == "sawmill" })!!
+        fun strike(by: PlayerMock) = call(PlayerInteractEvent(by, Action.LEFT_CLICK_BLOCK, null, sign, BlockFace.SOUTH, EquipmentSlot.HAND))
+        fun read(by: PlayerMock) = generateSequence { by.nextComponentMessage() }.map(::plain).toList()
+        read(stranger)
+        val why = "This sign belongs to the Sawmill #1 and cannot be broken."
+        repeat(3) { assertTrue(strike(stranger).isCancelled) }
+        assertEquals(listOf(why), read(stranger))
+        tick(100)
+        strike(stranger)
+        assertEquals(listOf(why), read(stranger))
+        read(player)
+        strike(player)
+        assertEquals(emptyList<String>(), read(player))
+        refused(BlockBreakEvent(sign, player))
+        assertEquals(listOf(why), read(player))
     }
 
     @Test

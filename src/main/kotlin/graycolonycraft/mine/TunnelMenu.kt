@@ -54,7 +54,7 @@ internal class TunnelMenu(private val shared: Shared) {
             told.length == 0 -> "Not begun yet."
             else -> "The miner will dig on when possible."
         }
-        val lines = listOf("Mine at ${mine.corner.x}, ${mine.corner.y}, ${mine.corner.z}", "${told.length} of ${Tunnel.LONGEST} blocks long", state) +
+        val lines = listOf("${shared.builds.title(mine)} at ${mine.corner.x}, ${mine.corner.y}, ${mine.corner.z}", "${told.length} of ${Tunnel.LONGEST} blocks long", state) +
             listOfNotNull(miner?.lacking?.takeIf { !told.isOver(mine.workingLevel) }?.let { "$it." }, "Click to make the miner look again.".takeIf { hasEnded })
         val icon = if (told.isFinished) Material.TORCH else if (hasEnded) Material.COBBLESTONE else Material.IRON_PICKAXE
         return MenuEntry(picture(icon, name, lines.flatMap { it.inLines() }), if (hasEnded) { _ -> looksAgain(tunnel, miner) } else null)

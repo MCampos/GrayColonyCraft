@@ -15,6 +15,7 @@ import graycolonycraft.building.Part
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isOf
+import graycolonycraft.building.manyOf
 import graycolonycraft.building.shortened
 import graycolonycraft.building.withoutNumbers
 import graycolonycraft.colony.BlockPosition
@@ -30,6 +31,7 @@ import graycolonycraft.feature.WorkNow
 import graycolonycraft.feature.whyPaused
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.picture
+import graycolonycraft.protection.Strangers
 import graycolonycraft.skill.neededNowBy
 import io.papermc.paper.event.player.PlayerOpenSignEvent
 import net.kyori.adventure.text.Component
@@ -43,6 +45,7 @@ import org.bukkit.block.Block
 import org.bukkit.block.Sign
 import org.bukkit.block.sign.Side.FRONT
 import org.bukkit.entity.Hanging
+import org.bukkit.entity.Player
 import org.bukkit.event.Cancellable
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
@@ -338,7 +341,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         if (workers.isEmpty()) return Mood.NEEDS_OWNER to Entry("Needs a worker", "Needs you")
         matters.firstOrNull()?.let { return Mood.COULD_DO to of(it) }
         val lacking = shared.wanted.lackingIn(colony, building, age = LOOK_TICKS.toInt()).find { it.nobody > 0 }
-        if (lacking != null) return Mood.COULD_DO to Entry("No ${lacking.request.item.replace('_', ' ')}", "Needs something")
+        if (lacking != null) return Mood.COULD_DO to Entry("No ${manyOf(lacking.request.item)}", "Needs something")
         val who = workers.first()
         val work = shared.workNow(who)
         val job = Features.workplaces.getValue(building.type).job
@@ -360,7 +363,10 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
     override fun close() = pause { true }
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun on(event: PlayerQuitEvent) = pause { it.owner == event.player.uniqueId }
+    fun on(event: PlayerQuitEvent) {
+        strangers.forget(event.player)
+        pause { it.owner == event.player.uniqueId }
+    }
 
     // ---- For the owner
 
@@ -390,6 +396,20 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         if (event.hand == EquipmentSlot.HAND) page.open(player, colonyOf(building)!!, building)
     }
 
+    /** A stranger cannot even begin to break it: the guard of the land refuses his first blow. So he reads why at that one, and not again at each. */
+    @EventHandler(priority = EventPriority.NORMAL)
+    fun onBlow(event: PlayerInteractEvent) {
+        val block = event.clickedBlock ?: return
+        if (event.action != Action.LEFT_CLICK_BLOCK || !block.isHutSign()) return
+        val building = at(block) ?: return
+        if (strangers.mayRead(event.player, colonyOf(building)!!)) refuse(event.player, building)
+    }
+
+    private val strangers = Strangers(plugin)
+
+    private fun refuse(player: Player, building: Building) =
+        player.sendMessage(text("This sign belongs to the ${shared.builds.title(building)} and cannot be broken.", NamedTextColor.RED))
+
     // ---- Nobody changes them
 
     /** The building whose sign [block] is. One that has lost its building is nobody's any more. */
@@ -408,7 +428,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         event.isDropItems = false
         val building = at(event.block) ?: return
         event.isCancelled = true
-        event.player.sendMessage(text("This sign belongs to the ${shared.builds.title(building)} and cannot be broken.", NamedTextColor.RED))
+        refuse(event.player, building)
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

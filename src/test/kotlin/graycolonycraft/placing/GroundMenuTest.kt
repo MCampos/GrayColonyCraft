@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.block.BlockMock
 
-private const val ASKS = "Will be taken down, and may be yours: 1 oak planks."
+private const val ASKS = "Will be taken down, and may be yours: 1 oak plank."
 
 /** What the menu says about the ground, and what is confirmed with it. The builder of these tests carries nothing. */
 class GroundMenuTest : HallTest() {
@@ -41,7 +41,7 @@ class GroundMenuTest : HallTest() {
         take()
         use()
         assertTrue(ASKS in confirmSays(), confirmSays())
-        assertTrue("Will be filled with dirt: 1 blocks." in confirmSays(), confirmSays())
+        assertTrue("Will be filled with dirt: 1 block." in confirmSays(), confirmSays())
         assertEquals(Material.DIRT to 1, needed().first())
         press(BUTTON_CONFIRM)
         assertTrue(next(player).startsWith("The Builder's Hut is being built"))

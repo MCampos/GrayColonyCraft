@@ -4,8 +4,12 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Stock
 import graycolonycraft.building.Store
 import graycolonycraft.building.Tool
+import graycolonycraft.building.counted
 import graycolonycraft.building.hasSeveral
 import graycolonycraft.building.isUsable
+import graycolonycraft.building.singleOf
+import graycolonycraft.building.some
+import graycolonycraft.building.withArticle
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
@@ -78,9 +82,9 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
     /** The most of what is in its hands. */
     private val load: String
         get() {
-            val most = hands.contents.maxByOrNull { it.value }?.let { "${it.value} ${nameOf(it.key)}" }
+            val most = hands.contents.maxByOrNull { it.value }?.let { counted(it.value, it.key.key.key) }
             val kinds = hands.contents.size - 1 + if (hands.tool != null && most != null) 1 else 0
-            return (most ?: hands.tool?.let { "a ${nameOf(it.type)}" } ?: "something") + if (kinds > 0) " and $kinds other kinds" else ""
+            return (most ?: hands.tool?.let { withArticle(singleOf(it.type.key.key)) } ?: "something") + if (kinds > 0) " and ${some(kinds, "other kind")}" else ""
         }
 
     private fun nameOf(type: Material) = type.key.key.replace('_', ' ')
