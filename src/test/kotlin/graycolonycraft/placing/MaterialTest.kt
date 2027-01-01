@@ -108,7 +108,7 @@ class MaterialTest : PlacingTest() {
         assertEquals(before, chest().contents.toList())
         assertEquals(Material.AIR, first.type)
         assertEquals(lacks("cobblestone stairs", 1), said())
-         assertEquals(listOf("Needed: 1", "In the chest: 0", "Not counted, with a name or the like: 3", "Missing: 1"), list()[0].second)
+        assertEquals(listOf("Needed: 1", "In the chest: 0", "Not counted, with a name or the like: 3", "Missing: 1"), list()[0].second)
 
         chest().setItem(4, stairs)
         tick(STEP)
