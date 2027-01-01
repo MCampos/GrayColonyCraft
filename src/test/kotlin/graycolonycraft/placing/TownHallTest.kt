@@ -182,7 +182,7 @@ class TownHallTest : HallTest() {
         assertTrue(drain().count { it == "Your Builder's Hut #1 is finished." } == 1)
         supplyHall()
         assertEquals(1, hallBlocks())
-        assertTrue(reply("colony info").contains("Town Hall, level 1, at 98, 70, -16 in ${world.key}: under construction, 1 of 223 steps, waits: $HUT_FIRST"))
+        assertTrue(reply("colony info").contains("Town Hall, level 1, at 98, 70, -16 in ${world.key}: under construction, 1 of 223 steps, waits: the builder is building the Builder's Hut #2 first"))
         tick(STEP * 74)
         assertTrue("Your Builder's Hut #2 is finished." in drain())
         tick(STEP * (HALL_STEPS + 1))

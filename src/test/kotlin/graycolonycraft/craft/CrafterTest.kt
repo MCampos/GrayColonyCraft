@@ -756,8 +756,19 @@ internal class CrafterTest {
         // It is not brought again when it lies there already.
         shared.goods.stays = { hut, type -> if (hut.id == first.id && type == Material.OAK_PLANKS) 4 else 0 }
         inventoryOf(first).put(Material.OAK_PLANKS, 4)
-        val who = service.workerOf(first)!!
-        service.lose(who) {}
+        // Until nobody is left who could take the place.
+        while (service.workerOf(first) != null) {
+            val who = service.workerOf(first)!!
+            service.lose(who) {}
+            // It is stored in a thread of its own, and the next tick hears of it.
+            repeat(5000) {
+                if (service.workerOf(first)?.id == who.id) {
+                    Thread.sleep(1)
+                    ticks(1)
+                }
+            }
+            assertTrue(service.workerOf(first)?.id != who.id)
+        }
         until("the other one asks") { sawmill.requests(colony).singleOrNull()?.to?.id == other.id }
         assertEquals(2, sawmill.requests(colony).single().count)
         inventoryOf(other).put(Material.OAK_PLANKS, 2)

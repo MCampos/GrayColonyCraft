@@ -746,7 +746,7 @@ internal class CouriersTest {
             WAREHOUSE, List(layers) { y -> List(4) { z -> if (y == 0 && z == 0) "BXXXXXXXXX" else "XXXXXXXXXX" } }, PIECES, title = "Warehouse", core = 'B', level = layers / 3,
         )
         Features.use(Features.standard - WarehouseFeature - CourierFeature + WarehouseWith((1..4).map { tall(3 * it) }) + Sheds + SmallHut)
-        val types = Material.entries.filter { it.isBlock && it.isItem && it.maxStackSize == 64 && it != Material.CHEST }.take(40)
+        val types = Material.entries.filter { type -> !type.name.startsWith("LEGACY_") && listOf("_WOOL", "_TERRACOTTA", "_CONCRETE").any(type.name::endsWith) }.take(40)
         begin(mill, warehouse, hut)
         for (level in 1..4) {
             val large = warehouse.copy(level = level)
