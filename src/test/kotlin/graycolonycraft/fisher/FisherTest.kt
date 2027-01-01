@@ -290,7 +290,7 @@ internal class FisherTest {
         seconds(5)
         val asked = running.requests(colony).single()
         assertEquals(Triple("fishing_rod", 1, "the Fisher's Hut. Any fishing rod will do"), Triple(asked.item, asked.count, asked.who))
-        assertEquals(listOf("Cannot work: it has no fishing rod"), running.about(service.workerOf(hut)!!))
+        assertEquals(listOf("Cannot work: no fishing rod"), running.about(service.workerOf(hut)!!))
         // For the board: it stands still until the owner helps.
         val call = running.workOf(service.workerOf(hut)!!)!!.needs!!
         assertEquals("The fisher has no fishing rod and cannot fish without one." to true, call.words to call.stops)
@@ -479,7 +479,7 @@ internal class FisherTest {
         until("it is halfway") { body(hut)!!.at!!.run { x > 5 && abs(z) in 6.0..8.0 } }
         called = true
         held = true
-        until("it lets go", 5) { "it is called" in state(hut) }
+        until("it lets go", 5) { "the fisher is called" in state(hut) }
         body(hut)!!.target = null
         held = false
         assertTrue(body(hut)!!.at!!.run { x > 5 && abs(z) < 9 })
@@ -508,7 +508,7 @@ internal class FisherTest {
         others = listOf(calls { called })
         val hut = behindMoat()
         called = true
-        until("it lets go", 5) { "it is called" in state(hut) }
+        until("it lets go", 5) { "the fisher is called" in state(hut) }
         body(hut)!!.at = Location(world, 6.5, 70.0, if (stands.getValue(hut.id).z > -5) -6.5 else 6.5)
         body(hut)!!.target = null
         called = false
@@ -525,7 +525,7 @@ internal class FisherTest {
         others = listOf(calls { called })
         val hut = behindMoat()
         called = true
-        until("it lets go", 5) { "it is called" in state(hut) }
+        until("it lets go", 5) { "the fisher is called" in state(hut) }
         body(hut)!!.at = Location(world, 16.5, 70.0, 0.5)
         // Until it works again it would walk about, also through the water.
         held = true
@@ -627,8 +627,8 @@ internal class FisherTest {
         begin()
         until("it has some") { pulls == 5 }
         called = true
-        until("it lets go", 5) { "it is called" in state(hut) }
-        assertEquals("the fisher waits: it is called. It has 5 items in its hands", state(hut))
+        until("it lets go", 5) { "the fisher is called" in state(hut) }
+        assertEquals("the fisher waits: the fisher is called. Carrying 5 items", state(hut))
         seconds(60)
         assertEquals(5, pulls)
         called = false
@@ -667,7 +667,7 @@ internal class FisherTest {
         barrel(hut).setItem(0, ItemStack.of(Material.COD, 50))
         begin(*emptyArray())
         until("it is full") { "full" in state(hut) }
-        assertEquals("the fisher waits: the barrel of the Fisher's Hut is full. It has 18 items in its hands", state(hut))
+        assertEquals("the fisher waits: the barrel of the Fisher's Hut is full. Carrying 18 items", state(hut))
         assertEquals(64, inBarrel(hut))
         assertTrue(chest.contents.none { it?.type == Material.COD })
         assertEquals(listOf("The fisher waits: the barrel of the Fisher's Hut is full. Work goes on by itself as soon as possible."), messages())

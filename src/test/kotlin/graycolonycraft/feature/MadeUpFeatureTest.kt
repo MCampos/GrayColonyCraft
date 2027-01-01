@@ -164,7 +164,7 @@ internal class MadeUpFeatureTest : HallTest() {
         tick(STEP * 40)
         assertEquals(Material.OAK_PLANKS, at(1).type)
         assertEquals(1 to 2, count(Material.OAK_PLANKS) to count(Material.COBBLESTONE))
-        assertTrue(drain().any { "refuses to take away the block at 99, 70, -19" in it })
+        assertTrue(drain().any { "does not allow the block at 99, 70, -19 to be removed" in it })
         refuses = false
         tick(STEP * 40)
         assertEquals(listOf(Material.CHEST, Material.COBBLESTONE, Material.SPRUCE_PLANKS, Material.AIR, Material.COBBLESTONE), standing())

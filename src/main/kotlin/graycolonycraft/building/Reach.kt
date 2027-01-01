@@ -148,9 +148,9 @@ private fun Entity.what() = "a ${type.key.key.replace('_', ' ')}"
 
 /** Why this block cannot go now, for all that would happen elsewhere, or null. [isListed] and [isFilled]: what was confirmed. */
 internal fun Block.whyNotLoosen(isListed: (Block) -> Boolean, isFilled: (Block) -> Boolean): String? =
-    loosened(isListed).firstOrNull()?.let { "${it.describe()} is in the way: it would lose its hold when ${describe()} goes" }
+    loosened(isListed).firstOrNull()?.let { "${it.describe()} is in the way: it would come loose when ${describe()} is removed" }
         ?: hangsOn()?.let { "${it.what()} is in the way: it hangs on ${describe()}" }
-        ?: floodedBy(isFilled)?.let { "${it.describe()} would run in when ${describe()} goes" }
+        ?: floodedBy(isFilled)?.let { "${it.describe()} would flow in when ${describe()} is removed" }
 
 /** Why dirt cannot come here now, for all that would happen besides, or null. What lives here is another question. */
 internal fun Block.whyNotCover(isFilled: (Block) -> Boolean): String? =

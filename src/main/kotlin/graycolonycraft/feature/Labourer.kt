@@ -76,7 +76,7 @@ internal class Waits(
 
 /** Why there is no work at a post without anybody, and what helps. */
 internal const val NOBODY =
-    "nobody works here, because everybody has other work. With more beds more people come, or choose somebody at the Town Hall, under \"$WHO_WORKS_WHERE\""
+    "nobody works here, because everybody has other work. More beds bring more people, or choose somebody at the Town Hall, under \"$WHO_WORKS_WHERE\""
 
 /** Where a [Labourer] works, and what it works with. [whoIs] is the one that learns by the work. [tell] tells the owner. */
 internal class Workshop(
@@ -127,7 +127,7 @@ internal abstract class Labourer(protected val at: Workshop) {
     protected abstract val doing: String
 
     /** For the owner, as in "5 logs". Null: nothing. */
-    protected open val carried: String? get() = hands.contents.values.sum().takeIf { it > 0 }?.let { "$it items" }
+    protected open val carried: String? get() = hands.contents.values.sum().takeIf { it > 0 }?.let { if (it == 1) "1 item" else "$it items" }
 
     /** One step. [Waits] says why there is none. The [owner] is online, and the building is there and loaded. */
     protected abstract fun work(world: World, owner: Player)
@@ -170,7 +170,7 @@ internal abstract class Labourer(protected val at: Workshop) {
     private val passedBy = HashMap<UUID, Int>()
 
     val state: String
-        get() = waiting?.let { "the ${at.title} waits: ${it.reason}" + carried?.let { load -> ". It has $load in its hands" }.orEmpty() } ?: doing
+        get() = waiting?.let { "the ${at.title} waits: ${it.reason}" + carried?.let { load -> ". Carrying $load" }.orEmpty() } ?: doing
 
     /** For the owner, wherever he reads of it. */
     val report: WorkNow get() = WorkNow(state, hands.tool, needs(), waiting?.brief, tool, tooGood)
@@ -212,9 +212,9 @@ internal abstract class Labourer(protected val at: Workshop) {
         at.plugin.server.whyPaused(at.colony, building)?.let { throw Waits(it) }
         val owner = at.plugin.server.getPlayer(at.colony.owner)!!
         val world = at.plugin.server.worlds.first { it.key.toString() == building.corner.world }
-        if (building.design == null) throw Waits("this version of the plugin does not know its building", ticks = Waits.SLOW)
+        if (building.design == null) throw Waits("this version of the plugin does not know the building", ticks = Waits.SLOW)
         // Between two steps: here it can always let go.
-        (person ?: at.personOf())?.calledAway?.let { throw Waits("it $it") }
+        (person ?: at.personOf())?.calledAway?.let { throw Waits("the ${at.title} $it") }
         // Before anything that the owner could bring: that would help nobody.
         if (!hasPerson()) {
             putDown(world)
@@ -419,7 +419,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         }
         if (!mine.isUsable) {
             val name = mine.type.key.key.replace('_', ' ')
-            val message = "The ${at.title} has brought its $name back to ${place.name}: it is almost broken, and too good for that. Please repair it."
+            val message = "The ${at.title} has put the $name back into ${place.name}: it is almost broken and too good to lose. Please repair it."
             owner.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         return true
@@ -439,7 +439,7 @@ internal abstract class Labourer(protected val at: Workshop) {
     private fun saysByHand(world: World, kind: Tool, owner: Player) {
         if (inUse != null || isByHand) return
         isByHand = true
-        val where = at.stores.ownOf(world, at.building)?.name ?: "its hut"
+        val where = at.stores.ownOf(world, at.building)?.name ?: "the hut"
         val one = if (kind == Tool.SHEARS) "some" else limitFor(kind).one
         val why = tooGood?.let { " $it." }.orEmpty()
         owner.sendMessage(text("The ${at.title} has no ${kind.words} and $withoutTool.$why Put $one into $where.", NamedTextColor.YELLOW))
@@ -530,7 +530,7 @@ internal abstract class Labourer(protected val at: Workshop) {
 
     /** Its own chest or what is used in its place, and it can be used. */
     protected open fun store(world: World): Store {
-        val store = at.stores.of(world, at.building) ?: throw Waits("it needs a finished Builder's Hut with its chest", told = true)
+        val store = at.stores.of(world, at.building) ?: throw Waits("the colony has no finished Builder's Hut with a chest", told = true)
         store.whyNot?.let { throw Waits(it, told = true) }
         return store
     }
@@ -559,7 +559,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         else Waits(reason, told = true, advice = advice, brief = brief, todo = "Make room in $house")
 
     /** For who does nothing until a courier brings [what]. */
-    protected fun awaits(what: String, ticks: Int = Waits.AGAIN) = Waits("the courier brings it $what", ticks = ticks, brief = "waits for the courier")
+    protected fun awaits(what: String, ticks: Int = Waits.AGAIN) = Waits("the courier is bringing $what", ticks = ticks, brief = "waits for the courier")
 
     /** Gets [item] out of [store], from one container to the next, until there are [count] in its [hands]. True: it has them. */
     protected fun fetch(world: World, store: Store, item: String, count: Int): Boolean {
@@ -568,7 +568,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         val name = item.replace('_', ' ')
         val isShort = store.count(item) < left
         if (isBrought(store, item, count) || isShort && at.stores.carrier.brings(at.building, item, left)) throw awaits(name)
-        if (isShort) throw Waits("${store.name} has not enough $name: it needs $count", told = true, brief = "no $name", todo = "Put $left $name into $house")
+        if (isShort) throw Waits("there is not enough $name in ${store.name}: $count needed", told = true, brief = "no $name", todo = "Put $left $name into $house")
         val place = store.placeWith(item) ?: return false
         if (!isAt(world, place)) return false
         swingAt(world, place.chest)
@@ -659,7 +659,7 @@ internal abstract class Labourer(protected val at: Workshop) {
      */
     protected fun isAt(world: World, goal: BlockPosition, choose: (BlockPosition?) -> BlockPosition?): Boolean {
         val worker = person ?: (at.personOf() ?: throw Waits(NOBODY)).also {
-            if (!it.work()) throw Waits("it still ends its other work")
+            if (!it.work()) throw Waits("the other work has to be finished first")
             person = it
         }
         val here = worker.body?.location?.takeIf { it.world == world }
@@ -680,10 +680,10 @@ internal abstract class Labourer(protected val at: Workshop) {
             }
             missing = 0
             if (now.place.orSafePlace() == null) {
-                throw Waits("nobody can appear at its work, because ${now.place.harmBeside()?.describe()} is right beside it and no safe place is near", told = true, ticks = Waits.SLOW)
+                throw Waits("nobody can appear at the workplace, because ${now.place.harmBeside()?.describe()} is right beside it and there is no safe place nearby", told = true, ticks = Waits.SLOW)
             }
             if (bodies++ == BODIES || !worker.appear(now.place)) {
-                throw Waits("it cannot be seen: the plugin Citizens does not run, or does not show it", told = true, ticks = Waits.SLOW)
+                throw Waits("nobody can be seen: the plugin Citizens is not running, or does not show the colonist", told = true, ticks = Waits.SLOW)
             }
             return false
         }
@@ -692,7 +692,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         return when (now.look(body, LOOK_TICKS)) {
             Arrival.THERE -> true
             Arrival.ON_THE_WAY -> false
-            Arrival.STUCK -> throw Waits(now.whyNot ?: "it neither walks nor can be moved. Please tell an administrator", told = true, ticks = Waits.SLOW)
+            Arrival.STUCK -> throw Waits(now.whyNot ?: "the ${at.title} can neither walk nor be moved. Please tell an administrator", told = true, ticks = Waits.SLOW)
         }
     }
 

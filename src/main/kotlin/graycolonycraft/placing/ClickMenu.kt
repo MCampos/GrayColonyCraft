@@ -18,6 +18,16 @@ internal interface Clickable : LookOnly {
     fun again(): Clickable
 }
 
+/** So much room the game has for the title of a window. It draws a longer one over the edge. */
+internal const val TITLE_PIXELS = 160
+
+// The titles with the name of a building in them: short, so that the longest name fits.
+internal fun workerTitle(building: String) = "$building: worker"
+
+internal fun recipesTitle(building: String) = "$building: recipes"
+
+internal fun materialTitle(building: String) = "$building: material"
+
 /** Nothing but [entries], which are asked for again after each click. At most six rows are shown. */
 internal class ClickMenu(
     private val server: Server,

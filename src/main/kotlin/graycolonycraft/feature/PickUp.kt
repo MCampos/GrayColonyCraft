@@ -52,7 +52,7 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
     private var failed = false
 
     override val activities = listOf(this)
-    override val what = "brings what it has picked up to the store"
+    override val what = "brings things from the ground to the store"
     override val priority = Activity.EAT / 2
 
     init {

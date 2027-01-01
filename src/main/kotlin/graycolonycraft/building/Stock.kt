@@ -172,7 +172,7 @@ internal class Stock(
             if (!world.isChunkLoaded(chest.x shr 4, chest.z shr 4)) return "$at is not loaded, because nobody is near"
             if (inventory() != null) return null
             val kind = building.lowest?.parts?.entries?.find { building.site.at(it.key) == chest }?.value?.block ?: "chest"
-            return "$at is gone. Put a $kind there again"
+            return "$at is gone. Put a new $kind there"
         }
 
     override fun count(item: String): Int {

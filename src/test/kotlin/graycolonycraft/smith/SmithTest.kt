@@ -339,7 +339,7 @@ internal class SmithTest {
         smithy.menu(colony).single().click!!(player)
         val slot = (0 until 54).first { opened!!.inventory.getItem(it)?.type == Material.DIAMOND_PICKAXE }
         val words = opened!!.inventory.getItem(slot)!!.itemMeta.lore()!!.joinToString(" ") { PlainTextComponentSerializer.plainText().serialize(it) }
-        assertTrue("Uses up diamonds out of the Warehouse and the huts From level 4 on" in words, words)
+        assertTrue("Uses up diamonds from the Warehouse and the huts From level 4 on" in words, words)
         opened!!.at(slot)!!(player)
         ticks(20)
         assertEquals(emptySet<String>(), service.taughtIn(forge).toSet())

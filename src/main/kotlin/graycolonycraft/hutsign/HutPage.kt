@@ -1,6 +1,6 @@
 package graycolonycraft.hutsign
 
-import graycolonycraft.board.doingOf
+import graycolonycraft.board.rightNow
 import graycolonycraft.board.sentence
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
@@ -71,8 +71,8 @@ internal class HutPage(private val shared: Shared) {
     private fun worker(colony: Colony, building: Building, who: Colonist, paused: String?): MenuEntry {
         val job = Features.workplaces.getValue(building.type).job
         val skill = shared.neededNowBy(who)?.let { colonies.skills.markOf(who, it).inLines() }.orEmpty()
-        val does = if (paused != null) "Paused" else sentence(shared.doingOf(who, job, shared.workNow(who), building))
-        val lines = listOf(line(job.title)) + skill + "Right now: $does".inLines() + line("Click to see more", NamedTextColor.YELLOW)
+        val does = if (paused != null) "Right now: paused" else shared.rightNow(who, job, shared.workNow(who), building)
+        val lines = listOf(line(job.title)) + skill + does.inLines() + line("Click to see more", NamedTextColor.YELLOW)
         return MenuEntry(picture(job.icon, who.name, lines)) { player ->
             shared.running.firstNotNullOfOrNull { it as? ShowsPeople }?.show(player, colony, who)
         }

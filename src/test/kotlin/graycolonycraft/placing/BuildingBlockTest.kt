@@ -164,7 +164,7 @@ class BuildingBlockTest : PlacingTest() {
             "chest" -> "There is no room for the Builder's Hut: chest at 100, 70, -19 is in the way."
             "you" -> "You are in the way at 100, 70, -19."
             "sheep" -> "something alive (sheep) is in the way at 100, 70, -19."
-            "event" -> "The Builder's Hut cannot be put down: another plugin or a protected area refuses the block at 100, 70, -19."
+            "event" -> "The Builder's Hut cannot be put down: another plugin or a protected area does not allow the block at 100, 70, -19."
             else -> "The Builder's Hut cannot be put down: another plugin has changed the block at 100, 70, -19."
         }
         assertEquals(reason, said())

@@ -407,7 +407,7 @@ internal class FarmerTest {
         field.forEach { it.grow(Material.WHEAT, Material.WHEAT to 3, Material.WHEAT_SEEDS to 1) }
         work()
         assertEquals(7, hands.count(Material.BREAD))
-        assertEquals("the farmer waits: the barrel of the Farm is full. It has 7 items in its hands", farmer.state)
+        assertEquals("the farmer waits: the barrel of the Farm is full. Carrying 7 items", farmer.state)
         assertEquals(setOf(0), ages())
         barrel.setItem(26, null)
         work()
@@ -427,7 +427,7 @@ internal class FarmerTest {
         assertEquals(35, chest.count(Material.BREAD))
         assertEquals(27 * 64, barrel.count(Material.WHEAT_SEEDS))
         assertTrue(hands.count(Material.WHEAT_SEEDS) in 6..7, "${hands.contents}")
-        assertEquals("the farmer waits: the crops are growing. It has ${hands.count(Material.WHEAT_SEEDS)} items in its hands", farmer.state)
+        assertEquals("the farmer waits: the crops are growing. Carrying ${hands.count(Material.WHEAT_SEEDS)} items", farmer.state)
         assertEquals(emptyList<String>(), told)
         // As soon as there is room they go in.
         barrel.setItem(0, null)
@@ -708,7 +708,7 @@ internal class FarmerTest {
         world.blockAt(farm.site.at(Cell(0, 0, 0))).type = Material.AIR
         work()
         assertEquals(9, hands.count(Material.WHEAT))
-        assertTrue(told.single().endsWith("is gone. Put a barrel there again"), told.toString())
+        assertTrue(told.single().endsWith("is gone. Put a new barrel there"), told.toString())
     }
 
     @Test

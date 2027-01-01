@@ -209,7 +209,7 @@ class UpgradePathTest : UpgradeTest() {
         upgrade()
         tickAndCount(STEP * 40, all)
         assertEquals(BuildingState.UNDER_CONSTRUCTION, depot.state)
-        assertTrue("another plugin or a protected area refuses" in builds.state(depot), builds.state(depot))
+        assertTrue("another plugin or a protected area does not allow" in builds.state(depot), builds.state(depot))
         if (what == "break") assertStands(Depot.level1)
         refuses = false
         tickAndCount(600 + STEP * (Depot.STEPS + 2), all)
@@ -235,7 +235,7 @@ class UpgradePathTest : UpgradeTest() {
         upgrade()
         tickAndCount(STEP * 40, all)
         assertEquals(Material.OAK_PLANKS, old.type)
-        val reason = "another plugin or a protected area refuses to take away the block at ${old.x}, ${old.y}, ${old.z}"
+        val reason = "another plugin or a protected area does not allow the block at ${old.x}, ${old.y}, ${old.z} to be removed"
         assertTrue(reason in builds.state(depot), builds.state(depot))
         refuses = false
         tickAndCount(600 + STEP * (Depot.STEPS + 2), all)

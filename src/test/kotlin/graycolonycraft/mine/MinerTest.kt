@@ -707,7 +707,7 @@ internal class MinerTest {
     fun `of what the owner cannot change he reads nothing in the chat`() {
         refuses = { event, block -> event is BlockBreakEvent && block.y == 60 }
         begin()
-        until("it stops there") { state.contains("refuses") }
+        until("it stops there") { state.contains("does not allow") }
         seconds(300)
         assertEquals(emptyList<String>(), messages())
     }
@@ -852,7 +852,7 @@ internal class MinerTest {
         refuses = { event, block -> if (breaking) event is BlockBreakEvent && block.y == 60 else event is BlockPlaceEvent && block.y == 60 }
         begin()
         val before = volume(ys = 45..60)
-        until("it stops there") { state.contains("refuses") }
+        until("it stops there") { state.contains("does not allow") }
         seconds(60)
         assertEquals(before, volume(ys = 45..60))
         restart()
@@ -867,7 +867,7 @@ internal class MinerTest {
         var waited = false
         repeat(20) {
             server.scheduler.performTicks(2)
-            if (!waited && state.startsWith("the miner waits: it sleeps")) {
+            if (!waited && state.startsWith("the miner waits: the miner sleeps")) {
                 waited = true
                 assertTrue(body!!.y > 70.5)
                 assertFalse(people.workerOf(mine)!!.atWork)
@@ -1050,7 +1050,7 @@ internal class MinerTest {
         others = listOf(Shelter(shared))
         until("it is deep down") { shaft.opened >= 10 && body!!.y < 62 }
         world.setStorm(true)
-        until("it is out", 20) { state.startsWith("the miner waits: it is not working, because it is raining or snowing") }
+        until("it is out", 20) { state.startsWith("the miner waits: the miner is not working, because it is raining or snowing") }
         val count = broken.size
         val stored = barrel.contents.filterNotNull().sumOf { it.amount }
         seconds(60)

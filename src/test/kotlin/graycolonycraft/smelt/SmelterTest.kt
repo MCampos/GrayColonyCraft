@@ -640,12 +640,12 @@ internal class SmelterTest {
         begin("glass")
         storage.buildings -= forge
         again()
-        assertEquals("Nobody in the colony can make stone yet: it comes out of an oven, and there is no Smeltery. Bring some.", hintOf(StonemasonFeature.start(shared))?.words)
+        assertEquals("Nobody in the colony can make stone yet: it is made in an oven, and there is no Smeltery. Bring some.", hintOf(StonemasonFeature.start(shared))?.words)
         assertEquals(null, hintOf(smeltery))
         storage.buildings += forge
         again()
         assertEquals(null, hintOf(StonemasonFeature.start(shared)))
-        assertEquals("Nobody has taught the Smeltery stone. Click to teach it.", hintOf(smeltery)?.words)
+        assertEquals("Nobody has taught the Smeltery to make stone. Click to teach it.", hintOf(smeltery)?.words)
     }
 
     /** The owner sends who works there to the [other] building, as the page at the Town Hall does. With [swaps] the one from there comes instead. */

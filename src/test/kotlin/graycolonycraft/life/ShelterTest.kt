@@ -417,7 +417,7 @@ internal class ShelterTest {
         fun sown() = fieldOf(farm.blueprint!!).count { world.blockAt(farm.site.at(it)).type == Material.WHEAT }
         until("it has begun", 200) { sown() >= 5 }
         weather(rain = true)
-        until("it has stopped", 20) { running.last().stateOf(farm)!!.startsWith("the farmer waits: it $WET") }
+        until("it has stopped", 20) { running.last().stateOf(farm)!!.startsWith("the farmer waits: the farmer $WET") }
         val before = sown()
         assertTrue(before < 20)
         seconds(60)

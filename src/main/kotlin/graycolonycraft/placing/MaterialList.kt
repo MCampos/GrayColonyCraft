@@ -61,7 +61,7 @@ internal fun Need.missingPicture(): ItemStack {
 
 /** What a building still [needs], as it was when the player asked for it. */
 internal class MaterialList(server: Server, title: String, needs: List<Need>) : LookOnly {
-    private val menu: Inventory = server.createInventory(this, rowsFor(needs.size), text("Material for the $title"))
+    private val menu: Inventory = server.createInventory(this, rowsFor(needs.size), text(materialTitle(title)))
 
     init {
         needs.forEachIndexed { slot, need -> menu.setItem(slot, need.missingPicture()) }

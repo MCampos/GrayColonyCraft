@@ -435,7 +435,7 @@ internal class LumberjackTest {
         seconds(60)
         assertEquals(
             listOf(
-                "The lumberjack has brought its iron axe back to the Lumberjack's Hut: it is almost broken, and too good for that. Please repair it.",
+                "The lumberjack has put the iron axe back into the Lumberjack's Hut: it is almost broken and too good to lose. Please repair it.",
             ),
             messages() - RUN_OUT,
         )
@@ -763,7 +763,7 @@ internal class LumberjackTest {
         player.disconnect()
         seconds(60)
         assertEquals(3, logs.standing().size)
-        assertEquals("${START}you are not on the server. It has 2 logs in its hands", state)
+        assertEquals("${START}you are not on the server. Carrying 2 logs", state)
         player.reconnect()
         until("the wood is home") { wood() == 5 }
         assertEquals(5, broken_.size)
@@ -778,7 +778,7 @@ internal class LumberjackTest {
         chest.setItem(0, ItemStack.of(Material.OAK_LOG, 62))
         until("it is home") { wood() == 64 }
         seconds(200)
-        assertEquals("${START}the chest of the hut is full. It has 3 logs in its hands", state)
+        assertEquals("${START}the chest of the hut is full. Carrying 3 logs", state)
         assertEquals(listOf("The lumberjack waits: the chest of the hut is full. Work goes on by itself as soon as possible."), messages())
         assertTrue(people.values.single().isFree())
         chest.setItem(5, null)
@@ -806,7 +806,7 @@ internal class LumberjackTest {
         until("all are down") { logs.standing().isEmpty() }
         world.getBlockAt(-1, 70, 0).type = Material.AIR
         seconds(60)
-        assertEquals("${START}the chest at -1, 70, 0 is gone. Put a chest there again. It has 5 logs in its hands", state)
+        assertEquals("${START}the chest at -1, 70, 0 is gone. Put a new chest there. Carrying 5 logs", state)
         assertEquals(1, messages().size)
         world.getBlockAt(-1, 70, 0).type = Material.CHEST
         until("the wood is home") { wood() == 5 }
@@ -947,7 +947,7 @@ internal class LumberjackTest {
         fillChest(except = 1)
         chest.setItem(0, ItemStack.of(Material.OAK_LOG, 61))
         until("the chest is full") { state.contains("is full") }
-        assertTrue(state.contains("2 logs in its hands"))
+        assertTrue(state.contains("Carrying 2 logs"))
         chest.clear()
         lumberjacks.close()
         // Its body stays at the chest, so that the first look brings the wood in.
@@ -1184,11 +1184,11 @@ internal class LumberjackTest {
         world.unloadChunk(1, 0)
         seconds(20)
         assertFalse(world.isChunkLoaded(1, 0))
-        assertEquals("${START}the tree at 25, 70, 3 is not loaded, because nobody is near. It has 2 logs in its hands", state)
+        assertEquals("${START}the tree at 25, 70, 3 is not loaded, because nobody is near. Carrying 2 logs", state)
         world.unloadChunk(-1, 0)
         seconds(20)
         assertFalse(world.isChunkLoaded(-1, 0))
-        assertEquals("${START}its hut is not loaded, because nobody is near. It has 2 logs in its hands", state)
+        assertEquals("${START}the hut is not loaded, because nobody is near. Carrying 2 logs", state)
         load()
         until("the wood is home") { wood() == 5 }
         assertEquals(emptyList<String>(), messages())
@@ -1231,7 +1231,7 @@ internal class LumberjackTest {
         begin()
         val logs = world.growTree(12, 3)
         seconds(100)
-        val unseen = "it cannot be seen: the plugin Citizens does not run, or does not show it"
+        val unseen = "nobody can be seen: the plugin Citizens is not running, or does not show the colonist"
         assertEquals(START + unseen, state)
         assertEquals(listOf("The lumberjack waits: $unseen. Work goes on by itself as soon as possible."), messages())
         citizens = true
@@ -1241,7 +1241,7 @@ internal class LumberjackTest {
         // It appears at the tree, so it is moved away first.
         until("it is there", 60) { bodies.isNotEmpty() }
         bodies.single().at = Location(world, 30.5, 70.0, 30.5)
-        until("it is given up", 60) { "neither walks" in state }
+        until("it is given up", 60) { "can neither walk" in state }
         assertEquals(5, logs.standing().size)
         walksAtAll = true
         until("the wood is home") { wood() == 5 }

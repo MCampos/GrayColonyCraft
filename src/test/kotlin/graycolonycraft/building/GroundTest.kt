@@ -487,7 +487,7 @@ internal class GroundTest {
         if (data is Lantern) thing.blockData = data.apply { isHanging = up < 0 }
         repeat(12000) { server.scheduler.performOneTick() }
         assertEquals(listOf(Material.OAK_PLANKS, type), listOf(planks.type, thing.type))
-        assertTrue("${thing.describe()} is in the way: it would lose its hold" in state, state)
+        assertTrue("${thing.describe()} is in the way: it would come loose" in state, state)
         BlockBreakEvent(thing, player).callEvent()
         thing.type = Material.AIR
         until("the planks are gone") { planks.type != Material.OAK_PLANKS }
@@ -503,7 +503,7 @@ internal class GroundTest {
         val anvil = at(1, 2, 2).placed(Material.ANVIL)
         repeat(12000) { server.scheduler.performOneTick() }
         assertEquals(listOf(Material.OAK_PLANKS, Material.SAND, Material.ANVIL), listOf(planks, sand, anvil).map { it.type })
-        assertTrue("${anvil.describe()} is in the way: it would lose its hold" in state, state)
+        assertTrue("${anvil.describe()} is in the way: it would come loose" in state, state)
     }
 
     /** It would run into the place, and from there on. */
@@ -515,7 +515,7 @@ internal class GroundTest {
         val beside = at(2, 0, 2).also { it.type = liquid }
         repeat(12000) { server.scheduler.performOneTick() }
         assertEquals(Material.OAK_PLANKS, planks.type)
-        assertTrue("${beside.describe()} would run in" in state, state)
+        assertTrue("${beside.describe()} would flow in" in state, state)
         beside.type = Material.AIR
         until("the planks are gone") { planks.type != Material.OAK_PLANKS }
     }
@@ -890,7 +890,7 @@ internal class GroundTest {
         }
         val job = order(work())
         repeat(200) { server.scheduler.performOneTick() }
-        assertEquals("another plugin or a protected area refuses to take away the block at ${block.place()}", job.waiting)
+        assertEquals("another plugin or a protected area does not allow the block at ${block.place()} to be removed", job.waiting)
         assertEquals(Material.OAK_PLANKS to 0, block.type to count(Material.OAK_PLANKS))
         assertEquals(setOf(player.uniqueId), by.toSet())
         refuses = false

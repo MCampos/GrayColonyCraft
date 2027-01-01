@@ -84,7 +84,7 @@ internal class PlaceTest {
             chestAt(it.block)
             it.isCancelled = true
         }
-        assertTrue("refuses" in world.place(site, stone, player, payer)!!)
+        assertTrue("does not allow" in world.place(site, stone, player, payer)!!)
         assertChest(lower)
         assertEquals(emptyList<String>(), paid)
     }
@@ -104,7 +104,7 @@ internal class PlaceTest {
     fun `what is refused without another change leaves everything as it was`() {
         for (step in listOf(stone, door)) {
             onPlace = { it.isCancelled = true }
-            assertTrue("refuses" in world.place(site, step, player, payer)!!)
+            assertTrue("does not allow" in world.place(site, step, player, payer)!!)
             assertEquals(listOf(Material.SHORT_GRASS, Material.AIR), listOf(lower.type, upper.type))
             onPlace = { error("planted") }
             assertThrows(Throwable::class.java) { world.place(site, step, player, payer) }
@@ -119,7 +119,7 @@ internal class PlaceTest {
             chestAt(upper)
             it.isCancelled = true
         }
-        assertTrue("refuses" in world.place(site, door, player, payer)!!)
+        assertTrue("does not allow" in world.place(site, door, player, payer)!!)
         assertEquals(Material.SHORT_GRASS, lower.type)
         assertChest(upper)
         upper.type = Material.AIR
@@ -176,7 +176,7 @@ internal class PlaceTest {
         } else {
             val answer = world.place(site, step, player, payer)
             // When nobody refuses it counts as standing, and is not paid.
-            if (then == "refuses") assertTrue("refuses" in answer!!) else assertEquals(null, answer)
+            if (then == "refuses") assertTrue("does not allow" in answer!!) else assertEquals(null, answer)
         }
         assertTrue(diamondIn(lower))
         assertEquals(if (then == "goes on" && cells == 2) lower.type else Material.AIR, upper.type)
@@ -219,7 +219,7 @@ internal class PlaceTest {
     fun `an empty chest is taken back when it is refused, and paid when it is not`() {
         val chest = Step(mapOf(Cell(0, 0, 0) to Part("chest")), "chest", BELOW)
         onPlace = { it.isCancelled = true }
-        assertTrue("refuses" in world.place(site, chest, player, payer)!!)
+        assertTrue("does not allow" in world.place(site, chest, player, payer)!!)
         assertEquals(Material.SHORT_GRASS, lower.type)
         assertEquals(emptyList<String>(), paid)
         onPlace = {}

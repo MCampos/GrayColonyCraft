@@ -15,7 +15,7 @@ import org.bukkit.inventory.ItemStack
 /** Out of wood, and with string what fishers and guards work with. */
 internal object SawmillFeature : TradeFeature(SAWMILL, SAWMILL_LEVELS, Material.STICK) {
     /** What this trade needs and nobody in a colony makes. */
-    private val from = mapOf("string" to "from spiders", "feather" to "from chickens", "flint" to "out of gravel")
+    private val from = mapOf("string" to "from spiders", "feather" to "from chickens", "flint" to "from gravel")
 
     override fun start(shared: Shared): Running {
         val running = super.start(shared)

@@ -352,7 +352,7 @@ class MaterialTest : PlacingTest() {
         var refuses = true
         onPlace { if (it is BlockMultiPlaceEvent && refuses) it.isCancelled = true }
         tick(STEP * 30)
-        assertTrue("refuses the block at" in said()!!)
+        assertTrue("does not allow the block at" in said()!!)
         assertEquals(1, contents()[Material.OAK_DOOR])
         refuses = false
         tick(600)

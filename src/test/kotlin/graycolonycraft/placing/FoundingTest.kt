@@ -171,7 +171,7 @@ class FoundingTest : HallTest() {
             "in the way" -> "You are in the way at 100, 70, -19."
             "other world" -> "This place is in another world."
             "not loaded" -> "This place is not loaded yet. Please try again."
-            else -> "The Town Hall cannot be put down: another plugin or a protected area refuses the block at 100, 70, -19."
+            else -> "The Town Hall cannot be put down: another plugin or a protected area does not allow the block at 100, 70, -19."
         }
         assertEquals("The Town Hall was not placed: $reason $NOTHING_TAKEN You can place it anywhere in your claim.", said())
         if (what == "not loaded") assertFalse(world.isChunkLoaded(5, -1))

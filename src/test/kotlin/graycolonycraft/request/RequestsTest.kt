@@ -144,11 +144,11 @@ internal class RequestsTest : HallTest() {
         // What the Town Hall lacks is another matter.
         fun shown() = page().filter { "Town Hall" !in it }
         var taught = 0
-        hint = Hint("Nobody has taught the Sawmill oak stairs. Click to teach it.") { taught++ }
+        hint = Hint("Nobody has taught the Sawmill to make oak stairs. Click to teach it.") { taught++ }
         val hut = colonies.buildingsOf(colonies.all().single()).single { it.type == Blueprints.BUILDERS_HUT.name }
         asked = listOf(Request("bread", 12, "Anna", hut), Request("oak_stairs", 2, "the pen"))
         assertTrue(ground.wanted.promise(hut, asked[0], 8) != null)
-        val stairs = "Oak stairs Missing: 2 For the pen Nobody has taught the Sawmill oak stairs. Click to teach it."
+        val stairs = "Oak stairs Missing: 2 For the pen Nobody has taught the Sawmill to make oak stairs. Click to teach it."
         assertEquals(listOf("Bread Missing: 4 For Anna", stairs, "Bread The Builder's Hut makes 8 For Anna"), shown())
         val slot = page().indexOf(stairs)
         player.simulateInventoryClick(player.openInventory, ClickType.LEFT, slot)

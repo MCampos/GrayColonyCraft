@@ -80,7 +80,7 @@ class WorkMenuTest : HallTest() {
         assertTrue(words("Farm, level 1").endsWith("$farmer works here ★☆☆☆☆ Stamina 1, Athletics 1 Click to choose somebody else"))
         click("Cookhouse, level 1")
         assertEquals(4, names().size)
-        assertTrue(words(farmer).startsWith("★☆☆☆☆ Adaptability 1, Knowledge 1 Farmer, in the Farm Right now: "), words(farmer))
+        assertTrue(words(farmer).startsWith("★☆☆☆☆ Adaptability 1, Knowledge 1 Farmer, in the Farm Right now $farmer "), words(farmer))
         assertTrue(words(farmer).endsWith("Click to send $farmer to the Cookhouse. The Farm will have one fewer worker. ${careful(farmer, "Adaptability")}"), words(farmer))
         click(farmer)
         assertEquals("$farmer now works in the Cookhouse.", answer())

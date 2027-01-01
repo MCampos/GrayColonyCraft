@@ -16,7 +16,7 @@ import kotlin.math.max
 
 /** Something that a colonist does instead of its work. As soon as it [wants], the work stops after its step and goes on afterwards. */
 internal interface Activity {
-    /** As in "the lumberjack waits: it sleeps". */
+    /** As in "the lumberjack waits: the lumberjack sleeps". */
     val what: String
 
     /** The one with the higher number goes first. */

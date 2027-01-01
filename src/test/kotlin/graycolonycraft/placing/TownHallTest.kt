@@ -140,7 +140,7 @@ class TownHallTest : HallTest() {
         finishHut()
         hutSpot.type = Material.AIR
         tick(STEP * 5)
-        assertEquals(waits("the chest of the Builder's Hut at 124, 70, -19 is gone. Put a chest there again"), drain().last())
+        assertEquals(waits("the chest of the Builder's Hut at 124, 70, -19 is gone. Put a new chest there"), drain().last())
         assertEquals(1, hallBlocks())
         hutSpot.type = Material.CHEST
         supplyHall()
@@ -336,7 +336,7 @@ class TownHallTest : HallTest() {
         assertEquals(listOf("Builder", "Lumberjack", "Colonist", "Colonist"), (2..5).map { menu[it]!!.second.first() })
         assertEquals(Material.OAK_LOG, menu[3]!!.first)
         // The place of its chest in this design is 1 to the left and at the front.
-        val reason = "the lumberjack waits: the chest at ${at.x - 1}, ${at.y}, ${at.z} is gone. Put a chest there again"
+        val reason = "the lumberjack waits: the chest at ${at.x - 1}, ${at.y}, ${at.z} is gone. Put a new chest there"
         assertEquals("Level: 1 Finished, $reason", text(menu, 10))
     }
 

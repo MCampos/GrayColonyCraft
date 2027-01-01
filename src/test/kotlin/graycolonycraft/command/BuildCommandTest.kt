@@ -344,7 +344,7 @@ class BuildCommandTest : HutTest() {
         orderHut()
         tick(STEP)
         assertEquals(
-            "The hut waits: another plugin or a protected area refuses the block at 100, 70, -19. $GOES_ON", said(),
+            "The hut waits: another plugin or a protected area does not allow the block at 100, 70, -19. $GOES_ON", said(),
         )
         tick(599)
         assertEquals(1, events)
@@ -370,7 +370,7 @@ class BuildCommandTest : HutTest() {
         tick(STEP * 24)
 
         assertEquals(
-            "The hut waits: another plugin or a protected area refuses the block at 100, 71, -18. $GOES_ON", said(),
+            "The hut waits: another plugin or a protected area does not allow the block at 100, 71, -18. $GOES_ON", said(),
         )
         assertEquals(Material.AIR, world.getBlockAt(100, 71, -18).type)
         assertEquals(Material.AIR, world.getBlockAt(100, 72, -18).type)
