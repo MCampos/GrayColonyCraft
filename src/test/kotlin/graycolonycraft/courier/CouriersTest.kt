@@ -1229,6 +1229,41 @@ internal class CouriersTest {
         assertEquals(here to 100 - here, counts(builders, Material.DIRT) to counts(other, Material.DIRT))
     }
 
+    @Test
+    fun `while the only builder is at a later order the courier still brings what the first one waits for, and nobody takes it out again`() {
+        val (first, second) = listOf(-40 to 30, -10 to 50).mapIndexed { i, (x, z) ->
+            val site = site(Blueprints.LUMBERJACKS_HUT, x, z)
+            storage.buildings -= site
+            site.copy(orderedAt = Instant.EPOCH.plusSeconds(1L + i)).also { storage.buildings += it }
+        }
+        begin(warehouse, hut, builders, first, second)
+        val builds = shared.builds
+        val cost = first.blueprint!!.let { design -> design.steps.filter { it !== design.core }.groupingBy { plain(it.item).type }.eachCount() }
+        val torch = Material.TORCH
+        // The blocks of the builder come out of the chest without him beside it, so nothing is compared here.
+        fun run(what: String, most: Int = 20000, done: () -> Boolean) {
+            repeat(most) { if (done()) return else { server.scheduler.performOneTick(); bodies.forEach { it.tick() } } }
+            assertTrue(done()) { "$what: ${builds.state(first)}; ${builds.state(second)}; ${stateOf(hut)}" }
+        }
+        (cost - torch).forEach { (type, count) -> give(builders, type, count) }
+        builds.resume()
+        run("the first waits") { "has no torch" in builds.state(first) }
+        (cost - torch).forEach { (type, count) -> give(builders, type, count) }
+        run("he is at the second") { builds.current(colony)!!.id == second.id }
+        val lacking = shared.goods.orders(world, colony)
+        assertEquals(listOf("the ${builds.title(second)}" to true, "the ${builds.title(first)}" to false), lacking.map { all -> all.single { it.item == "torch" }.let { it.who to it.isFirst } })
+        give(warehouse, torch, 2 * cost.getValue(torch))
+        var inside = 2 * cost.getValue(torch)
+        run("both stand") {
+            val now = counts(warehouse, torch)
+            assertTrue(now <= inside, "$now")
+            inside = now
+            assertEquals(0, shared.goods.toFetch(world, builders).sumOf { it.count("torch") })
+            builds.progress(colony).isEmpty()
+        }
+        assertEquals(0, counts(warehouse, torch) + counts(builders, torch))
+    }
+
     /** Nobody carries here and nobody builds, so all stays as it is reckoned. */
     @Test
     fun `what the orders lack is less by what is in the hut and in the builder's hands, and only once for all of them`() {

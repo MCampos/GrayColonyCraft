@@ -33,7 +33,7 @@ import java.util.UUID
 import java.util.logging.Handler
 import java.util.logging.LogRecord
 
-/** Colonies with several Builder's Huts. After each tick nothing may be there twice and nothing may be gone, and no two builders are at one building. */
+/** Colonies with one Builder's Hut or several. After each tick nothing may be there twice and nothing may be gone, and no two builders are at one building. */
 internal class SeveralBuildersTest {
     private inner class Carrier(val who: UUID?, override val hands: Hands?) : Builder {
         override val ticksOnTheWay = 0
@@ -41,11 +41,13 @@ internal class SeveralBuildersTest {
         private var released = false
 
         override fun goTo(place: BlockPosition, answer: (Boolean) -> Unit) {
+            walks++
             buildings.find { it.site.corner == place || place in cellsOf(it) }?.let { came.getOrPut(it.id) { LinkedHashSet() } += who }
             server.scheduler.runTaskLater(plugin, Runnable { if (!released) answer(true) }, 3)
         }
 
         override fun goToChest(chest: BlockPosition, building: Building, answer: (Boolean) -> Unit) {
+            walks++
             server.scheduler.runTaskLater(plugin, Runnable { if (!released) answer(true) }, 3)
         }
 
@@ -77,6 +79,9 @@ internal class SeveralBuildersTest {
     private val large = Blueprints.LUMBERJACKS_HUT
     private var created = 0L
     private var aside = 0
+
+    /** How often somebody was sent anywhere. */
+    private var walks = 0
     private val log = mutableListOf<Throwable>()
 
     /** All that a test has made, also what is gone since. */
@@ -250,22 +255,202 @@ internal class SeveralBuildersTest {
         until("all stand", 40000) { listOf(first, second, third).all(::isReady) }
     }
 
+    private val torch = Material.TORCH
+
+    /** All that the owner has read since the last time. */
+    private fun read() = generateSequence { player.nextMessage() }.toList()
+
+    private fun heldBy(hut: Building?) = heldNow()[hut?.id]
+
     @Test
-    fun `the only builder stays at the first order, whatever it waits for`() {
+    fun `the only builder leaves an order that waits for material, and comes back when that is there`() {
         val hut = hut(0)
         val (first, second) = List(2) { order(it) }
-        give(hut, cost - Material.TORCH)
+        give(hut, cost - torch)
         begin(listOf(hut), listOf(first, second))
-        until("it waits for the torch") { standingAt(first) == cost - Material.TORCH || "has no torch" in builds.state(first) }
-        give(hut, cost - Material.TORCH)
+        until("it waits for the torch") { "has no torch" in builds.state(first) }
+        // The next one cannot go on either, so he stays.
         tick(Orders.STANDSTILL * 3)
-        assertEquals(mapOf<UUID?, UUID>(hut.id to first.id), heldNow())
+        assertEquals(first.id, heldBy(hut))
         assertTrue(standingAt(second).isEmpty())
-        builds.orders.leavesWithOneHut = true
-        tick(Orders.STANDSTILL + 100)
-        assertEquals(mapOf<UUID?, UUID>(hut.id to second.id), heldNow())
-        give(hut, mapOf(Material.TORCH to 2 * cost.getValue(Material.TORCH)))
-        until("both stand", 40000) { isReady(first) && isReady(second) }
+        give(hut, cost - torch)
+        until("he goes to the second", 100) { heldBy(hut) == second.id }
+        tick(60)
+        assertTrue("waits: it could not go on for lack of torches, and meanwhile the builder is building the Lumberjack's Hut #2" in builds.state(first), builds.state(first))
+        val half = standingAt(first)
+        until("the second waits too") { "has no torch" in builds.state(second) }
+        assertEquals(half, standingAt(first))
+        give(hut, mapOf(torch to 2 * cost.getValue(torch)))
+        until("the first stands") { isReady(first) }
+        until("both stand") { isReady(second) }
+        until("all is back") { handsOf(hut).isBare }
+    }
+
+    @Test
+    fun `the only builder takes the first of the list that can go on, and finishes it before he looks again`() {
+        val hut = hut(0)
+        val orders = List(4) { order(it) }
+        give(hut, (cost - torch) * 3)
+        begin(listOf(hut), orders)
+        until("three are as far as they come") { orders.take(3).all { standingAt(it).isNotEmpty() } && "has no torch" in builds.state(orders[2]) }
+        assertTrue(standingAt(orders[3]).isEmpty())
+        give(hut, cost)
+        // There are torches for one. They are for the one that is first in the list, and nobody begins the last one with its things before.
+        until("the first stands") { isReady(orders[0]) }
+        assertTrue(orders.drop(1).none { (standingAt(it)[torch] ?: 0) > 0 })
+        give(hut, mapOf(torch to 3 * cost.getValue(torch)))
+        val done = mutableListOf<UUID>()
+        until("all stand", 40000) { orders.filter { isReady(it) && it.id !in done }.forEach { done += it.id }; done.size == 4 }
+        assertEquals(orders.map { it.id }, done)
+    }
+
+    @Test
+    fun `while no order can go on the only builder stands still, and the owner reads once what each of them lacks`() {
+        val hut = hut(0)
+        val orders = List(3) { order(it) }
+        give(hut, (cost - torch) * 2)
+        begin(listOf(hut), orders)
+        until("two wait for the torch") { orders.take(2).all { standingAt(it).isNotEmpty() } && "has no torch" in builds.state(orders[1]) }
+        tick(Orders.STANDSTILL * 2)
+        read()
+        val before = walks
+        val at = heldBy(hut)
+        tick(Orders.NOT_AGAIN * 2)
+        assertEquals(before, walks)
+        assertEquals(at, heldBy(hut))
+        assertEquals(emptyList<String>(), read())
+        assertTrue("for lack of torches" in builds.state(orders[0]), builds.state(orders[0]))
+        assertTrue("has no torch" in builds.state(orders[1]), builds.state(orders[1]))
+        assertTrue("for lack of " in builds.state(orders[2]), builds.state(orders[2]))
+    }
+
+    @Test
+    fun `one order alone is not left, whatever it waits for`() {
+        val hut = hut(0)
+        val only = order(0)
+        give(hut, cost - torch)
+        begin(listOf(hut), listOf(only))
+        until("it waits for the torch") { "has no torch" in builds.state(only) }
+        tick(Orders.STANDSTILL * 2)
+        val before = walks
+        tick(Orders.STANDSTILL * 4)
+        assertEquals(before, walks)
+        assertEquals(only.id, heldBy(hut))
+        give(hut, mapOf(torch to cost.getValue(torch)))
+        until("it stands", 2000) { isReady(only) }
+    }
+
+    @Test
+    fun `what an order lacks that the only builder has left is not used up by the next ones`() {
+        val hut = hut(0)
+        val orders = List(2) { order(it) }
+        give(hut, cost - torch)
+        begin(listOf(hut), orders)
+        until("it waits for the torch") { "has no torch" in builds.state(orders[0]) }
+        give(hut, cost - torch)
+        until("he is at the second") { standingAt(orders[1]).isNotEmpty() }
+        // Less than the first one needs for its next steps.
+        give(hut, mapOf(torch to 1))
+        until("the second waits") { "holds its torches for another building first" in builds.state(orders[1]) || (standingAt(orders[0])[torch] ?: 0) > 0 }
+        tick(Orders.STANDSTILL * 2)
+        assertEquals(0, standingAt(orders[1])[torch] ?: 0)
+        give(hut, mapOf(torch to 2 * cost.getValue(torch) - 1))
+        until("both stand", 40000) { orders.all(::isReady) }
+    }
+
+    @Test
+    fun `after a stop while the only builder is at a later order nothing is gone, and both are finished`() {
+        val hut = hut(0)
+        val orders = List(2) { order(it) }
+        give(hut, cost - torch)
+        begin(listOf(hut), orders)
+        until("it waits for the torch") { "has no torch" in builds.state(orders[0]) }
+        give(hut, cost - torch)
+        until("he is at the second, and carries") { standingAt(orders[1]).isNotEmpty() && !handsOf(hut).isEmpty }
+        val stood = orders.map(::standingAt)
+        restart()
+        check()
+        until("he is at the second again") { heldBy(hut) == orders[1].id }
+        assertEquals(stood[0], standingAt(orders[0]))
+        until("it goes on") { standingAt(orders[1]).values.sum() > stood[1].values.sum() }
+        give(hut, mapOf(torch to 2 * cost.getValue(torch)))
+        until("both stand", 40000) { orders.all(::isReady) }
+    }
+
+    @Test
+    fun `the next order begins in the tick in which one ends, and the builder brings nothing back in between`() {
+        val hut = hut(0)
+        val orders = List(3) { order(it) }
+        give(hut, cost * 3)
+        begin(listOf(hut), orders)
+        for ((now, next) in listOf(orders[0] to orders[1].id, orders[1] to orders[2].id)) {
+            repeat(40000) { if (heldBy(hut) == now.id) server.scheduler.performOneTick() }
+            assertEquals(next, heldBy(hut))
+            assertNull(builds.bringsBack(builds.postOf(workers(hut))!!))
+        }
+        assertNull(builds.cancel(colony))
+        until("nothing is left") { heldNow().isEmpty() }
+        assertTrue(read().none { "something else" in it })
+    }
+
+    @Test
+    fun `without a hut the builder goes to the first Builder's Hut at once, and nothing else begins before`() {
+        val hall = order(0)
+        val first = building(small, -30, -30)
+        begin(listOf(), listOf(hall), others = 1)
+        until("he is at the only order", 100) { heldBy(null) == hall.id }
+        until("it says what is missing", 200) { "this needs a finished Builder's Hut, and there is none" in builds.state(hall) }
+        service.add(first) {}
+        builds.close()
+        server.scheduler.cancelTasks(plugin)
+        service.untilStored(storage)
+        service.close()
+        load()
+        tick(60)
+        // It lacks everything itself.
+        assertEquals(first.id, heldBy(null))
+        tick(Orders.STANDSTILL * 3)
+        assertEquals(first.id, heldBy(null))
+        assertTrue("its chest has no " in builds.state(first), builds.state(first))
+        assertTrue("the builder is building the Builder's Hut first" in builds.state(hall), builds.state(hall))
+        give(first, costOf(small))
+        until("it is finished") { service.buildingsOf(colony).first { it.id == first.id }.isInUse }
+        give(first, cost)
+        until("the other one stands") { isReady(hall) }
+    }
+
+    @Test
+    fun `with nobody to build no order is left, and all of them say so`() {
+        val hut = hut(0)
+        val orders = List(2) { order(it) }
+        give(hut, cost * 2)
+        storage.buildings += hut
+        begin(listOf(), orders)
+        tick(Orders.STANDSTILL * 3)
+        assertEquals(orders[0].id, heldBy(hut))
+        assertEquals(0, came.size + walks)
+        assertTrue(orders.all { standingAt(it).isEmpty() })
+    }
+
+    @Test
+    fun `once the only builder is at a later order the owner says by its number what he cancels`() {
+        val hut = hut(0)
+        val orders = List(2) { order(it) }
+        give(hut, cost - torch)
+        begin(listOf(hut), orders)
+        until("it waits for the torch") { "has no torch" in builds.state(orders[0]) }
+        give(hut, cost - torch)
+        until("he is at the second") { standingAt(orders[1]).isNotEmpty() }
+        assertEquals(orders[1].id, builds.current(colony)!!.id)
+        assertEquals(orders[1].id, builds.paidFrom(world.blockAt(hut.site.at(small.core!!.cell)))!!.id)
+        val name = workers(hut).name
+        assertEquals("Type /colony build cancel and the number of the building: 1: Lumberjack's Hut #2 ($name is there) and 2: Lumberjack's Hut #1.", builds.cancel(colony))
+        assertEquals(2, builds.progress(colony).size)
+        assertNull(builds.cancel(colony, 2))
+        until("it is gone") { builds.progress(colony).size == 1 }
+        assertEquals(orders[1].id, heldBy(hut))
+        assertNull(builds.cancel(colony))
+        until("all are gone") { builds.progress(colony).isEmpty() }
     }
 
     @Test
@@ -405,7 +590,6 @@ internal class SeveralBuildersTest {
     @Test
     fun `a large order that was left for one thing gets the first of it, also while new orders come all the time`() {
         val huts = List(2, ::hut)
-        val torch = Material.TORCH
         val orders = MutableList(3) { order(it) }
         huts.forEach { give(it, (cost - torch) * 2) }
         begin(huts, orders)

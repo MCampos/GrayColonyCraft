@@ -217,8 +217,8 @@ class Builds internal constructor(
         return turn.find { rankOf(it) == 1 }?.orderedAt?.minus(500, ChronoUnit.MICROS) ?: timeOfOrder()
     }
 
-    /** The unfinished building that the builder is at, or that comes first. */
-    fun current(colony: Colony): Building? = inTurn(colony).firstOrNull()
+    /** The unfinished building that a builder is at, the first of them, or else the one that comes first. */
+    fun current(colony: Colony): Building? = orders.of(colony).firstOrNull()?.building
 
     /** Who is at [building], where the owner has several builders and could not know. */
     private fun builderOf(building: Building): Colonist? {
@@ -351,6 +351,7 @@ class Builds internal constructor(
         val core = coreOf(building)
         worldOf(building)?.let { world -> core?.let(world::blockAt) }?.takeIf { BuildingItem.blueprintOf(it) != null }?.let(::unmark)
         leaving[building] = ticksUntilWritten()
+        orders.look(colonyOf(building))
     }
 
     /**
@@ -390,6 +391,7 @@ class Builds internal constructor(
             if (wasAtWork) now.blueprint?.let { jobs[now.id] = newJob(now, colony, it).also(BuildJob::start) }
             tell(colony, if (result == StoreResult.FAILED) "This could not be saved, so the $title goes on. Please try again later." else DATABASE_OFF, NamedTextColor.RED)
         }
+        orders.look(colony)
         return null
     }
 
@@ -624,8 +626,8 @@ class Builds internal constructor(
     fun cancel(colony: Colony): String? = cancel(colony, null)
 
     /**
-     * With several builders the owner has to say which one: [number] is that of the last list that he has read, so that nothing else is ever cancelled because
-     * a building was finished meanwhile. The answer is the list when it takes one.
+     * When a builder may have gone to another building a moment ago, the owner has to say which one: [number] is that of the last list that he has read.
+     * So nothing else is ever cancelled because a building was left or finished meanwhile. The answer is the list when it takes one.
      */
     internal fun cancel(colony: Colony, number: Int?): String? {
         // A new place that is finished but has not taken over is no order any more, and can still be given up.
@@ -641,6 +643,7 @@ class Builds internal constructor(
         if (building.replaces != null) return callOff(building)
         if (building.isInUse) {
             stayAsItIs(building, colony)
+            orders.look(colony)
             return null
         }
         val title = title(building)
@@ -676,6 +679,7 @@ class Builds internal constructor(
                 tell(colony, message, NamedTextColor.RED)
             }
         }
+        orders.look(colony)
         return null
     }
 
@@ -766,8 +770,7 @@ class Builds internal constructor(
         val hut = withCore(block)?.takeIf(::isBuildersHut) ?: return null
         val colony = colonyOf(hut)
         val post = orders.postsOf(colony).find { it.hut?.id == hut.id }
-        val isAlone = orders.postsOf(colony).size == 1
-        if (!isAlone && post != null) orders.heldBy(post)?.takeIf { coreOf(it) != null }?.let { return it }
+        if (post != null) orders.heldBy(post)?.takeIf { coreOf(it) != null }?.let { return it }
         return inTurn(colony).find { it.id == hut.id || post != null && coreOf(it) != null }
     }
 
@@ -780,7 +783,7 @@ class Builds internal constructor(
     private fun supplyOf(world: World, building: Building): Supply {
         val colony = colonyOf(building)
         val turn = inTurn(colony)
-        val post = orders.holderOf(building, colony, turn) ?: return Supply.None(whyNobodyIsAt(building, colony, turn))
+        val post = orders.holderOf(building, colony) ?: return Supply.None(whyNobodyIsAt(building, colony, turn))
         // No step is put down or taken away without asking here before.
         missing.worksAt(building)
         return payerOf(world, building, post)
@@ -789,7 +792,10 @@ class Builds internal constructor(
     private fun whyNobodyIsAt(building: Building, colony: Colony, turn: List<Building>): String {
         val others = orders.of(colony, turn).filter { it.post != null && it.building.id != building.id }.map { "the ${title(it.building)}" }
         val now = if (others.size > 1) "the builders are building ${others.inOneList()}" else "the builder is building ${others.firstOrNull() ?: "something else"}"
-        return if (orders.wasLeft(building)) "it could not go on, and meanwhile $now" else "$now first"
+        if (!orders.wasLeft(building)) return "$now first"
+        // No more than the first one by its name: each new text is a message to the owner.
+        val lacks = orders.leftFor(building).let { all -> all.firstOrNull()?.let { " for lack of ${manyOf(it.key.key)}" + if (all.size > 1) " and more" else "" } }.orEmpty()
+        return "it could not go on$lacks, and meanwhile $now"
     }
 
     /** What the builder of [post] lacks for the next steps of [building], see [Orders]. */
@@ -807,7 +813,7 @@ class Builds internal constructor(
         val next = (List(dirt) { "dirt" } + missingItems(world, building)).take(Orders.AHEAD)
         val hands = loads.of(world, post)
         return next.groupingBy { it }.eachCount().filter { (item, count) -> hands.count(plain(item).type).let { it < count && it + store.count(item) < count } }
-            .mapTo(HashSet()) { (item, _) -> plain(item).type }
+            .mapTo(LinkedHashSet()) { (item, _) -> plain(item).type }
     }
 
     /** All that [building] still needs, its dirt too. Null: its place is not loaded. */
@@ -838,9 +844,6 @@ class Builds internal constructor(
      * builder fetches himself. What orders before this one need stays there, see [Orders.keptFrom].
      */
     private fun from(hut: Building, store: Store, building: Building, post: BuildPost): Supply.From {
-        if (orders.isByTheList(post.colony)) {
-            return Supply.From(store) { place, item -> place?.building?.id != hut.id && stores.carrier.brings(hut, item, 1) }
-        }
         val shared = SharedStore(store) { orders.keptFrom(post, building) }
         return Supply.From(shared, isKept = { store.count(it) > 0 }, givesUp = { orders.givenUpBy(post, building) }) { place, item ->
             if (place == null) store.count(item) == 0 && stores.carrier.brings(hut, item, 1)
@@ -911,6 +914,7 @@ class Builds internal constructor(
             val level = if (building.level > 1) " at level ${building.level}" else ""
             val rest = if (isRepair) leftAsItIs(building, blueprint, job?.givenUp.orEmpty()) else ""
             tell(colony, "Your ${title(building)} is ${if (isRepair) "repaired" else "finished$level"}.$rest", NamedTextColor.GREEN)
+            orders.look(colony)
         },
         old = if (building.isUpgraded) Blueprints.of(building.type, building.level - 1, building.style) else null,
         // A repair takes nothing away.

@@ -21,8 +21,7 @@ internal data class Order(val building: Building, val post: BuildPost?)
  * and keeps it until it is finished. Only when nothing has gone on there for [STANDSTILL] ticks without the owner, and another order can go on, he leaves it.
  * He comes back when he is free again and it can go on. So nobody walks to and fro, and no two are ever at one building.
  *
- * With one builder he is at the first order, whatever it waits for, see [leavesWithOneHut]. Nothing of this is stored: after a start it is found anew.
- * Server thread only.
+ * A builder who is alone goes by the same rule. Nothing of this is stored: after a start it is found anew. Server thread only.
  */
 internal class Orders(
     private val server: Server,
@@ -35,9 +34,6 @@ internal class Orders(
     private val needed: (Building) -> Map<Material, Int>?,
     private val handsOf: (BuildPost) -> Hands?,
 ) {
-    /** Whether a builder who is alone leaves an order that waits too. The order of the list is that of the owner, so he does not. */
-    var leavesWithOneHut = false
-
     /** What an order that was left, or passed over, was waiting for, and until when nobody tries it again. */
     private class Left(val short: MutableSet<Material>, val until: Int)
 
@@ -46,9 +42,6 @@ internal class Orders(
 
     /** By the id of the building. */
     private val left = HashMap<UUID, Left>()
-
-    /** The colonies that have had several builders since the start. */
-    private val several = HashSet<UUID>()
 
     /** By the id of the post: who worked there at the last look. */
     private val workers = HashMap<UUID, UUID>()
@@ -63,15 +56,16 @@ internal class Orders(
     /** Those with somebody. When nobody builds at all, the first one: then its order says so. */
     fun manned(colony: Colony): List<BuildPost> = postsOf(colony).let { all -> all.filter { it.worker != null }.ifEmpty { all.take(1) } }
 
-    /** Whether the one builder of [colony] goes by the list alone. */
-    fun isByTheList(colony: Colony): Boolean = isByTheList(manned(colony))
-
-    private fun isByTheList(posts: List<BuildPost>) = posts.size == 1 && !leavesWithOneHut
+    /** Whether there is one builder in [colony], who is at the first order of the list, and none was left or passed over. */
+    fun isByTheList(colony: Colony): Boolean {
+        val post = manned(colony).singleOrNull() ?: return false
+        val open = inTurn(colony).filter { it.id in jobs }
+        return held[post.id] == open.firstOrNull()?.id && open.none(::wasLeft)
+    }
 
     /** All orders of [colony]: first those that somebody is at, then the others, each in the order of the list. */
     fun of(colony: Colony, turn: List<Building> = inTurn(colony)): List<Order> {
         val posts = manned(colony)
-        if (isByTheList(posts)) return turn.mapIndexed { i, building -> Order(building, posts[0].takeIf { i == 0 }) }
         val (taken, open) = turn.map { Order(it, holderIn(posts, it)) }.partition { it.post != null }
         return taken + open
     }
@@ -79,55 +73,48 @@ internal class Orders(
     private fun holderIn(posts: List<BuildPost>, building: Building): BuildPost? = if (building.id !in jobs) null else posts.find { held[it.id] == building.id }
 
     /** Who is at [building]. Null: nobody, and nothing may be done there. */
-    fun holderOf(building: Building, colony: Colony, turn: List<Building> = inTurn(colony)): BuildPost? {
-        val posts = manned(colony)
-        if (!isByTheList(posts)) return holderIn(posts, building)
-        val first = turn.find { it.id in jobs }
-        if (first?.id != building.id) return null
-        // The others may have gone a moment ago.
-        if (held[posts[0].id] != first.id) look(colony)
-        return posts[0]
-    }
+    fun holderOf(building: Building, colony: Colony): BuildPost? = holderIn(manned(colony), building)
 
     /** What the builder of [post] is at. */
-    fun heldBy(post: BuildPost, turn: List<Building> = inTurn(post.colony)): Building? = turn.find { it.id in jobs && holderOf(it, post.colony, turn)?.id == post.id }
+    fun heldBy(post: BuildPost, turn: List<Building> = inTurn(post.colony)): Building? = manned(post.colony).let { posts -> turn.find { holderIn(posts, it)?.id == post.id } }
 
     /** Whether [building] waits for a builder who is at another one. */
     fun waits(building: Building, colony: Colony, turn: List<Building>): Boolean {
-        if (building !in turn) return false
-        if (isByTheList(manned(colony))) return turn.takeWhile { it.id != building.id }.any { it.id in jobs }
-        return turn.any { it.id in jobs } && holderOf(building, colony, turn) == null
+        return building in turn && turn.any { it.id in jobs } && holderOf(building, colony) == null
     }
 
-    /** Whether somebody has gone away from [building] because it waits for something. */
+    /** Whether somebody has gone away from [building], or passed it over, because it waits for something. */
     fun wasLeft(building: Building) = building.id in left
 
-    /** Gives each free builder something to do. Once a second for each colony. */
+    /** The material for which [building] was left or passed over, the first that was lacking first. */
+    fun leftFor(building: Building): List<Material> = left[building.id]?.short.orEmpty().toList()
+
+    /** Gives each free builder something to do. Once a second for each colony, and as soon as one has come free. */
     fun look(colony: Colony) {
         val posts = manned(colony)
         val open = inTurn(colony).filter { it.id in jobs }
-        if (!isByTheList(posts)) several += colony.id
         letGo(colony, posts, open)
-        if (isByTheList(posts)) {
-            val first = open.firstOrNull()
-            if (first == null) held.remove(posts[0].id) else if (held[posts[0].id] != first.id) give(posts[0], first)
-            return
-        }
         for (post in posts) {
             val now = open.find { it.id == held[post.id] }
             val free = open.filter { it.id !in held.values }
             if (now == null) {
                 give(post, free.find { canGoOn(post, it) } ?: free.firstOrNull() ?: continue)
+            } else if (post.hut == null && payerOfAll(free) != null && (isStuck(now) || lacking(post, now) == null)) {
+                jobs.getValue(now.id).changeBuilder()
+                give(post, payerOfAll(free)!!)
             } else if (isStuck(now)) {
                 val other = free.find { canGoOn(post, it) } ?: continue
                 val lacks = jobs.getValue(now.id).lacks?.let { plain(it.first).type }
-                left[now.id] = Left(listOfNotNull(lacks).toMutableSet(), if (lacks == null) server.currentTick + NOT_AGAIN else 0)
+                left[now.id] = Left(listOfNotNull(lacks).toCollection(LinkedHashSet()), if (lacks == null) server.currentTick + NOT_AGAIN else 0)
                 // Or he would be asked for there too.
                 jobs.getValue(now.id).changeBuilder()
                 give(post, other)
             }
         }
     }
+
+    /** The first Builder's Hut, without which nothing else can be paid. So nobody waits elsewhere for it, whatever it lacks itself. Null: not among them. */
+    private fun payerOfAll(free: List<Building>): Building? = free.find { it.type == Blueprints.BUILDERS_HUT.name && !it.isInUse }
 
     /** Posts that are gone or that nobody has any more keep no order, and a new builder is another body. */
     private fun letGo(colony: Colony, posts: List<BuildPost>, open: List<Building>) {
@@ -149,8 +136,8 @@ internal class Orders(
     private fun give(post: BuildPost, building: Building) {
         held[post.id] = building.id
         left.remove(building.id)
-        // While there is only one builder it makes no difference. With others the job may still have one of them.
-        if (post.colony.id in several) jobs.getValue(building.id).begin()
+        // The job may still have another builder, or know this one from before he was elsewhere.
+        jobs.getValue(building.id).begin()
     }
 
     private fun canGoOn(post: BuildPost, building: Building): Boolean {
@@ -158,7 +145,7 @@ internal class Orders(
         if (before != null && server.currentTick < before.until) return false
         val short = lacking(post, building) ?: return false
         // What comes of it from now on is kept for it, or orders that come later could use it up for ever.
-        if (short.isNotEmpty()) left.getOrPut(building.id) { Left(HashSet(), 0) }.short += short
+        if (short.isNotEmpty()) left.getOrPut(building.id) { Left(LinkedHashSet(), 0) }.short += short
         return short.isEmpty()
     }
 
@@ -173,7 +160,6 @@ internal class Orders(
      */
     fun keptFrom(post: BuildPost, building: Building): Map<Material, Int> {
         val posts = manned(post.colony)
-        if (isByTheList(posts)) return emptyMap()
         val kept = HashMap<Material, Int>()
         for (other in inTurn(post.colony).takeWhile { it.id != building.id }) {
             val holder = holderIn(posts, other)
@@ -194,11 +180,9 @@ internal class Orders(
         left[building.id]?.short ?: setOfNotNull(jobs[building.id]?.takeIf { isStuck(building) }?.lacks?.let { plain(it.first).type })
 
     /**
-     * What the builder of [post], who stands still at [building], gives back although he needs it there: an order before it waits for that. Null: there is
-     * only one builder, and he keeps what he has.
+     * What the builder of [post], who stands still at [building], gives back although he needs it there: an order before it waits for that.
      */
-    fun givenUpBy(post: BuildPost, building: Building): Set<Material>? {
-        if (isByTheList(manned(post.colony))) return null
+    fun givenUpBy(post: BuildPost, building: Building): Set<Material> {
         // He asks in the middle of a try, when it is not known yet what comes of it.
         if (!standsStill(building)) return emptySet()
         return inTurn(post.colony).takeWhile { it.id != building.id }.flatMapTo(HashSet()) { waitsFor(it) }
