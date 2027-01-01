@@ -16,6 +16,7 @@ import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.Inventory
 import java.util.UUID
 import java.util.logging.Level
 
@@ -88,7 +89,8 @@ internal class Talks(private val shared: Shared, private val pages: ShowsPeople)
         val player = talk.player
         // Who has left and come back is another object.
         if (server.getPlayer(player.uniqueId) !== player || player.isDead) return false
-        if ((player.openInventory.topInventory.holder as? PageMenu)?.about != talk.who.id) return false
+        val top: Inventory? = player.openInventory.topInventory
+        if ((top?.holder as? PageMenu)?.about != talk.who.id) return false
         val place = shared.people.personOf(talk.who)?.body?.location
         return place == null || place.world == player.world
     }

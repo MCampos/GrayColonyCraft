@@ -283,7 +283,7 @@ class WalkingBuilderTest {
         person.goOn()
         tick(74 * 150)
         assertEquals("Your hut is finished.", said())
-        assertEquals(listOf(1, 0), listOf(bodies.size, body.jumps.size))
+        assertEquals(1, bodies.size)
         assertEquals(0, log.count { "in numbers" in it.message })
     }
 

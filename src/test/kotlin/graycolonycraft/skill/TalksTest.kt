@@ -26,6 +26,7 @@ import org.bukkit.entity.LivingEntity
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -147,7 +148,11 @@ internal class TalksTest {
 
     private fun ticks(count: Int) = server.scheduler.performTicks(count.toLong())
     private fun click(by: PlayerMock = player, hand: EquipmentSlot = EquipmentSlot.HAND) = PlayerInteractEntityEvent(by, body.looks, hand).also(server.pluginManager::callEvent)
-    private fun pageOf(one: PlayerMock = player) = one.openInventory.topInventory.holder as? PageMenu
+    private fun pageOf(one: PlayerMock = player): PageMenu? {
+        val top: Inventory? = one.openInventory.topInventory
+        return top?.holder as? PageMenu
+    }
+
     private fun nameOf(item: ItemStack?) = item?.itemMeta?.let { it.displayName() ?: it.itemName() }?.let(PlainTextComponentSerializer.plainText()::serialize)
     private fun names(one: PlayerMock = player) = one.openInventory.topInventory.contents.mapNotNull(::nameOf)
     private fun isHeld() = people.personOf(who)!!.isHeld
@@ -192,7 +197,7 @@ internal class TalksTest {
 
     @Test
     fun `who has a building in the hand places it`() {
-        player.inventory.setItemInMainHand(BuildingItem.of(Blueprints.HUT))
+        player.inventory.setItemInMainHand(BuildingItem.of(Blueprints.BUILDERS_HUT))
         click()
         assertNull(pageOf())
         assertFalse(isHeld())
@@ -266,7 +271,10 @@ internal class TalksTest {
 
     @Test
     fun `many kinds go on a page of their own, which holds it too, and the way back to everybody does not`() {
-        goods = Material.entries.filter { it.isItem && !it.isLegacy && !it.isAir }.take(12).associateWith { 3 }
+        goods = listOf(
+            Material.STONE, Material.DIRT, Material.SAND, Material.GRAVEL, Material.COAL, Material.STRING,
+            Material.OAK_LOG, Material.OAK_PLANKS, Material.GLASS, Material.BRICKS, Material.BREAD, Material.APPLE,
+        ).associateWith { 3 }
         click()
         fun press(name: String) {
             val slot = player.openInventory.topInventory.contents.indexOfFirst { nameOf(it)?.startsWith(name) == true }
@@ -329,6 +337,7 @@ internal class TalksTest {
 
     @Test
     fun `on a ladder it does not sink`() {
+        body.at!!.add(0.0, 0.5, 0.0)
         world.getBlockAt(body.at!!).type = Material.LADDER
         body.onGround = false
         val here = body.location!!
