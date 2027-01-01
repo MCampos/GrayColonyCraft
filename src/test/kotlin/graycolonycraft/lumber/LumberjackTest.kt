@@ -18,6 +18,7 @@ import graycolonycraft.colony.untilStored
 import graycolonycraft.feature.HeardBlock
 import graycolonycraft.feature.LooseThings
 import graycolonycraft.feature.NOBODY
+import graycolonycraft.skill.NoLuck
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Axis
@@ -244,7 +245,7 @@ internal class LumberjackTest {
             storage.buildings += hut
             world.getBlockAt(hut.corner.x - 1, 70, 0).type = Material.CHEST
         }
-        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         startLumberjacks()
     }
 

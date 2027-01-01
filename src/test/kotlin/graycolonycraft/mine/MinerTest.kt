@@ -22,6 +22,7 @@ import graycolonycraft.life.Shelter
 import graycolonycraft.npc.Population
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
+import graycolonycraft.skill.NoLuck
 import kotlin.math.roundToInt
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
@@ -184,7 +185,7 @@ internal class MinerTest {
         }
         shaft = Shaft(world, mine.site)
         for (x in -6..-2) for (z in 2..6) for (y in 0..69) world.getBlockAt(x, y, z).setDrops(listOf(ItemStack.of(Material.COBBLESTONE)))
-        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         startWork()
     }
 

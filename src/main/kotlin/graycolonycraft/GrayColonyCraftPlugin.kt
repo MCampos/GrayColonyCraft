@@ -35,6 +35,7 @@ import graycolonycraft.placing.Placing
 import graycolonycraft.protection.protectClaims
 import graycolonycraft.skill.ToolLimit
 import graycolonycraft.skill.toolLimitOf
+import graycolonycraft.skill.toolsLastFor
 import graycolonycraft.storage.SqliteColonyStorage
 import org.bukkit.World
 import org.bukkit.plugin.IllegalPluginAccessException
@@ -148,7 +149,8 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         val building = colonies?.run { all().flatMap(::buildingsOf).find { it.corner == site.corner } }
         // His main skill goes for all his tools.
         fun limit() = people.colonistOf(person)?.let { colonies?.skills?.toolLimitOf(it, Tool.PICKAXE) } ?: ToolLimit.NONE
-        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true, ::limit) { act ->
+        fun lasting() = people.colonistOf(person)?.let { colonies?.skills?.toolsLastFor(it, bow = false) } ?: 1.0
+        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true, ::limit, ::lasting) { act ->
             people.colonistOf(person)?.let { colonies?.skills?.learns(it, act) }
         }
     }

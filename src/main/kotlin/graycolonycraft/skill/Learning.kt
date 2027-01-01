@@ -7,6 +7,7 @@ import graycolonycraft.feature.Features
 import graycolonycraft.mine.workingLevel
 import org.bukkit.Bukkit
 import java.util.UUID
+import kotlin.random.Random
 
 /**
  * The skills of all colonists of the running server, see [ColonyService.skills]. What is learnt counts at once and is stored within about a minute.
@@ -20,6 +21,9 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
 
     /** Hears of what somebody has learnt at work: how it was before, and how it is now. */
     internal var learnt: (who: Colonist, before: Skills, after: Skills) -> Unit = { _, _, _ -> }
+
+    /** Says at each use of a tool whether Unbreaking or the skill saves it, see [toolsLastFor]. */
+    internal var chance: Random = Random
 
     /** Who is not there any more has begun nothing. */
     fun of(who: Colonist): Skills = all[who.id] ?: NOBODY

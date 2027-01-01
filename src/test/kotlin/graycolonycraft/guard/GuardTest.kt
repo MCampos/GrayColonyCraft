@@ -57,6 +57,8 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.entity.CreeperMock
@@ -69,6 +71,7 @@ import java.util.UUID
 import java.util.function.Consumer
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.random.Random
 import org.bukkit.enchantments.Enchantment
 
 private const val UNARMED = "No weapon, so the guard can only raise the alarm"
@@ -655,6 +658,34 @@ internal class GuardTest {
         assertFalse(asksFor().any { it.item == "bow" })
         until("it has it") { bodyOf().held?.type == Material.BOW }
         assertFalse(asksFor().any { it.item == "bow" })
+    }
+
+    /** How often its [weapon] was used in a fight, and how many of these uses it has felt, when it is at level 99 in [good] only. */
+    private fun fights(weapon: Material, good: Skill): Pair<Int, Int> {
+        begin()
+        service.skills.set(guard, Skills(mapOf(good to pointsAt(99)), Skill.FOCUS, Skill.MANA))
+        service.skills.chance = Random(7)
+        put(ItemStack.of(weapon), ItemStack.of(Material.ARROW, 64))
+        fun used() = struck.size + shots
+        until("it has its weapon") { bodyOf().held?.type == weapon }
+        strength = 0.1
+        Foe(10.5, -10.5)
+        until("it has fought for a while") { used() >= 25 }
+        return used() to damageOf(guards.workOf(guard)!!.tool!!)
+    }
+
+    @ParameterizedTest
+    @CsvSource("STONE_SWORD, AGILITY", "BOW, STRENGTH")
+    fun `the skill of the other weapon does not save the one in its hand`(weapon: Material, good: Skill) {
+        val (used, felt) = fights(weapon, good)
+        assertEquals(used, felt)
+    }
+
+    @ParameterizedTest
+    @CsvSource("STONE_SWORD, STRENGTH", "BOW, AGILITY")
+    fun `a guard who is good with its weapon wears it less`(weapon: Material, good: Skill) {
+        val (used, felt) = fights(weapon, good)
+        assertTrue(felt in 1..<used, "$felt of $used")
     }
 
     @Test

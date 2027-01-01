@@ -108,4 +108,34 @@ internal class ToolsTest {
         assertEquals(forever, forever.worn())
         assertTrue(forever.isUsable)
     }
+
+    /** How many of 1500 uses [tool] has felt in hands in which it lasts so much longer. */
+    private fun feltBy(tool: ItemStack, lasting: Double): Int {
+        val random = Random(7)
+        return (1..1500).fold(tool) { now, _ -> now.worn(random, lasting)!! }.damage
+    }
+
+    @Test
+    fun `in skilled hands it feels fewer uses, and Unbreaking counts besides`() {
+        val plain = tool(Material.NETHERITE_PICKAXE)
+        assertEquals(1500, feltBy(plain, 1.0))
+        assertEquals(1250.0, feltBy(plain, 1.2).toDouble(), 60.0)
+        assertEquals(1000.0, feltBy(plain, 1.5).toDouble(), 75.0)
+        assertEquals(754.0, feltBy(plain, 1.99).toDouble(), 80.0)
+        val enchanted = tool(Material.NETHERITE_PICKAXE, 0, Enchantment.UNBREAKING to 1)
+        assertEquals(750.0, feltBy(enchanted, 1.0).toDouble(), 80.0)
+        assertEquals(500.0, feltBy(enchanted, 1.5).toDouble(), 75.0)
+    }
+
+    @Test
+    fun `without skill the dice fall as ever`() {
+        val (before, now) = Random(3) to Random(3)
+        var tool = tool(Material.DIAMOND_PICKAXE, 0, Enchantment.UNBREAKING to 2)
+        repeat(300) {
+            val feels = before.nextInt(3) == 0
+            val next = tool.worn(now, 1.0)!!
+            assertEquals(tool.damage + if (feels) 1 else 0, next.damage)
+            tool = next
+        }
+    }
 }
