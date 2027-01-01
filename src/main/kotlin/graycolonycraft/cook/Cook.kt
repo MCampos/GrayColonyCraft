@@ -32,9 +32,10 @@ import kotlin.math.ceil
 internal val FIRE = listOf(Material.COAL, Material.CHARCOAL)
 
 /**
- * The cook of one Cookhouse. For how long there are meals it counts over all of them, with what the [others] of the colony cook just now. It fetches out of its hut, else out of the store of the colony, puts it into the furnaces and smokers that stand in
- * its hut, and what the game has cooked there into its hut. What comes next follows from what is there and in its hands: after a stop it brings
- * home what it had in them and begins anew. An oven remembers what the cook has put in; one with other things in it is left alone. Server thread only.
+ * The cook of one Cookhouse. How many meals there are it counts over all Cookhouses of the colony, with what the [others] cook just now.
+ * It fetches out of its hut, else out of the store of the colony, puts it into the furnaces and smokers that stand in its hut, and what the game
+ * has cooked there into its hut. What comes next follows from what is there and in its hands: after a stop it brings home what it had in them and
+ * begins anew. An oven remembers what the cook has put in; one with other things in it is left alone. Server thread only.
  */
 internal class Cook(at: Workshop, private val shared: Shared, private val others: () -> Collection<Cook> = { emptyList() }) : Labourer(at) {
     /** Something that it fetches [takes] for, and [ends] at the [place] with them in its hands. */

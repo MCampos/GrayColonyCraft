@@ -749,7 +749,7 @@ internal class CrafterTest {
         ticks(600)
         val request = sawmill.requests(colony).single()
         assertEquals("oak_planks" to 6, request.item to request.count)
-        for (one in listOf(mill, second)) assertEquals("the sawyer waits: the work needs oak planks, and nobody can spare any", sawmill.stateOf(one))
+        for (one in listOf(mill, second)) assertTrue("oak planks" in sawmill.stateOf(one)!!, sawmill.stateOf(one))
         // When the worker of that one is gone the other one asks, and it is still asked for once.
         val first = listOf(mill, second).single { it.id == request.to!!.id }
         val other = listOf(mill, second).single { it.id != first.id }

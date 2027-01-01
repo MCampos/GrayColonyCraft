@@ -178,8 +178,8 @@ class RememberedBuildingsTest : HutTest() {
         assertEquals(
             listOf(
                 "Buildings:",
-                "- hut, level 1, at 100, 70, -17 in ${world.key}: finished",
-                "- hut, level 1, at 100, 70, -25 in ${world.key}: under construction, 3 of 74 steps",
+                "- hut #1, level 1, at 100, 70, -17 in ${world.key}: finished",
+                "- hut #2, level 1, at 100, 70, -25 in ${world.key}: under construction, 3 of 74 steps",
             ),
             lines,
         )
@@ -350,7 +350,7 @@ class RememberedBuildingsTest : HutTest() {
         restart { assertEquals(List(2) { BuildingState.UNDER_CONSTRUCTION }, stored().map { it.state }) }
         val events = countEvents()
         tick(STEP * 64)
-        assertEquals(listOf("Your hut is finished.", "Your hut is finished."), drain())
+        assertEquals(listOf("Your hut #1 is finished.", "Your hut #2 is finished."), drain())
         assertEquals(64, events.size)
         waitUntilStored(2)
     }

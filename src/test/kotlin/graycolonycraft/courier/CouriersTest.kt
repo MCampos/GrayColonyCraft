@@ -687,6 +687,7 @@ internal class CouriersTest {
         counted()
         until("all is there") { counts(nearer, Material.OAK_LOG) == 200 }
         assertEquals(0, counts(warehouse, Material.OAK_LOG))
+        boxes(nearer).forEach { it.clear() }
         boxes(nearer).forEach { it.fill() }
         give(mill, Material.OAK_LOG, 200)
         counted()
@@ -736,6 +737,42 @@ internal class CouriersTest {
         places(nearer).forEach { world.blockAt(it).type = Material.AIR }
         until("all is there") { counts(warehouse, Material.OAK_LOG) == 64 }
         assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `a look at Warehouses with hundreds of full chests`() {
+        // All but the last layer is of chests, and the barrel is one of them.
+        fun tall(layers: Int) = Blueprint(
+            WAREHOUSE, List(layers) { y -> List(4) { z -> if (y == 0 && z == 0) "BXXXXXXXXX" else "XXXXXXXXXX" } }, PIECES, title = "Warehouse", core = 'B', level = layers / 3,
+        )
+        Features.use(Features.standard - WarehouseFeature - CourierFeature + WarehouseWith((1..4).map { tall(3 * it) }) + Sheds + SmallHut)
+        val types = Material.entries.filter { it.isBlock && it.isItem && it.maxStackSize == 64 && it != Material.CHEST }.take(40)
+        begin(mill, warehouse, hut)
+        for (level in 1..4) {
+            val large = warehouse.copy(level = level)
+            stored { service.replace(large, it) }
+            places(large).forEachIndexed { i, place ->
+                if (world.blockAt(place).type.isAir) world.blockAt(place).type = Material.CHEST
+                inside(place)!!.fill(types[i % types.size])
+            }
+            val count = 120 * level
+            var at = 0L
+            fun took(what: () -> Unit): String {
+                repeat(5) { what() }
+                at = System.nanoTime()
+                repeat(5) { what() }
+                return "%.1f".format(java.util.Locale.ROOT, (System.nanoTime() - at) / 5e6)
+            }
+            fun look() = Survey(shared, world, colony, listOf(large), 0)
+            val survey = look()
+            val house = survey.all.first { it.building.type == WAREHOUSE }
+            assertEquals(count * 27 * 64, house.spare.values.sum())
+            assertEquals(0, house.empty)
+            val looks = took { look() }
+            val room = took { look().all.first { it.building.type == WAREHOUSE }.let { place -> assertEquals(0, types.count(place::hasRoom)) } }
+            val fetched = took { assertEquals(count / 40 * 27 * 64, shared.goods.toFetch(world, large).sumOf { it.count(types[3].key.key) }) }
+            println("COST $count full chests: survey $looks ms, with the question for 40 kinds $room ms, to fetch one kind $fetched ms")
+        }
     }
 
     // ---- What needs not be made, see Goods.notReady: only what a courier brings

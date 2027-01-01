@@ -1,6 +1,7 @@
 # Crafters: how a trade is added
 
-A trade is one kind of building with one worker who makes things when somebody asks for them. All that trades share lies in
+A trade is one kind of building with one worker who makes things when somebody asks for them. A colony can have several of them, each with its own
+recipes: two that know the same share the work, and only one of them asks for the material of a thing that is missing. All that trades share lies in
 `src/main/kotlin/graycolonycraft/craft/`; a new one needs a table and one line.
 
 ## What a new trade needs

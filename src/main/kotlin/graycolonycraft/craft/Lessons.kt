@@ -67,14 +67,15 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
             val head = "Workers here only make what you have taught them, and only when somebody needs it. The next level has room for twice as many recipes.".inLines()
             val more = MenuEntry(picture(Material.ARROW, "Page ${shown + 1} of ${pages.size}", listOf(line("Click for the next one", NamedTextColor.YELLOW)))) { shown = (shown + 1) % pages.size }
             listOf(MenuEntry(picture(trade.job.icon, "Taught: ${colonies.taughtIn(hut).size} of ${roomIn(now(hut) ?: hut)}", head))) +
-                pages[shown].map { entry(hut, it, it in wanted) } + more
+                pages[shown].map { entry(colony, hut, it, it in wanted) } + more
         })
     }
 
-    private fun entry(hut: Building, recipe: Recipe, isWanted: Boolean): MenuEntry {
+    private fun entry(colony: Colony, hut: Building, recipe: Recipe, isWanted: Boolean): MenuEntry {
+        val house = if (colonies.hasSeveral(colony, WAREHOUSE)) "the Warehouses" else "the Warehouse"
         val isTaught = recipe.key in colonies.taughtIn(hut)
         val from = recipe.needs.joinToString(" and ") { "${it.count} ${nameOf(it)}" }
-        val lines = "Makes ${recipe.makes} from $from".inLines() + recipe.precious?.let { "Uses up $it from ${if (colonies.hasSeveral(colonies.all().find { it.id == hut.colony }!!, WAREHOUSE)) "the Warehouses" else "the Warehouse"} and the huts" }.orEmpty().inLines().map { it.color(NamedTextColor.RED) } + listOfNotNull(
+        val lines = "Makes ${recipe.makes} from $from".inLines() + recipe.precious?.let { "Uses up $it from $house and the huts" }.orEmpty().inLines().map { it.color(NamedTextColor.RED) } + listOfNotNull(
             if (recipe.from > 1) line("From level ${recipe.from} on") else null,
             if (isWanted) line("Needed now", NamedTextColor.GOLD) else null,
             if (isTaught) line("Taught. Click to forget it", NamedTextColor.GREEN) else line("Not taught. Click to teach it", NamedTextColor.YELLOW),

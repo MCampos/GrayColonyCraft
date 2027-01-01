@@ -298,7 +298,9 @@ internal class HutSignTest : ClaimTest() {
         assertEquals("The Sawmill is damaged: 1 block is missing", news.first())
         assertEquals("Sawmill 1", linesOf(signOf(first)!!).first())
         val second = new("sawmill", z = -80).copy(createdAt = first.createdAt.plusSeconds(5))
-        stand(second)
+        for (x in 0..11) for (z in -14..-4) world.loadChunk(x, z)
+        put(second)
+        stored { colonies.add(second, it) }
         tick(1300)
         assertEquals(news, newsOf(first).filterNot { "working here" in it })
         assertEquals(listOf("Sawmill #1 1", "Sawmill #2 1"), listOf(first, second).map { linesOf(signOf(it)!!).first() })
