@@ -1171,6 +1171,36 @@ class MovesTest : HallTest() {
         assertTrue(drain().any { "is taken down." in it && "because" !in it })
     }
 
+    /** The walls are of the next level by then, and some of the roof is of the old one. */
+    @Test
+    fun `a Sawmill that is called off at step 136 of 212 of level 3 goes as a whole, and nobody reads that something of it is not his`() {
+        begin()
+        val (low, high) = design("sawmill", 2) to design("sawmill", 3)
+        val old = building(high, spot)
+        val new = building(low, there, old.id)
+        bothStand(old, new)
+        hutChest().clear()
+        add(old, new)
+        until("ordered") { row(new.id)!!.level == 3 }
+        fun stand() = high.steps.count { step -> step.parts.all { (cell, part) -> blockAt(new, cell).isOf(part) } }
+        raise(new, low, high, 0)
+        raise(new, low, high, 136 - stand())
+        assertEquals(136 to 212, stand() to high.steps.size)
+        val roof = low.parts.count { (cell, part) -> blockAt(new, cell).isOf(part) && high.parts[cell].let { it != null && it.block != part.block } }
+        assertEquals(14, roof)
+        val worth = worthAt(new, high, low)
+        hutChest().clear()
+        drain()
+        assertNull(builds.callOff(row(new.id)!!))
+        until("called off") { row(new.id)?.state == BuildingState.TAKEN_DOWN }
+        untilGone(new)
+        assertEquals(emptyList<Block>(), blocksIn(new, high))
+        assertEquals(worth, inHut())
+        val said = drain()
+        assertTrue("What stood at the other place of the Sawmill is taken down." in said, "$said")
+        assertTrue(said.none { TakingDown.CARRIES in it }, "$said")
+    }
+
     @Test
     fun `in the middle of each level of each kind that moves, in every style, all that stands is taken down`() {
         begin()
