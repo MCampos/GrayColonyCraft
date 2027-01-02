@@ -104,6 +104,7 @@ internal class Postboxes(private val shared: Shared) : Running, Listener, HasOwn
             missed -= box.id
             // Else it is tried again at a later look.
             if (result != StoreResult.STORED) return@remove
+            shared.worldOf(colony)?.let { forgetOrders(it, box) }
             plugin.logger.info("The $title ${box.id} of the colony ${colony.id} is gone, with $open open orders")
             val orders = if (open == 0) "" else " ${some(open, "open order")} ${if (open == 1) "has" else "have"} ended. What was on the way goes back to a Warehouse."
             colonies.tell(colony, plugin.server, text("Your $title is gone.$orders", NamedTextColor.YELLOW))

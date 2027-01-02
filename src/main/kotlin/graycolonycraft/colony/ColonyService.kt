@@ -21,9 +21,11 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -93,7 +95,13 @@ class ColonyService(
     private val orders = storage.loadOrders().mapValuesTo(HashMap()) { (_, all) -> all.map { Open(it.id, it.item, it.left) }.toMutableList() }
 
     /** An order as it is now. [cancels] are on their way to the storage, and while there is one nobody brings any more. */
-    private class Open(val id: UUID, val item: String, var left: Int, var cancels: Int = 0)
+    private class Open(val id: UUID, val item: String, var left: Int, var cancels: Int = 0) {
+        /** What the storage has instead of [left]: never less, see [brought]. */
+        var stored = left
+
+        /** In ticks: when [left] has changed, or storing it was tried. */
+        var changedAt = 0
+    }
 
     /** What the owner has switched and is on its way to the storage, the oldest first: the id of the building, and whether it is on. */
     private val switches = mutableListOf<Pair<UUID, Boolean>>()
@@ -663,17 +671,65 @@ class ColonyService(
     }
 
     /**
-     * [number] pieces of [order] lie in [building] now and are no longer to come; with the last one the order is gone. That counts at once and stays so until
-     * the server stops, also when it cannot be stored: nobody brings the same twice. Nothing when the order is gone already.
+     * [number] pieces of [order] lie in [building] since the tick [now] and are no longer to come. That counts at once and stays so until the server stops, also
+     * when it cannot be stored: nobody brings the same twice. Nothing when the order is gone already.
+     *
+     * It is stored only by [storeBrought], when the pieces are on the disk too: after a crash they may not be there, and then they are still to come. Until
+     * then the caller keeps what is [leftIn] the building in the same place as the pieces.
      */
-    fun brought(building: Building, order: PostOrder, number: Int) {
+    fun brought(building: Building, order: PostOrder, number: Int, now: Int) {
         require(number > 0) { "$number of ${order.item}" }
         val open = openOf(building, order)?.takeIf { it.left > 0 } ?: return
         open.left = maxOf(0, open.left - number)
-        // The whole number and not the difference, so that the next time makes good what could not be stored this time.
-        val left = open.left
-        write("What was brought of the order ${order.id} to the ${building.type} ${building.id}", { storage.leave(order.id, left) }) { result ->
-            if (left == 0 && result == StoreResult.STORED) close(building, order)
+        open.changedAt = now
+    }
+
+    /** What is still to come of each order for [building], by its id. Also of those of which all has come, until that is stored. */
+    internal fun leftIn(building: Building): Map<UUID, Int> = orders[building.id].orEmpty().associate { it.id to it.left }
+
+    /**
+     * Stores what was [brought] to the buildings that are [there] and has not changed for [ticks]: by now it is on the disk. With its last piece an order is gone.
+     * What cannot be stored is tried again as long after that. The answer is how many writes that takes; each calls [done] on the storage thread when it is stored.
+     */
+    internal fun storeBrought(now: Int, ticks: Int, done: () -> Unit = {}, there: (Building) -> Boolean): Int {
+        var writes = 0
+        for (building in buildings.filter { it.id in orders && there(it) }) {
+            val some = orders.getValue(building.id).filter { it.left != it.stored && now - it.changedAt >= ticks }.onEach { it.changedAt = now }.associateWith { it.left }
+            if (some.isEmpty()) continue
+            writes++
+            write("What was brought to the ${building.type} ${building.id}", { some.forEach { (open, left) -> storage.leave(open.id, left) }; done() }) { result ->
+                if (result != StoreResult.STORED) return@write
+                some.forEach { (open, left) -> open.stored = left }
+                orders[building.id]?.removeAll { it.left == 0 && it.stored == 0 }
+            }
+        }
+        return writes
+    }
+
+    /** As [storeBrought], all of it, and waits until it is stored, for [limit] at most. False: it is not, or nobody knows. */
+    internal fun hasStoredBrought(now: Int, limit: Duration = Duration.ofSeconds(10), there: (Building) -> Boolean): Boolean {
+        val stored = AtomicInteger()
+        val writes = storeBrought(now, 0, { stored.incrementAndGet() }, there)
+        if (writes == 0) return true
+        if (storageThread.isShutdown) return false
+        val end = CountDownLatch(1)
+        storageThread.execute(end::countDown)
+        return end.await(limit.toMillis(), TimeUnit.MILLISECONDS) && stored.get() == writes
+    }
+
+    /**
+     * After a crash: [building] is as it was when this was [left] of its orders, by their ids. One that is not in there had got nothing since it was stored the
+     * last time. Of what had come, [gone] was taken out again, by the items.
+     */
+    internal fun isAsItWas(building: Building, left: Map<UUID, Int>, gone: Map<String, Int>, now: Int) {
+        val rest = HashMap(gone)
+        // The newest first: it was filled last.
+        for (open in orders[building.id].orEmpty().reversed()) {
+            val before = minOf(left[open.id] ?: open.stored, open.stored)
+            val again = minOf(rest[open.item] ?: 0, open.stored - before)
+            rest.merge(open.item, -again, Int::plus)
+            open.left = before + again
+            open.changedAt = now
         }
     }
 

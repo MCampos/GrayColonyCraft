@@ -26,7 +26,7 @@ internal const val LONGEST = 60_000
 private const val OF_ALL = 10
 
 /** In ticks. What the server was told to save is on the disk by then. */
-private const val WRITTEN_AFTER = 200
+internal const val WRITTEN_AFTER = 200
 
 /** In ticks. */
 private const val FULL_AGAIN = 1200
