@@ -9,6 +9,7 @@ import graycolonycraft.building.changedOver
 import graycolonycraft.building.posts
 import graycolonycraft.feature.Features
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.road.RoadList
 import graycolonycraft.skill.Learning
 import graycolonycraft.skill.Skills
 import graycolonycraft.skill.skillsFor
@@ -84,6 +85,9 @@ class ColonyService(
 
     /** Who may do what in which colony. */
     val friends = Friends(storage, ::write)
+
+    /** The roads of all colonies. */
+    val roads = RoadList(storage, logger, ::write)
 
     /** By the id of the building, the oldest first. */
     private val orders = storage.loadOrders().mapValuesTo(HashMap()) { (_, all) -> all.map { Open(it.id, it.item, it.left) }.toMutableList() }

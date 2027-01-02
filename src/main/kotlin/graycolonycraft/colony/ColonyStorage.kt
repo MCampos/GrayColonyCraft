@@ -1,6 +1,8 @@
 package graycolonycraft.colony
 
 import graycolonycraft.building.Building
+import graycolonycraft.road.Road
+import graycolonycraft.road.StoredRoads
 import graycolonycraft.skill.Skills
 import java.time.Instant
 import java.util.UUID
@@ -151,4 +153,16 @@ interface ColonyStorage : AutoCloseable {
 
     /** Null: it is as at first again. The [colony] with this id must be stored. Throws like [create]. */
     fun setRight(colony: UUID, of: RightOfRank, allowed: Boolean?)
+
+    /** The roads of all colonies, the oldest first. What this version cannot read is left out and stays as it is stored. */
+    fun loadRoads(): StoredRoads
+
+    /** With all its points, or nothing. Its colony must be stored. Throws like [create], as the next two do. */
+    fun add(road: Road)
+
+    /** Stores the kinds, the state and the time of the order of [road]. Its place never changes. Nothing when it is not stored. */
+    fun update(road: Road)
+
+    /** Its points go too. */
+    fun remove(road: Road)
 }

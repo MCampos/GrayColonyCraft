@@ -4,6 +4,8 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
 import graycolonycraft.building.changedOver
+import graycolonycraft.road.Road
+import graycolonycraft.road.StoredRoads
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -60,6 +62,11 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     val buildings = CopyOnWriteArrayList<Building>()
 
     override fun loadAll() = stored.toList()
+    val roads = CopyOnWriteArrayList<Road>()
+    override fun loadRoads() = StoredRoads(roads.toList(), 0)
+    override fun add(road: Road) = late().run { roads += road }
+    override fun update(road: Road) = late().run { roads.replaceAll { if (it.id == road.id) road else it } }
+    override fun remove(road: Road) = late().run { roads.removeAll { it.id == road.id }; Unit }
     val colonists = CopyOnWriteArrayList<Colonist>()
 
     override fun loadBuildings() = buildings.toList()

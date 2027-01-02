@@ -136,8 +136,8 @@ class RankStorageTest {
         }
         sql {
             it.execute("PRAGMA foreign_keys = ON")
-            it.execute("INSERT INTO road VALUES ('r', '${home.id}', 'minecraft:overworld', 'gravel', NULL, 3, 'planned', 1, 1)")
-            it.execute("INSERT INTO road_point VALUES ('r', 0, 1, 2, 3)")
+            it.execute("INSERT INTO road VALUES ('r', '${home.id}', 'minecraft:overworld', 'gravel', NULL, 3, 'FINISHED', 1, 1)")
+            it.execute("INSERT INTO road_point VALUES ('r', 0, 1, 2, 3, 'way')")
             it.execute("DELETE FROM colony WHERE id = '${home.id}'")
         }
         open { assertEquals(setOf(other.id), it.loadMembers().keys) }
