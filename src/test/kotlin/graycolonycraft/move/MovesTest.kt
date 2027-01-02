@@ -1622,7 +1622,7 @@ class MovesTest : HallTest() {
         tick(600)
         assertEquals(1 to BuildingState.FINISHED, row(old.id)!!.run { level to state })
         assertNull(colonies.settingIn(row(old.id)!!, "goes_up_to"))
-        assertTrue(drain().any { it == "The Warehouse no longer goes up by itself, because it was cancelleds upgrade." })
+        assertTrue(drain().any { it == "The Warehouse no longer goes up by itself, because its upgrade was cancelled." })
 
         moves().goesUp(row(old.id)!!, 2)
         moves().menuOf(row(old.id)!!).last().click!!(player)

@@ -93,9 +93,10 @@ internal class Claims(private val plugin: Plugin, private val colonies: ColonySe
     }
 
     private fun may(player: Player, land: Colony, right: Right): Boolean {
-        // What a colony does by itself has nothing to do with what the player may in whose name it is done: all on its own land, and nothing on another one.
-        val own = OwnWork.colony
-        return (if (own != null) own == land.id else colonies.friends.may(player.uniqueId, right, land)) || player.hasPermission(BYPASS)
+        // What a colony does by itself has nothing to do with what the player may in whose name it is done, not even an admin: all on its own land, and nothing on
+        // another one.
+        OwnWork.colony?.let { return it == land.id }
+        return colonies.friends.may(player.uniqueId, right, land) || player.hasPermission(BYPASS)
     }
 
     /**

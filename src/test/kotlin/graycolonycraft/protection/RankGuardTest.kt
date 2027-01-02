@@ -242,7 +242,8 @@ class RankGuardTest : ClaimTest() {
         refused(BlockBreakEvent(inside, stranger))
         OwnWork.of(alpha.id) { allowed(BlockBreakEvent(inside, stranger)) }
         refused(BlockBreakEvent(inside, stranger), "when the work is over")
-        OwnWork.of(UUID.randomUUID()) { refused(BlockBreakEvent(inside, player), "by the people of another colony") }
+        player.isOp = true
+        OwnWork.of(UUID.randomUUID()) { refused(BlockBreakEvent(inside, player), "by the people of another colony, also for an admin") }
         runCatching { OwnWork.of(alpha.id) { error("made up") } }
         assertEquals(null, OwnWork.colony)
     }
