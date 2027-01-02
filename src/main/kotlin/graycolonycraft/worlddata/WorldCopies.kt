@@ -204,6 +204,13 @@ internal class WorldCopies(
         }
     }
 
+    /** Saves all of [world] now, and has the copy of it when this is done. For a plugin that is off: it does not hear of saves any more. */
+    fun saveAll(world: World) {
+        saved(world)
+        world.save(true)
+        kept[world.uid]?.let { write(it, LAST_LOOK) }
+    }
+
     private fun lookLater(one: Kept, wait: Long) {
         // The server thread comes here too, and the last saves of a server that stops are after the end of the writer.
         if (writer.isShutdown) return

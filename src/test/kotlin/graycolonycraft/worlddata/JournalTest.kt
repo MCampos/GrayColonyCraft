@@ -41,6 +41,7 @@ class JournalTest {
     private lateinit var world: WorldMock
     private lateinit var journal: Journal
     private val log = mutableListOf<String>()
+    private var onSave: (Boolean) -> Unit = {}
 
     /** Three barrels, each in a chunk of its own, and as many pieces of ground and of wall. */
     private val barrels = listOf(3, 40, 75).map { Triple(it, 5, 8) }
@@ -58,7 +59,9 @@ class JournalTest {
             override fun flush() = Unit
             override fun close() = Unit
         })
-        world = WorldMock(Material.GRASS_BLOCK, 4).also { it.name = "land"; server.addWorld(it) }
+        world = object : WorldMock(Material.GRASS_BLOCK, 4) {
+            override fun save(flush: Boolean) = onSave(flush)
+        }.also { it.name = "land"; server.addWorld(it) }
         barrels.forEach { (x, y, z) -> world.getBlockAt(x, y, z).type = Material.BARREL }
         journal = Journal.begin(world, 12_000)
     }
@@ -85,7 +88,7 @@ class JournalTest {
     private fun worldNow(): ByteArray = Entries.of(world.persistentDataContainer)
 
     /** The server starts with this on its disk. */
-    private fun startWith(data: ByteArray, pages: List<Page>): Boolean {
+    private fun startWith(data: ByteArray, pages: List<Page>) {
         world.persistentDataContainer.keys.toList().forEach(world.persistentDataContainer::remove)
         Entries.putInto(world.persistentDataContainer, data)
         pages.forEachIndexed { i, page ->
@@ -97,7 +100,7 @@ class JournalTest {
                 if (page.lines == null) remove(LINES) else write(LINES, page.lines)
             }
         }
-        return AfterCrash(plugin, world, listOf(Claim(world.key.toString(), 2, 0, 5))).run()
+        AfterCrash(plugin, world, listOf(Claim(world.key.toString(), 2, 0, 5))).run()
     }
 
     private fun worth(type: Material, count: Int) = if (type == Material.OAK_LOG) count * LOG else if (type == Material.OAK_PLANKS) count else 0
@@ -196,9 +199,9 @@ class JournalTest {
     @Test
     fun `nothing is ever there twice when they build, make things and hand them over`() = crashes(Act.DIG)
 
-    /** The server saves everything when it stops, and may be killed while it does. */
+    /** All is saved when the server stops, and it may be killed while it does. Only a world whose chunks are all on the disk may say that it has ended. */
     @Test
-    fun `a stop that is broken off doubles nothing, and after a whole one no chunk is looked through`() {
+    fun `a stop that is broken off at any moment loses and doubles nothing`() {
         barrel(0).addItem(ItemStack.of(Material.OAK_LOG, 50))
         val who = hands(UUID(1, 1))
         journal.save()
@@ -206,18 +209,76 @@ class JournalTest {
         who.takeOutOf(store(0), "oak_log", 50)
         who.putInto(store(1), Material.OAK_LOG, 30)
         who.saveTo(world, UUID(1, 1))
-        Journal.endAll()
-        val after = barrels.indices.map(::pageOf)
-        val data = worldNow()
-        for (a in listOf(before, after)) for (b in listOf(before, after)) {
-            startWith(data, listOf(a[0], b[1], after[2]))
-            assertEquals(50 * LOG, all())
+        val saves = mutableListOf<Pair<ByteArray, List<Page>>>()
+        onSave = { flush ->
+            assertTrue(flush)
             assertFalse(world.persistentDataContainer.has(ENDED))
+            saves += worldNow() to barrels.indices.map(::pageOf)
+        }
+        Journal.endAll()
+        onSave = {}
+        assertTrue(world.persistentDataContainer.has(ENDED))
+        val data = worldNow()
+        val (during, after) = saves.single()
+        for (a in listOf(before, after)) for (b in listOf(before, after)) {
+            startWith(during, listOf(a[0], b[1], after[2]))
+            assertEquals(50 * LOG, all())
         }
         startWith(data, after)
+        assertFalse(world.persistentDataContainer.has(ENDED))
+        assertEquals(50 * LOG, all())
         assertEquals(20 * LOG, inHands())
         assertEquals(20, Hands.takeFrom(world, UUID(1, 1))!!.count(Material.OAK_LOG))
         assertNull(Hands.takeFrom(world, UUID(1, 1)))
+    }
+
+    /** A stop after which the lines and the hands still tell of places in two chunks. */
+    private fun stopWithPlaces() {
+        barrel(0).addItem(ItemStack.of(Material.OAK_LOG, 50))
+        val who = hands(UUID(1, 1))
+        who.takeOutOf(store(0), "oak_log", 50)
+        who.putInto(store(1), Material.OAK_LOG, 30)
+        who.make(mapOf(Material.OAK_LOG to 5), Material.OAK_PLANKS, 5 * LOG)
+        who.saveTo(world, UUID(1, 1))
+        Journal.endAll()
+        assertTrue(world.persistentDataContainer.has(LINES))
+        assertTrue(Hands.lotsIn(world.persistentDataContainer, world, UUID(1, 1)).all { lot -> lot.pieces.all { it.at != null } })
+        barrels.indices.forEach { assertTrue(world.unloadChunk(chunk(it))) }
+    }
+
+    private fun start() = AfterCrash(plugin, world, listOf(Claim(world.key.toString(), 2, 0, 5))).run()
+
+    @Test
+    fun `after a clean stop no chunk is loaded, and everybody has what he had`() {
+        stopWithPlaces()
+        start()
+        assertEquals(0, world.loadedChunks.size)
+        assertEquals(20 * LOG, inHands())
+        assertEquals(50 * LOG, all())
+        // And a crash later on finds everything as the stop has left it.
+        journal = Journal.begin(world, 12_000)
+        journal.save()
+        start()
+        assertEquals(50 * LOG, all())
+        assertEquals(20 * LOG, inHands())
+    }
+
+    @Test
+    fun `a world that could not be saved at the stop has not ended`() {
+        onSave = { error("the disk is full") }
+        Journal.endAll()
+        assertFalse(world.persistentDataContainer.has(ENDED))
+    }
+
+    /** Before the first save with these numbers nobody has done anything that a chunk could know of. */
+    @Test
+    fun `a world from before all this loads no chunk either`() {
+        world.persistentDataContainer.set(key("hands_${UUID(1, 1)}"), PersistentDataType.STRING, "OAK_LOG=7")
+        barrels.indices.forEach { assertTrue(world.unloadChunk(chunk(it))) }
+        start()
+        assertEquals(0, world.loadedChunks.size)
+        assertTrue(world.persistentDataContainer.has(NUMBER))
+        assertEquals(7, Hands.takeFrom(world, UUID(1, 1))!!.count(Material.OAK_LOG))
     }
 
     private fun key(name: String) = NamespacedKey(NAMESPACE, name)
@@ -308,11 +369,10 @@ class JournalTest {
     fun `a world that was unloaded and saved has ended, and one whose unloading was called off has not`() {
         journal.save()
         assertFalse(world.persistentDataContainer.has(ENDED))
-        journal.isEnding = true
-        journal.save()
+        assertFalse(journal.goesOn())
+        journal.end { it.save(true) }
         assertTrue(world.persistentDataContainer.has(ENDED))
-        journal.isEnding = false
-        journal.save()
+        assertTrue(journal.goesOn())
         assertFalse(world.persistentDataContainer.has(ENDED))
     }
 

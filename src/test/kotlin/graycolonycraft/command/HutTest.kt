@@ -78,7 +78,10 @@ abstract class HutTest {
         lookFrom(100, 70, -21, 0f)
     }
 
-    protected open fun newWorld(): WorldMock = server.addSimpleWorld("world")
+    /** MockBukkit cannot save a world, and leaves a test out without a word when somebody wants it to. */
+    protected open fun newWorld(): WorldMock = object : WorldMock() {
+        override fun save(flush: Boolean) = Unit
+    }.also { it.name = "world"; server.addWorld(it) }
 
     protected open fun newPlayer(name: String): PlayerMock = server.addPlayer(name)
 

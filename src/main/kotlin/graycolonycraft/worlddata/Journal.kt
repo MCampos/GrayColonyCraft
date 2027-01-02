@@ -10,12 +10,13 @@ import org.bukkit.World
 import org.bukkit.persistence.PersistentDataContainer
 import org.bukkit.persistence.PersistentDataType
 import java.util.UUID
+import java.util.logging.Level
 
 /** Worlds and chunks have all of these: never change them. In both the number of the last change, and lines about the last ones. */
 internal val NUMBER = NamespacedKey(NAMESPACE, "carried_number")
 internal val LINES = NamespacedKey(NAMESPACE, "carried_lines")
 
-/** In the data of a world that was saved after everybody had put down what he was doing: nothing in it has changed since. */
+/** In the data of a world whose chunks are all on the disk as they are, and nothing in them changes any more: see [Journal.end]. */
 internal val ENDED = NamespacedKey(NAMESPACE, "carried_ended")
 
 /** In bytes. Longer than this it gets only until the whole world is saved, see [Journal.isFull]. Nothing is left out before that. */
@@ -299,21 +300,38 @@ internal class Journal(private val world: World, private val keeps: Int) {
         // Without a change the world stays as it is, and the server need not write it.
         if (number != lastSave || !data.has(NUMBER)) data.set(NUMBER, PersistentDataType.LONG, number)
         lastSave = number
-        if (isEnding) data.set(ENDED, PersistentDataType.BYTE, 1)
         pages.values.removeIf { it.isEmpty() || now - it.last().since > keeps }
     }
 
     /** The next save is the last one: everybody has put down what he was doing, and nobody does anything any more. */
     var isEnding = false
-        set(value) {
-            field = value
-            if (!value) world.persistentDataContainer.remove(ENDED)
-        }
 
-    /** For a server that stops: it saves everything after this. */
-    fun end() {
-        isEnding = true
+    private var hasEnded = false
+
+    /**
+     * For a world that the server saves for the last time after this. First [saveAll] has to bring it to the disk with all its chunks, and only then the
+     * data of the world say that it has ended. So when they say that on the disk, all chunks are there too, wherever the server was broken off.
+     */
+    fun end(saveAll: (World) -> Unit) {
+        isEnding = false
         save()
+        try {
+            saveAll(world)
+        } catch (e: Exception) {
+            // The next start compares everything.
+            return Bukkit.getLogger().log(Level.WARNING, "[GrayColonyCraft] The world $name could not be saved before its end", e)
+        }
+        world.persistentDataContainer.set(ENDED, PersistentDataType.BYTE, 1)
+        hasEnded = true
+    }
+
+    /** The world is still here: its end was called off. True: the disk may say that it has ended, so save it at once. */
+    fun goesOn(): Boolean {
+        isEnding = false
+        if (!hasEnded) return false
+        world.persistentDataContainer.remove(ENDED)
+        hasEnded = false
+        return true
     }
 
     companion object {
@@ -330,8 +348,8 @@ internal class Journal(private val world: World, private val keeps: Int) {
 
         fun begin(world: World, keeps: Int) = Journal(world, keeps).also { all[world.key.toString()] = it }
 
-        fun endAll() {
-            all.values.forEach { it.end() }
+        fun endAll(saveAll: (World) -> Unit = { it.save(true) }) {
+            all.values.forEach { it.end(saveAll) }
             all.clear()
         }
     }
