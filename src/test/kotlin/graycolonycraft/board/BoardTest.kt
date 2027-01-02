@@ -14,6 +14,7 @@ import graycolonycraft.building.designs.backSignsOf
 import graycolonycraft.building.designs.frontSignsOf
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.StoreResult
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Features
@@ -122,6 +123,18 @@ internal class BoardTest : HallTest() {
         return Mood.entries.find { it.colour == (at(cell).state as Sign).getSide(Side.FRONT).line(0).color() }
     }
 
+    /** Nobody eats [item] any more. Ends when that is stored, whatever else the owner is told meanwhile. */
+    private fun keepFood(item: String) {
+        var stored: StoreResult? = null
+        colonies.keepFood(colony(), item, true) { stored = it }
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (stored == null && System.nanoTime() < deadline) {
+            tick(1)
+            Thread.sleep(2)
+        }
+        assertEquals(StoreResult.STORED, stored)
+    }
+
     private fun change(who: Int, change: (graycolonycraft.colony.Life) -> graycolonycraft.colony.Life) = colonies.change(colonies.colonistsOf(colony())[who], change)
 
     @Test
@@ -184,12 +197,12 @@ internal class BoardTest : HallTest() {
         barrel.inventory.addItem(ItemStack.of(Material.COOKED_BEEF), ItemStack.of(Material.COOKED_COD), ItemStack.of(Material.CARROT))
         look()
         assertEquals("No sweets", front("Food")[1])
-        colonies.keepFood(colony(), "cooked_beef", true) { player.sendMessage(text("stored")) }
-        next(player)
-        colonies.keepFood(colony(), "bread", true) { player.sendMessage(text("stored")) }
-        next(player)
+        keepFood("cooked_beef")
+        keepFood("bread")
         look()
         assertEquals(listOf("For 0.4 days", "No meat, sweets"), front("Food").take(2))
+        // Meanwhile the owner may have heard that the Cookhouse is damaged: most of its blocks are not there.
+        drain()
         assertTrue("Food: enough for 0.4 days" in reply("colony info"))
         // With sweets the best mood is 12.
         change(0) { it.copy(happiness = 12.0, meals = mapOf("cookie" to it.lived)) }
