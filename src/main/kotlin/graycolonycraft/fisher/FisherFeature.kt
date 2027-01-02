@@ -11,6 +11,7 @@ import graycolonycraft.feature.ByHand
 import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Crew
 import graycolonycraft.feature.Feature
+import graycolonycraft.feature.LOOK_TICKS
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import org.bukkit.Material
@@ -34,8 +35,16 @@ internal object FisherFeature : Feature {
     override fun start(shared: Shared): Running {
         val workers = ByHand(shared)
         val stands = HashMap<UUID, BlockPosition>()
-        val crew = workers.with(Crew(shared, TYPE) { place -> Fisher(place, stands).also { workers.add(place.building, it) } })
+        val floats = Floats(shared.plugin.server)
+        shared.plugin.server.pluginManager.registerEvents(floats, shared.plugin)
+        shared.plugin.server.scheduler.runTaskTimer(shared.plugin, Runnable(floats::look), LOOK_TICKS.toLong(), LOOK_TICKS.toLong())
+        val crew = workers.with(Crew(shared, TYPE) { place -> Fisher(place, stands, floats).also { workers.add(place.building, it) } })
         return object : Running by crew {
+            override fun close() {
+                floats.close()
+                crew.close()
+            }
+
             override fun warning(world: World, site: Site, blueprint: Blueprint, colony: Colony): String? =
                 if (blueprint.name != TYPE) null
                 else Waters(world, site, blueprint, colony.claim).find().whyNot?.let { "The fisher would have no work here: $it." }

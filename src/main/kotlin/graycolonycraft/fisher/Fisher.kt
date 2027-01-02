@@ -41,11 +41,13 @@ internal typealias Stands = MutableMap<UUID, BlockPosition>
 
 /**
  * The fisher of one hut. It walks to the nearest water on dry land, casts, waits and pulls in, until it has enough; then it brings the catch to
- * the barrels of its own hut. There is no hook in the world: the line is only shown, so nothing of it can stay behind. Server thread only.
+ * the barrels of its own hut. What it catches comes from the game's list: the line with its float is only there to be seen, see [Floats]. Server
+ * thread only.
  */
 internal class Fisher(
     at: Workshop,
     private val stands: Stands,
+    private val floats: Floats,
     private val random: Random = Random,
     private val catch: Catch = { place, owner, rod -> ofTheGame(place, owner, rod, random) },
 ) : Labourer(at) {
@@ -74,6 +76,10 @@ internal class Fisher(
     private var turned = false
     private var biteIn: Double? = null
     private var looks = 0
+
+    /** Somebody is near enough to see the float, and it has dipped already. */
+    private var isWatched = false
+    private var hasDipped = false
 
     private val load get() = hands.contents.values.sum()
 
@@ -247,24 +253,29 @@ internal class Fisher(
         }
         val left = biteIn
         if (left == null) {
-            swingAt(world, spot.float)
-            world.playSound(spot.stand.middle(world), Sound.ENTITY_FISHING_BOBBER_THROW, 0.5f, 0.5f)
-            world.playSound(place, Sound.ENTITY_FISHING_BOBBER_SPLASH, 0.2f, 1.2f)
-            world.spawnParticle(Particle.SPLASH, place, 8, 0.1, 0.0, 0.1, 0.0)
+            isWatched = floats.isWatched(place)
+            if (!casts(world, spot, place)) {
+                // A float makes its own splash.
+                world.playSound(place, Sound.ENTITY_FISHING_BOBBER_SPLASH, 0.2f, 1.2f)
+                world.spawnParticle(Particle.SPLASH, place, 8, 0.1, 0.0, 0.1, 0.0)
+            }
             biteIn = ticksToBite(rod.getEnchantmentLevel(Enchantment.LURE), random).toDouble()
             looks = 0
+            hasDipped = false
             return
         }
         if (looks++ % SHOWN_LOOKS == 0) {
             turnTo(world, spot.float)
             world.spawnParticle(Particle.FISHING, place, 2, 0.1, 0.0, 0.1, 0.0)
         }
-        val now = left - LOOK_TICKS * (at.personOf()?.speed ?: 1.0) * speedAt(at.building.workingLevel)
+        val pace = (at.personOf()?.speed ?: 1.0) * speedAt(at.building.workingLevel)
+        val now = left - LOOK_TICKS * pace
         biteIn = now
-        if (now > 0) return
+        if (now > 0) return showsLine(world, spot, place, now / pace)
         biteIn = null
+        floats.pullIn(at.building.id)
         swingAt(world, spot.float)
-        world.playSound(place, Sound.ENTITY_FISHING_BOBBER_SPLASH, 0.25f, 1f)
+        if (!hasDipped) world.playSound(place, Sound.ENTITY_FISHING_BOBBER_SPLASH, 0.25f, 1f)
         world.playSound(spot.stand.middle(world), Sound.ENTITY_FISHING_BOBBER_RETRIEVE, 0.5f, 0.5f)
         world.spawnParticle(Particle.SPLASH, place, 20, 0.2, 0.0, 0.2, 0.0)
         // The hands hold plain things only. A worn boot or a bottle would come out as another thing than it was, so it goes back into the water.
@@ -275,7 +286,33 @@ internal class Fisher(
         wentWell()
     }
 
+    /** Swings the rod, and throws the float when somebody sees it. True: it flies. */
+    private fun casts(world: World, spot: Spot, place: Location): Boolean {
+        swingAt(world, spot.float)
+        world.playSound(spot.stand.middle(world), Sound.ENTITY_FISHING_BOBBER_THROW, 0.5f, 0.5f)
+        val being = at.personOf()?.body?.being ?: return false
+        return isWatched && floats.cast(at.building.id, being, place)
+    }
+
+    /** The float while the line is out and nothing is caught for [left] more ticks. It changes nothing of the catch. */
+    private fun showsLine(world: World, spot: Spot, place: Location, left: Double) {
+        if (looks % WATCHED_LOOKS == 0) isWatched = floats.isWatched(place)
+        if (!isWatched) return floats.pullIn(at.building.id)
+        val being = at.personOf()?.body?.being ?: return
+        if (!floats.holds(at.building.id, being)) {
+            // Somebody has come near only now, or has held it up. Shortly before the catch it is not worth it.
+            if (left > WORTH_A_CAST) casts(world, spot, place)
+            return
+        }
+        if (hasDipped || left > BITES || !floats.dips(at.building.id)) return
+        hasDipped = true
+        world.playSound(place, Sound.ENTITY_FISHING_BOBBER_SPLASH, 0.25f, 1f)
+        world.spawnParticle(Particle.BUBBLE, place, 6, 0.1, 0.0, 0.1, 0.0)
+        world.spawnParticle(Particle.SPLASH, place, 10, 0.1, 0.0, 0.1, 0.0)
+    }
+
     private fun reelIn() {
+        floats.pullIn(at.building.id)
         turned = false
         biteIn = null
     }
@@ -291,6 +328,13 @@ internal class Fisher(
 
         /** Every two seconds something is seen at the float. */
         private const val SHOWN_LOOKS = 40 / LOOK_TICKS
+
+        /** Once a second it looks who is near. */
+        private const val WATCHED_LOOKS = 20 / LOOK_TICKS
+
+        /** In ticks before the catch: the float dips, and from here on nobody casts only to be seen. */
+        private const val BITES = 20
+        private const val WORTH_A_CAST = 60
 
         /** From the pull to the next cast, for a player who does nothing else, with the flight of the hook. In ticks. */
         private const val AGAIN = 30
