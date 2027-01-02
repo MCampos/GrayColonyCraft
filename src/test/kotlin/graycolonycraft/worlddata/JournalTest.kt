@@ -304,6 +304,18 @@ class JournalTest {
         assertFalse(world.persistentDataContainer.has(LINES))
     }
 
+    @Test
+    fun `a world that was unloaded and saved has ended, and one whose unloading was called off has not`() {
+        journal.save()
+        assertFalse(world.persistentDataContainer.has(ENDED))
+        journal.isEnding = true
+        journal.save()
+        assertTrue(world.persistentDataContainer.has(ENDED))
+        journal.isEnding = false
+        journal.save()
+        assertFalse(world.persistentDataContainer.has(ENDED))
+    }
+
     /** The server writes the data of the world only when they have changed. */
     @Test
     fun `without a change a save writes nothing`() {

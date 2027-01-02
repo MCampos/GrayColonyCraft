@@ -7,6 +7,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.event.world.WorldSaveEvent
+import org.bukkit.event.world.WorldUnloadEvent
 import org.bukkit.plugin.Plugin
 
 private const val SECOND = 20L
@@ -19,6 +20,8 @@ internal class Journals(private val plugin: Plugin, private val colonies: Colony
     }
 
     private fun saveWhatIsFull() {
+        // Its unloading was called off behind our back.
+        plugin.server.worlds.mapNotNull { Journal.of(it) }.filter { it.isEnding }.forEach { it.isEnding = false }
         for (world in plugin.server.worlds) Journal.of(world)?.takeIf { it.isFull }?.let {
             world.save()
             it.wasSavedWhole()
@@ -37,6 +40,12 @@ internal class Journals(private val plugin: Plugin, private val colonies: Colony
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun on(event: WorldLoadEvent) = begin(event.world)
+
+    /** It is saved right after this, with all its chunks. Without that the disk has what a crash leaves. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun on(event: WorldUnloadEvent) {
+        Journal.of(event.world)?.isEnding = true
+    }
 
     /** The copy of the data is made after this, see [WorldCopies]. */
     @EventHandler(priority = EventPriority.HIGH)

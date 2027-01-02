@@ -21,6 +21,9 @@ internal val ENDED = NamespacedKey(NAMESPACE, "carried_ended")
 /** In bytes. Longer than this it gets only until the whole world is saved, see [Journal.isFull]. Nothing is left out before that. */
 internal const val LONGEST = 60_000
 
+/** What was given away in the whole world may be so many times as long: it is written only when the world is saved, and not with each change. */
+private const val OF_ALL = 10
+
 /** In ticks. What the server was told to save is on the disk by then. */
 private const val WRITTEN_AFTER = 200
 
@@ -291,18 +294,26 @@ internal class Journal(private val world: World, private val keeps: Int) {
             carrier.written = carrier.hands.changes
         }
         val data = world.persistentDataContainer
-        if (forgetOld(given) || hasGiven) hasLength(write(given, data))
+        if (forgetOld(given) || hasGiven) hasLength(write(given, data) / OF_ALL)
         hasGiven = false
         // Without a change the world stays as it is, and the server need not write it.
         if (number != lastSave || !data.has(NUMBER)) data.set(NUMBER, PersistentDataType.LONG, number)
         lastSave = number
+        if (isEnding) data.set(ENDED, PersistentDataType.BYTE, 1)
         pages.values.removeIf { it.isEmpty() || now - it.last().since > keeps }
     }
 
-    /** For a server that stops: it saves everything after this, and nobody does anything any more. */
+    /** The next save is the last one: everybody has put down what he was doing, and nobody does anything any more. */
+    var isEnding = false
+        set(value) {
+            field = value
+            if (!value) world.persistentDataContainer.remove(ENDED)
+        }
+
+    /** For a server that stops: it saves everything after this. */
     fun end() {
+        isEnding = true
         save()
-        world.persistentDataContainer.set(ENDED, PersistentDataType.BYTE, 1)
     }
 
     companion object {

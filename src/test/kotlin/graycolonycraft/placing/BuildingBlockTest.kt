@@ -27,6 +27,7 @@ import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.entity.EntityChangeBlockEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -408,6 +409,8 @@ class BuildingBlockTest : PlacingTest() {
 
     @Test
     fun `cancel works from far away and loads nothing, also without its world`() {
+        // This one came after the plugin. A server tells of it.
+        server.pluginManager.callEvent(WorldLoadEvent(world))
         order()
         fillChest()
         restart {
