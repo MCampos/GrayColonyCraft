@@ -3,6 +3,7 @@ package graycolonycraft.school
 import graycolonycraft.building.Building
 import graycolonycraft.building.some
 import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
@@ -22,7 +23,7 @@ import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.entity.Player
 
-/** What the owner sees of a School, and the switch for the paper. Server thread only. */
+/** What everybody can read of a School, and the switch for the paper, for who has the right to change settings. Server thread only. */
 internal class SchoolPage(private val shared: Shared, private val classes: Classes) {
     private val colonies = shared.colonies
 
@@ -46,7 +47,8 @@ internal class SchoolPage(private val shared: Shared, private val classes: Class
             line(if (free > 0) "${some(free, "free place")}" else "No free place", if (free > 0) NamedTextColor.GREEN else NamedTextColor.YELLOW)
         val title = "Pupils: ${all.size} of $seats"
         if (all.isEmpty()) return MenuEntry(picture(Material.LECTERN, title, lines))
-        return MenuEntry(picture(Material.LECTERN, title, lines + line("Click to see them", NamedTextColor.YELLOW))) { show(it, school) }
+        // Who may use the doors may look in. More than that the pages of the pupils ask for themselves.
+        return MenuEntry(picture(Material.LECTERN, title, lines + line("Click to see them", NamedTextColor.YELLOW)), Right.DOORS) { show(it, school) }
     }
 
     /** Whether somebody learns now, and if not, why. */
@@ -66,7 +68,7 @@ internal class SchoolPage(private val shared: Shared, private val classes: Class
 
     private fun show(player: Player, school: Building) {
         val colony = shared.builds.colonyOf(school)
-        shared.open(player, ClickMenu(player.server, "Pupils", colony.owner) {
+        shared.open(player, ClickMenu(player.server, "Pupils", colony) {
             val now = colonies.buildingsOf(colony).find { it.id == school.id }
             if (now == null) listOf(MenuEntry(picture(Material.PAPER, "This building is no longer there", emptyList())))
             else pupilsOf(now).map { (who, pupil) -> entry(who, pupil) }.ifEmpty { listOf(MenuEntry(picture(Material.PAPER, "There are no pupils now", emptyList()))) }
@@ -108,13 +110,12 @@ internal class SchoolPage(private val shared: Shared, private val classes: Class
 
     /** To what the picture has offered, whatever has been clicked since. */
     private fun set(player: Player, school: Building, on: Boolean) {
-        val colony = colonies.ownedBy(player.uniqueId)?.takeIf { it.id == school.colony } ?: return player.refuse("This is no longer your colony.")
+        val colony = colonies.where(player.uniqueId, Right.MANAGE, school.colony) ?: return player.refuse("This is no longer your colony.")
         if (colonies.buildingsOf(colony).none { it.id == school.id }) return player.refuse("This building is no longer there.")
         colonies.setIn(school, Settings.USE_PAPER, if (on) 1 else 0) { result ->
             if (result == StoreResult.STORED) return@setIn
-            val now = shared.plugin.server.getPlayer(colony.owner) ?: return@setIn
-            now.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be saved, so nothing has changed. Please try again later.")
-            (now.openInventory.topInventory.holder as? Clickable)?.takeIf { it !is ClickMenu }?.let { shared.open(now, it.again()) }
+            player.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be saved, so nothing has changed. Please try again later.")
+            if (player.isOnline) (player.openInventory.topInventory.holder as? Clickable)?.takeIf { it !is ClickMenu }?.let { shared.open(player, it.again()) }
         }
     }
 }

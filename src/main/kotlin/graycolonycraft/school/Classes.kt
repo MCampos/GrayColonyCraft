@@ -9,6 +9,7 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.runnerOf
 import graycolonycraft.feature.Day
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Way
@@ -115,7 +116,7 @@ internal class Classes(private val shared: Shared) {
             val children = colonies.colonistsOf(colony).filter { colonies.lifeOf(it).childSince != null }
             val places = seated(schools, children.mapTo(HashSet()) { it.id })
             for (school in schools) look(colony, school, places.filterValues { it.school.id == school.id }, all)
-            if (server.getPlayer(colony.owner) != null) giveOut(colony, schools, children, places)
+            if (colonies.runnerOf(colony, server) != null) giveOut(colony, schools, children, places)
         }
         rooms.keys.retainAll(there)
         pupils = all
@@ -155,9 +156,10 @@ internal class Classes(private val shared: Shared) {
     }
 
     private fun whyClosed(colony: Colony, school: Building, room: Classroom): Closed? {
-        server.whyPaused(colony, school)?.let { return Closed(it, "Paused") }
+        server.whyPaused(colonies, colony, school)?.let { return Closed(it, "Paused") }
         if (school.state != BuildingState.FINISHED) return Closed("the builder is at work on the School", "Builder at work")
-        if (colonies.buildingsOf(colony).any { it.replaces == school.id }) return Closed("the School is moving", "School is moving")
+        // What is left at the old place after the move is in nobody's way.
+        if (colonies.otherPlaceOf(school)?.let { it.state != BuildingState.TAKEN_DOWN } == true) return Closed("the School is moving", "School is moving")
         if (room.emptySince != null) return Closed("the School has no teacher", "No teacher")
         val world = worldOf(school) ?: return Closed("the world of the School is not loaded", "Paused")
         if (Day.isNight(world, EVENING)) return Closed("school is over for today", "No school now")
@@ -191,6 +193,9 @@ internal class Classes(private val shared: Shared) {
             }
         }
     }
+
+    /** It has moved, and something still stands at its old place. Until that is gone nobody chooses a place to work inside, see [graycolonycraft.home.Entrances]. */
+    fun hasRemains(school: Building): Boolean = colonies.otherPlaceOf(school) != null
 
     private fun worldOf(school: Building) = server.worlds.find { it.key.toString() == school.corner.world }
 

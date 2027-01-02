@@ -9,6 +9,7 @@ import graycolonycraft.feature.Activity
 import graycolonycraft.feature.Arrival
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Way
+import graycolonycraft.home.isRoom
 import org.bukkit.Location
 import org.bukkit.World
 
@@ -37,7 +38,8 @@ internal class AtSchool(private val shared: Shared, private val classes: Classes
         }
         val place = school.site.at(Classes.seatsOf(school)[pupil.seat].place)
         val way = pupil.way ?: Way(middle(world, place), mayBePut = false).also { pupil.way = it }
-        if (!shared.entrances.isStillGood(world, place, school)) return staysAway(pupil)
+        // Damage closes the School, see [Classes]. What is left at the old place of one that has moved does not.
+        if (!world.isRoom(place)) return staysAway(pupil)
         when (way.look(body, Classes.LOOK)) {
             Arrival.ON_THE_WAY -> return true
             Arrival.STUCK -> return staysAway(pupil)

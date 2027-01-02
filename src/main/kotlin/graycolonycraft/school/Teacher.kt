@@ -74,7 +74,7 @@ internal class Teacher(at: Workshop, private val classes: Classes) : Labourer(at
         val building = at.building
         val lectern = Stop(SCHOOL_LECTERN, AT_LECTERN)
         // From everywhere else it comes back to the lectern first.
-        if (present.isEmpty() || stop.let { it == null || it.cell != SCHOOL_LECTERN }) return lectern
+        if (present.isEmpty() || classes.hasRemains(building) || stop.let { it == null || it.cell != SCHOOL_LECTERN }) return lectern
         if (Random.nextInt(SHELF) == 0) shelvesOf(building.design).randomOrNull()?.let { return Stop(it, AT_SHELF) }
         val pupil = present.random()
         // The desk is right before the chair.
