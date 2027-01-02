@@ -284,6 +284,45 @@ internal class HutSignTest : ClaimTest() {
     }
 
     @Test
+    fun `the sign of a Warehouse is gone before a builder takes a block of it, and comes back when he is done`() {
+        val one = house(1)
+        stand(one)
+        for (state in BuildingState.entries - BuildingState.FINISHED) {
+            assertTrue(signOf(one) != null, "$state")
+            stored { colonies.replace(one.copy(state = state), it) }
+            tick(5)
+            assertTrue(one.blueprint!!.signPlaces().none { one.at(it.cell).isHutSign() }, "$state")
+            stored { colonies.replace(one, it) }
+            look()
+        }
+        assertTrue(signOf(one) != null)
+    }
+
+    @Test
+    fun `a Warehouse that moves has no sign at the old place, and one at the new place when it is finished there`() {
+        val old = house(1)
+        stand(old)
+        assertTrue(signOf(old) != null)
+        val new = house(1, x = 100).copy(replaces = old.id, state = BuildingState.UNDER_CONSTRUCTION)
+        put(new)
+        stored { colonies.add(new, it) }
+        look()
+        // Until all is there it is in use where it was.
+        assertTrue(signOf(old) != null)
+        assertTrue(new.blueprint!!.signPlaces().none { new.at(it.cell).isHutSign() })
+        stored { colonies.replace(new.copy(state = BuildingState.FINISHED), it) }
+        for (i in 1..1000) if (colonies.buildingsOf(colony()).single { it.id == old.id }.corner != new.corner) {
+            Thread.sleep(2)
+            tick(5)
+        }
+        look()
+        val now = colonies.buildingsOf(colony()).single { it.id == old.id }
+        assertEquals(new.corner, now.corner)
+        assertTrue(signOf(now) != null)
+        assertTrue(old.blueprint!!.signPlaces().none { old.at(it.cell).isHutSign() })
+    }
+
+    @Test
     fun `the page of a Warehouse shows each group, and sorting only from level 3 on`() {
         val one = house(2)
         stand(one)

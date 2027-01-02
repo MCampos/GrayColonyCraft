@@ -714,6 +714,11 @@ class MovesTest : HallTest() {
         val old = building(design(HOUSE, 1), spot)
         setDown(old)
         add(old)
+        fun signs() = old.blueprint!!.signPlaces().map { blockAt(old, it.cell) }.filter { it.hutOfSign() == old.id }
+        until("a sign") { signs().isNotEmpty() }
+        // As the plugin stores what is taken down. It sends no builder of its own, because this one replaces nothing.
+        colonies.replace(old.copy(state = BuildingState.TAKEN_DOWN)) {}
+        until("its sign has gone") { row(old.id)!!.state == BuildingState.TAKEN_DOWN && signs().isEmpty() }
         val hands = Hands()
         hands.add(Material.DIRT, 36 * 64)
         hutChest().clear()
