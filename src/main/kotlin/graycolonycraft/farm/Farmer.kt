@@ -301,14 +301,14 @@ internal class Farmer(
             pause(STEP)
             swingAt(world, place)
             fed = null
-            if (!hands.take(BoneMeal.ITEM, 1)) return@workAt
+            if (!hands.take(BoneMeal.ITEM, 1, place)) return@workAt
             var done = false
             if (!goesOnAfter { done = boneMeal!!.giveTo(world.blockAt(place)) }) {
                 if (!done) boneMeal!!.leaveAt(world.blockAt(place))
                 return@workAt
             }
             if (done) return@workAt portions.isUsed()
-            hands.addKnown(BoneMeal.ITEM, 1)
+            hands.addKnown(BoneMeal.ITEM, 1, place, inOneGo = true)
             unfed[place] = now + LEFT_ALONE
         }
         return true

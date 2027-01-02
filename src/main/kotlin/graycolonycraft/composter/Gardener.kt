@@ -20,7 +20,6 @@ import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.block.data.Levelled
 import kotlin.math.ceil
-import kotlin.random.Random
 
 /**
  * Who works at the composters. It puts one thing after another into them, each with the chance that it has in the game, and takes out the bone meal. How full a
@@ -35,7 +34,7 @@ internal class Gardener(
     private val desk: Desk,
     private val composting: Composting,
     /** From 0 to 1. */
-    private val chance: () -> Double = Random::nextDouble,
+    private val chance: () -> Double,
 ) : Crafter(at, shared, desk) {
     private class Bin(val place: BlockPosition, val level: Int) {
         val isReady get() = level > LAYERS
@@ -162,7 +161,7 @@ internal class Gardener(
             asks = false
         }
         swingAt(world, bin.place)
-        if (!hands.take(type, 1)) return
+        if (!hands.take(type, 1, bin.place)) return
         task.times--
         val raises = bin.level == 0 || chance() < type.compostChance
         if (raises) setLevel(world, bin.place, bin.level + 1)
@@ -177,7 +176,7 @@ internal class Gardener(
         swingAt(world, bin.place)
         setLevel(world, bin.place, 0)
         // What it is made of has counted when it came in.
-        hands.addKnown(PRODUCT, 1)
+        hands.addKnown(PRODUCT, 1, bin.place, inOneGo = true)
         world.playSound(middleOf(world, bin.place), Sound.BLOCK_COMPOSTER_EMPTY, 1f, 1f)
         learns(COMPOSTER.act)
         asks = true

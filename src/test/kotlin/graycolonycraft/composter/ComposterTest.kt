@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import kotlin.random.Random
 
 private val MEAL = Material.BONE_MEAL
 private val SEEDS = Material.WHEAT_SEEDS
@@ -26,11 +27,14 @@ private val SAPLING = Material.OAK_SAPLING
 internal class ComposterTest : HutsWorld() {
     private lateinit var composter: Building
 
+    /** The same numbers in each run. */
+    private var chance: () -> Double = Random(1)::nextDouble
+
     /** What a hut keeps for its work, as the farm its seeds. */
     private var kept: Map<Pair<Building, Material>, Int> = emptyMap()
 
     override fun features(shared: Shared) = listOf(
-        ComposterFeature.start(shared),
+        ComposterFeature.start(shared) { chance() },
         object : Running {
             override fun keeps(building: Building, item: Material) = kept.entries.find { it.key.first.id == building.id && it.key.second == item }?.value ?: 0
         },
@@ -277,6 +281,8 @@ internal class ComposterTest : HutsWorld() {
 
     @Test
     fun `switched off, with a higher number, or with the kind struck out, the load goes home`() {
+        // Only the first one makes a layer, so the composter never gets full, and no bone meal comes out of what was put in before.
+        chance = { 1.0 }
         composter = newComposter()
         begin()
         put(house, LEAVES, 200)

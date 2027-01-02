@@ -15,17 +15,23 @@ import graycolonycraft.feature.Workshop
 import graycolonycraft.food.item
 import org.bukkit.Material
 import java.util.UUID
+import kotlin.random.Random
 
 /** Bone meal out of seeds, saplings, leaves and plants that are over. */
 internal object ComposterFeature : TradeFeature(COMPOSTER, COMPOSTER_LEVELS, Material.DIRT) {
     private lateinit var composting: Composting
+    private var chance: () -> Double = Random::nextDouble
 
     /** By the id of the building. */
     private val gardeners = HashMap<UUID, Gardener>()
 
-    override fun newWorker(place: Workshop, shared: Shared, desk: Desk): Labourer = Gardener(place, shared, desk, composting).also { gardeners[place.building.id] = it }
+    override fun newWorker(place: Workshop, shared: Shared, desk: Desk): Labourer = Gardener(place, shared, desk, composting, chance).also { gardeners[place.building.id] = it }
 
-    override fun start(shared: Shared): Running {
+    override fun start(shared: Shared): Running = start(shared, Random::nextDouble)
+
+    /** [chance] is between 0 and 1: below that of a thing it makes a layer. */
+    fun start(shared: Shared, chance: () -> Double): Running {
+        this.chance = chance
         composting = Composting(shared.colonies)
         gardeners.clear()
         val page = CompostingPage(shared, composting)

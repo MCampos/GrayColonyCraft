@@ -531,7 +531,7 @@ internal class Lumberjack(
         if (!isAt(world, goal) { open.place }) return true
         pause(STEP)
         swingAt(world, goal)
-        if (!hands.take(BoneMeal.ITEM, 1)) return true
+        if (!hands.take(BoneMeal.ITEM, 1, goal)) return true
         val block = world.blockAt(goal)
         var done = false
         if (!goesOnAfter { done = meal.giveTo(block) }) {
@@ -542,7 +542,7 @@ internal class Lumberjack(
             portions.isUsed()
             if (!Tag.SAPLINGS.isTagged(block.type)) hasEnough(goal) else if (pieces.merge(goal, 1, Int::plus)!! >= ENOUGH) hasEnough(goal, GIVEN_UP)
         } else {
-            hands.addKnown(BoneMeal.ITEM, 1)
+            hands.addKnown(BoneMeal.ITEM, 1, goal, inOneGo = true)
             hasEnough(goal)
         }
         return true
