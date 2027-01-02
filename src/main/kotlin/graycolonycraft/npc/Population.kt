@@ -33,6 +33,7 @@ import java.time.Instant
 import java.util.UUID
 import java.util.logging.Level
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -74,6 +75,9 @@ class Population internal constructor(
         var misses = 0
         var pause = 0
 
+        /** How many walks in a row have ended elsewhere, whatever that says about where it is. */
+        var astray = 0
+
         /** Where it was when the first of these [misses] set off. */
         var missesFrom: Location? = null
 
@@ -91,6 +95,7 @@ class Population internal constructor(
             goal = null
             walked = 0
             misses = 0
+            astray = 0
             back = null
             this.pause = pause
         }
@@ -124,6 +129,13 @@ class Population internal constructor(
             val asHigh = { _: Int, _: Int -> (0..UNEVEN).asSequence().flatMap { sequenceOf(centre.y + it, centre.y - it) } }
             return freePlace(asHigh) { world.harmBeside(it) == null } ?: freePlace(asHigh)
                 ?: freePlace({ x, z -> sequenceOf(world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1) })
+        }
+
+        /** The same for a walk that is to show whether somebody gets away from [from]: if possible far enough from there to say so. */
+        fun freePlace(from: Location?): BlockPosition? {
+            val first = freePlace() ?: return null
+            if (from == null || from.world != world) return first
+            return generateSequence(first) { freePlace() }.take(FAR_TRIES).find { from.isFarFrom(it) } ?: first
         }
 
         private fun freePlace(heights: (Int, Int) -> Sequence<Int>, isGood: (BlockPosition) -> Boolean = { true }): BlockPosition? {
@@ -368,14 +380,17 @@ class Population internal constructor(
             val there = max(abs(here.x - it.x - 0.5), abs(here.z - it.z - 0.5)) < 2 && abs(here.y - it.y) < 2
             // Who has got away from where it was is not shut in, and tries another place.
             val from = resident.missesFrom
-            resident.misses = if (there || from == null || from.world != here.world || from.distance(here) > SHUT_IN) 0 else resident.misses + 1
+            if (there || from == null || from.world != here.world || from.distance(here) > SHUT_IN) resident.misses = 0
+            // A walk to somewhere near says nothing when it ends a bit early.
+            else if (from.isFarFrom(it)) resident.misses++
+            resident.astray = if (there) 0 else resident.astray + 1
             resident.pause = pause()
         }
         if (resident.pause > 0) {
             resident.pause--
             return
         }
-        val place = around.freePlace()
+        val place = around.freePlace(resident.missesFrom?.takeIf { resident.astray > 0 })
         if (place == null) {
             resident.pause = NO_PLACE_LOOKS
         } else if (resident.misses >= MISSES) {
@@ -471,5 +486,12 @@ class Population internal constructor(
 
         /** In blocks: who gets so far from a place is not shut in there. */
         const val SHUT_IN = 4.0
+
+        /** So many blocks before its goal a walk may end although nothing is in the way. */
+        const val EARLY = 3.0
+        const val FAR_TRIES = 4
+
+        /** Whether who walks from here to [place] gets farther than [SHUT_IN], also when the walk ends a bit early. */
+        fun Location.isFarFrom(place: BlockPosition) = hypot(x - place.x - 0.5, z - place.z - 0.5) > SHUT_IN + EARLY
     }
 }
