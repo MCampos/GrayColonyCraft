@@ -224,7 +224,7 @@ internal class CutLeavesTest {
         needs = emptyMap()
         repeat(15) { server.scheduler.performTicks(20) }
         assertEquals(emptyList<Request>(), asked())
-        assertFalse(lumberjacks.keepsTool(hut, shears()))
+        assertTrue(lumberjacks.keepsTool(hut, shears()), "they stay for the next time")
     }
 
     @Test

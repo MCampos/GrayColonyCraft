@@ -390,12 +390,13 @@ internal class Lumberjack(
     }
 
     /**
-     * Without a courier it goes to the chest that has shears. From there they get into its own hut in one go, and the world is saved in the same tick, or
-     * after a crash they could be in both chests or in none. True: it is busy with that.
+     * Without a courier it goes to the chest that has shears, but takes none from another lumberjack. From there they get
+     * into its own hut in one go, and the world is saved in the same tick, or after a crash they could be in both chests or in none. True: it is busy
+     * with that.
      */
     private fun fetchesShears(world: World, store: Store): Boolean {
         if (!wantsShears || shearsAreBrought) return false
-        val place = store.from.find { it.building.id != hut.id && it.bestTool(Tool.SHEARS) != null } ?: return false
+        val place = store.from.find { it.building.type != hut.type && it.bestTool(Tool.SHEARS) != null } ?: return false
         val home = at.stores.containersOf(world, hut).find { it.hasRoom() } ?: return false
         if (!isAt(world, place)) return true
         swingAt(world, place.chest)

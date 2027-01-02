@@ -78,8 +78,6 @@ internal class Lumberjacks(
     /** What each colony [lacking] said last, by its id, and when that was. */
     private val lacks = HashMap<UUID, Pair<Int, Map<Material, Int>>>()
 
-    /** The huts near which leaves grow that are lacking: shears stay there. */
-    private val cutters = HashSet<UUID>()
     private var looks = 0
 
     fun start() {
@@ -96,7 +94,7 @@ internal class Lumberjacks(
     }
 
     override fun keepsTool(building: Building, tool: ItemStack): Boolean =
-        all[building.id]?.lumberjack?.usesTool(tool) == true || building.id in cutters && Tool.SHEARS.all.isTagged(tool.type)
+        all[building.id]?.lumberjack?.run { usesTool(tool) || Tool.SHEARS.all.isTagged(tool.type) } == true
 
     override fun requests(colony: Colony): List<Request> = all.values.filter { it.colony.id == colony.id && it.lumberjack.wantsShears }.mapNotNull { work ->
         val hut = colonies.buildingsOf(colony).find { it.id == work.hut.id } ?: return@mapNotNull null
@@ -156,13 +154,11 @@ internal class Lumberjacks(
     private fun lookForLeaves() {
         val now = plugin.server.currentTick
         lacks.keys.retainAll(all.values.map { it.colony.id }.toSet())
-        cutters.clear()
         for (works in all.values.groupBy { it.colony.id }.values) {
             val colony = works.first().colony
             val world = worldOf(colony) ?: continue
             val kinds = (lacks[colony.id]?.takeIf { now - it.first < LACKS_TICKS } ?: (now to lacking(colony)).also { lacks[colony.id] = it }).second.keys
             val near = if (kinds.isEmpty()) emptyMap() else works.filter { personOf(it.hut) != null }.associateWith { it.lumberjack.leavesNear(world) intersect kinds }.filterValues { it.isNotEmpty() }
-            near.keys.mapTo(cutters) { it.hut.id }
             val cut = near.filterKeys { it.lumberjack.hasShears(world) }.values.flatten().toSet()
             val asks = near.entries.find { (_, some) -> !cut.containsAll(some) }?.key
             works.forEach { it.lumberjack.asksForShears(world, it === asks) }
