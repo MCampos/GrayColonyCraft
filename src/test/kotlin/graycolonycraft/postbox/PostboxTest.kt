@@ -17,12 +17,12 @@ import graycolonycraft.storage.SqliteColonyStorage
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.ExplosionResult
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Barrel
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.Chest
-import org.bukkit.block.Container
 import org.bukkit.block.Sign
 import org.bukkit.block.sign.Side
 import org.bukkit.event.block.BlockBreakEvent
@@ -32,6 +32,8 @@ import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryMoveItemEvent
+import org.bukkit.event.inventory.InventoryType
+import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -40,6 +42,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.entity.PlayerMock
+import org.mockbukkit.mockbukkit.inventory.InventoryMock
 import java.time.Instant
 import java.util.UUID
 
@@ -152,9 +155,15 @@ internal class PostboxTest : ClaimTest() {
     fun `no hopper from outside the land empties it, and his own may`() {
         // At least one block lies between it and the border.
         val place = inside.getRelative(BlockFace.WEST)
+        for (x in 10..12) for (z in -2..2) world.loadChunk(x, z)
+        for (x in 188..191) for (y in 66..69) for (z in -2..2) world.getBlockAt(x, y, z).type = Material.DIRT
         put(place).let { assertTrue(it.startsWith("Your Postbox is ready."), it) }
-        val box = (place.state as Barrel).inventory
-        fun hopper(at: Block) = at.also { it.type = Material.HOPPER }.let { (it.state as Container).inventory }
+        // MockBukkit does not know where the inventory of a block is.
+        fun at(block: Block, type: InventoryType): Inventory = object : InventoryMock(null, type) {
+            override fun getLocation(): Location = block.location
+        }
+        val box = at(place, InventoryType.BARREL)
+        fun hopper(block: Block) = at(block, InventoryType.HOPPER)
         refused(InventoryMoveItemEvent(box, ItemStack.of(Material.DIRT), hopper(outside), false))
         allowed(InventoryMoveItemEvent(box, ItemStack.of(Material.DIRT), hopper(place.getRelative(BlockFace.WEST)), false))
     }
