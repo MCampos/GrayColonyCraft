@@ -385,7 +385,8 @@ internal class Cook(at: Workshop, private val shared: Shared, private val fuels:
         for (fuel in rules.burns) {
             val all = there[fuel.type] ?: continue
             val pieces = minOf(rules.spareOf(fuel, all), fuel.piecesFor(count), fuel.type.maxStackSize)
-            if (pieces > 0 && fuel.makes(pieces) > 0) return fuel.type to pieces
+            // A single stick burns for nothing.
+            if (pieces > 0 && fuel.makes(pieces) > 0) return fuel.type to fuel.piecesFor(minOf(count, fuel.makes(pieces)))
         }
         lacksFuel = true
         return null

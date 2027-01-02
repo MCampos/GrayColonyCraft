@@ -130,21 +130,95 @@ internal class OvensTest {
     }
 
     @Test
-    fun `charcoal that is left in an oven does not burn for more charcoal, nor what has just been made`() {
+    fun `charcoal burns for charcoal, but what has just been made does not`() {
         leavesCharcoal()
-        hands.add(Material.OAK_LOG, 16)
-        fuel(Material.CHARCOAL, 5)
-        assertEquals(0, ovens.load(world, furnace, Material.OAK_LOG, 16), "without coal nothing goes in")
+        hands.add(Material.OAK_LOG, 32)
+        hands.add(Material.CHARCOAL, 5)
+        assertEquals(0, ovens.load(world, places[1], Material.OAK_LOG, 16), "nothing was fetched to be burnt")
+        assertEquals(16, ovens.load(world, furnace, Material.OAK_LOG, 16), "but there is some in this one")
         assertEquals(2 to 5, inside(furnace).fuel.count() to hands.count(Material.CHARCOAL))
-        assertEquals(0, ovens.load(world, places[1], Material.OAK_LOG, 16), "nor into one without anything")
-        fuel(Material.COAL, 2)
-        assertEquals(16, ovens.load(world, furnace, Material.OAK_LOG, 16))
-        assertEquals(ItemStack.of(Material.COAL, 2), inside(furnace).fuel)
-        assertEquals(mapOf(Material.CHARCOAL to 7), hands.contents)
+        fuel(Material.CHARCOAL, 2)
+        assertEquals(16, ovens.load(world, places[1], Material.OAK_LOG, 16))
+        assertEquals(2 to 5, inside(places[1]).fuel.count() to hands.count(Material.CHARCOAL))
+        assertEquals(0, ovens.toBurn(Material.CHARCOAL))
         // Nor in a cold one.
         inside(furnace).fuel = null
-        assertEquals(false, ovens.light(world, furnace))
-        assertEquals(mapOf(Material.CHARCOAL to 7), hands.contents)
+        assertFalse(ovens.light(world, furnace))
+        assertEquals(mapOf(Material.CHARCOAL to 5), hands.contents)
+    }
+
+    @Test
+    fun `logs that burn and logs that become charcoal are counted apart`() {
+        may = listOf(Material.OAK_LOG)
+        hands.add(Material.OAK_LOG, 6)
+        fuel(Material.OAK_LOG, 4)
+        assertEquals(6, ovens.load(world, furnace, Material.OAK_LOG, 20))
+        assertEquals(6 to 4, inside(furnace).run { smelting.count() to fuel.count() })
+        assertTrue(hands.isEmpty)
+    }
+
+    @Test
+    fun `fuel that is too little, or may not burn any more, makes room for another and comes into the hands`() {
+        may = listOf(Material.COAL, Material.STICK)
+        for (left in listOf(Material.STICK, Material.OAK_PLANKS)) {
+            hands.add(Material.SAND, 8)
+            fuel(Material.COAL, 1)
+            ovens.load(world, furnace, Material.SAND, 8)
+            burn(furnace, 8)
+            inside(furnace).fuel = ItemStack.of(left, 1)
+            ovens.empty(world, furnace)
+            hands.take(Material.GLASS, 8)
+            hands.add(Material.SAND, 8)
+            assertEquals(0, ovens.load(world, furnace, Material.SAND, 8), "$left")
+            fuel(Material.COAL, 1)
+            assertEquals(8, ovens.load(world, furnace, Material.SAND, 8), "$left")
+            assertEquals(ItemStack.of(Material.COAL, 1), inside(furnace).fuel)
+            assertEquals(mapOf(left to 1), hands.contents)
+            burn(furnace, 8)
+            ovens.empty(world, furnace)
+            hands.take(Material.GLASS, 8)
+            hands.take(left, 1)
+        }
+    }
+
+    @Test
+    fun `of what burns for a short time only whole things go in, and no more than fits`() {
+        may = listOf(Material.STICK, Material.BAMBOO)
+        hands.add(Material.SAND, 40)
+        fuel(Material.STICK, 5)
+        assertEquals(2, ovens.load(world, furnace, Material.SAND, 40))
+        assertEquals(4 to 1, inside(furnace).fuel.count() to hands.count(Material.STICK))
+        hands.take(Material.STICK, 1)
+        fuel(Material.BAMBOO, 100)
+        assertEquals(16, ovens.load(world, places[1], Material.SAND, 38))
+        assertEquals(64 to 36, inside(places[1]).fuel.count() to hands.count(Material.BAMBOO))
+    }
+
+    @Test
+    fun `the bucket of the lava comes back, and a bucket that somebody else has put in stays his`() {
+        may = listOf(Material.LAVA_BUCKET)
+        hands.add(Material.SAND, 20)
+        fuel(Material.LAVA_BUCKET, 1)
+        assertEquals(10, ovens.load(world, furnace, Material.SAND, 10))
+        burn(furnace, 10)
+        inside(furnace).fuel = ItemStack.of(Material.BUCKET)
+        assertEquals(Fire.DONE, seen(furnace)!!.fire)
+        ovens.empty(world, furnace)
+        assertEquals(mapOf(Material.SAND to 10, Material.GLASS to 10, Material.BUCKET to 1), hands.contents)
+        assertNull(inside(furnace).fuel?.takeUnless { it.isEmpty })
+        // It is no longer marked.
+        inside(furnace).fuel = ItemStack.of(Material.BUCKET)
+        assertNull(seen(furnace))
+        inside(furnace).fuel = null
+        // And when somebody exchanges it, also by a hopper.
+        fuel(Material.LAVA_BUCKET, 1)
+        ovens.load(world, furnace, Material.SAND, 10)
+        server.pluginManager.callEvent(InventoryMoveItemEvent(server.createInventory(null, 9), ItemStack.of(Material.LAVA_BUCKET), inside(furnace), true))
+        burn(furnace, 10)
+        inside(furnace).fuel = ItemStack.of(Material.BUCKET)
+        ovens.empty(world, furnace)
+        assertEquals(1, hands.count(Material.BUCKET))
+        assertEquals(1, inside(furnace).fuel.count())
     }
 
     @Test
@@ -298,5 +372,11 @@ internal class OvensTest {
         assertTrue(coal.isForCook(1210))
         assertEquals(0, coal.keeps(Material.COAL, 1210))
         assertFalse(coal.isForCook(1211))
+        assertFalse(coal.leaves(Material.COAL, 1211))
+        // What else burns is not his, and coal is not when it may not burn in his ovens.
+        coal.see(2000, listOf(Request("coal", 8, "the Cookhouse", kitchen)))
+        assertEquals(listOf(true, true, false), listOf(Material.COAL, Material.CHARCOAL, Material.OAK_LOG).map { coal.leaves(it, 2000) })
+        coal.see(2001, listOf(Request("charcoal", 8, "the Cookhouse", kitchen)))
+        assertEquals(listOf(false, true, false), listOf(Material.COAL, Material.CHARCOAL, Material.OAK_LOG).map { coal.leaves(it, 2001) })
     }
 }
