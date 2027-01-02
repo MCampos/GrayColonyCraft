@@ -4,7 +4,6 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Job
 import graycolonycraft.building.Workplace
 import graycolonycraft.building.blockAt
-import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.designs.FARM_LEVELS
 import graycolonycraft.building.designs.LARGE_FARM_LEVELS
 import graycolonycraft.building.designs.styledLevelsOf
@@ -77,7 +76,7 @@ internal object FarmFeature : Feature {
             shared.running.sumOf { it.runsShortOf(hut) { item -> chests.sumOf { chest -> chest.count(item.item) } }[Material.WHEAT] ?: 0 }
         }
         if (short == 0) return 0
-        val ready = shared.colonies.commonBuildingsOf(colony).filter { it.id != farm.id && it.isInUse }.sumOf { shared.goods.toFetch(world, it).sumOf { chest -> chest.count(wheat) } }
+        val ready = shared.colonies.buildingsOf(colony).filter { it.id != farm.id && it.isInUse }.sumOf { shared.goods.toFetch(world, it).sumOf { chest -> chest.count(wheat) } }
         return maxOf(0, short - ready - shared.goods.onTheWay(colony).sumOf { it.things[Material.WHEAT] ?: 0 })
     }
 }

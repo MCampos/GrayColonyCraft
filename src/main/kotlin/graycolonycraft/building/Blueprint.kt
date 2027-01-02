@@ -1,5 +1,9 @@
 package graycolonycraft.building
 
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.feature.Features
+
 /** A direction as seen by the player who stands in front of the building and looks at it. In clockwise order. */
 enum class Side(val dx: Int, val dz: Int) { AWAY(0, 1), RIGHT(1, 0), TOWARDS(0, -1), LEFT(-1, 0) }
 
@@ -119,3 +123,9 @@ class Blueprint(
         private val KEPT = Regex("chest|barrel|furnace|blast_furnace|smoker|.*_bed")
     }
 }
+
+/** What lies in it belongs to its owner alone, see [Blueprint.isOwnersBox]. */
+internal val Building.isOwnersBox: Boolean get() = Features.designs[type]?.first()?.isOwnersBox == true
+
+/** The buildings of [colony] whose things are for all who live there, without what is its owner's alone. Ask here before you look into the chests of all. */
+internal fun ColonyService.commonBuildingsOf(colony: Colony): List<Building> = buildingsOf(colony).filterNot { it.isOwnersBox }

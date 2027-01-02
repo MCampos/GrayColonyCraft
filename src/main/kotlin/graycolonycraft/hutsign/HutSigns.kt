@@ -15,6 +15,7 @@ import graycolonycraft.building.Part
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isOf
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.manyOf
 import graycolonycraft.building.shortened
 import graycolonycraft.building.withoutNumbers

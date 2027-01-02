@@ -16,6 +16,7 @@ import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.hasRoom
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.isPrecious
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.plain
@@ -71,9 +72,10 @@ internal class Goods(private val shared: Shared) {
 
     /**
      * Each container of [building] by itself for somebody who fetches there, without what stays, as in [spare]. Out of the Warehouse all may go but tools.
-     * What stays is reckoned once: ask anew at each visit.
+     * What stays is reckoned once: ask anew at each visit. Nothing of what is its owner's alone.
      */
     fun toFetch(world: World, building: Building): List<Store> {
+        if (building.isOwnersBox) return emptyList()
         val ordered = if (isBuildersHut(building)) keptIn(building, stillNeeded(world, building, takes = true)) { contentsOf(containersOf(world, it)) } else emptyMap()
         val chests = containersOf(world, building)
         return chests.map { Spare(it, chests) { type -> maxOf(keeps(building, type), ordered[type] ?: 0) } }
@@ -244,7 +246,7 @@ internal class Goods(private val shared: Shared) {
 
         private fun freeElsewhere(request: Request): Int {
             val type = Material.matchMaterial(request.item) ?: return 0
-            return maxOf(0, free(request.to!!, type, if (request.isWish) Purpose.WISH else if (request.isForStore) Purpose.STORE else Purpose.NEED) - count(request.to, type))
+            return maxOf(0, free(request.to!!, type, if (request.isForStore) Purpose.STORE else Purpose.NEED, request.isWish) - count(request.to, type))
         }
 
         /** Whether any of [type] lies where somebody could bring it to [building] from. */
@@ -254,7 +256,8 @@ internal class Goods(private val shared: Shared) {
         fun isForBuilder(type: Material): Boolean = (ordered[type] ?: 0) > 0
 
         /** As [Goods.free]. */
-        fun free(building: Building, type: Material, purpose: Purpose = Purpose.NEED): Int = maxOf(0, inReach(building, type) - spokenFor(building, type, ordered, purpose))
+        fun free(building: Building, type: Material, purpose: Purpose = Purpose.NEED, isWish: Boolean = false): Int =
+            maxOf(0, inReach(building, type) - spokenFor(building, type, ordered, purpose, isWish))
 
         /** How much of [type] is in all containers of [Goods.inReach] together. */
         private fun inReach(building: Building, type: Material): Int {
@@ -270,14 +273,14 @@ internal class Goods(private val shared: Shared) {
          * What others than [building] still need of [type]: all [orders] of the builder, what other huts run short of while a courier brings it, and what was
          * asked for before [building] did. Nobody holds something for longer than [HELD] by asking, or two could wait for each other. Who does not work for a
          * need leaves all that is asked for to the others, however long, and the minimum stock too: none of them ever waits for him. What the owner has ordered for
-         * himself waits for all needs, and holds nothing back from them, but it may go below the minimum stock.
+         * himself, [isWish], waits for all needs, and holds nothing back from them, but it may go below the minimum stock.
          */
-        fun spokenFor(building: Building, type: Material, orders: Map<Material, Int>, purpose: Purpose = Purpose.NEED): Int {
+        fun spokenFor(building: Building, type: Material, orders: Map<Material, Int>, purpose: Purpose = Purpose.NEED, isWish: Boolean = false): Int {
             val of = requests.filter { it.item == type.key.key }
-            val asked = if (purpose == Purpose.NEED) of.filter { it.isNeeded }.takeWhile { it.to!!.id != building.id }.filter(::isHeld)
-            else if (purpose == Purpose.WISH) of.filter { it.isNeeded } + of.filter { it.isWish }.takeWhile { it.to!!.id != building.id }
+            val asked = if (isWish) of.filter { it.isNeeded } + of.filter { it.isWish }.takeWhile { it.to!!.id != building.id }
+            else if (purpose == Purpose.NEED) of.filter { it.isNeeded }.takeWhile { it.to!!.id != building.id }.filter(::isHeld)
             else of.filter { it.to!!.id != building.id && (!it.isForStore || purpose == Purpose.SURPLUS) }
-            val kept = if (purpose == Purpose.NEED || purpose == Purpose.WISH) 0 else minimum[type] ?: 0
+            val kept = if (purpose == Purpose.NEED) 0 else minimum[type] ?: 0
             return (orders[type] ?: 0) + shortOf(lacking, building, type) + asked.sumOf { it.count } + kept
         }
     }

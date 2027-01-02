@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.Carrier
 import graycolonycraft.building.Tool
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.plain
 import graycolonycraft.building.worth
 import graycolonycraft.colony.Colonist

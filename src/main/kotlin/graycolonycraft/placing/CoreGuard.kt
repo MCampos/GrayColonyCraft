@@ -4,6 +4,7 @@ import graycolonycraft.building.BuildingItem
 import graycolonycraft.building.Builds
 import graycolonycraft.building.Look
 import graycolonycraft.building.Side
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.staysShut
 import graycolonycraft.command.refuse
 import org.bukkit.block.Block

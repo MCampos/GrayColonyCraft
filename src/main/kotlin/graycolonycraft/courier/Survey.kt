@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.Stock
 import graycolonycraft.building.Tool
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.worth
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Shared

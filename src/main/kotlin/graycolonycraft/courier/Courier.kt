@@ -6,6 +6,7 @@ import graycolonycraft.building.Store
 import graycolonycraft.building.Tool
 import graycolonycraft.building.counted
 import graycolonycraft.building.hasSeveral
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.singleOf
 import graycolonycraft.building.some

@@ -7,6 +7,7 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Step
 import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.colony.Colony
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Call

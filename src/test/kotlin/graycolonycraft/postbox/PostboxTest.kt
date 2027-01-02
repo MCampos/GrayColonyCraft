@@ -5,6 +5,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingItem
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Features
@@ -97,6 +98,10 @@ internal class PostboxTest : ClaimTest() {
         assertTrue("There is no room for a courier beside the Postbox" in confirmSays(), confirmSays())
         player.closeInventory()
         spot.getRelative(BlockFace.EAST).type = Material.AIR
+        use(spot.getRelative(BlockFace.DOWN))
+        assertTrue("It costs nothing more, and is ready at once." in confirmSays(), confirmSays())
+        assertFalse("Builder's Hut" in confirmSays(), confirmSays())
+        player.closeInventory()
         for (i in 0..3) assertTrue(put(world.getBlockAt(100 + 3 * i, 70, -19)).startsWith("Your Postbox"))
         assertEquals(4, boxes().size)
         player.inventory.setItemInMainHand(BuildingItem.of(POSTBOX_DESIGN))
