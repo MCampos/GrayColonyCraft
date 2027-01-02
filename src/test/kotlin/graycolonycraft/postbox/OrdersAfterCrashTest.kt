@@ -2,6 +2,8 @@ package graycolonycraft.postbox
 
 import graycolonycraft.building.Building
 import graycolonycraft.building.Hands
+import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.PassingStorageException
 import graycolonycraft.colony.PostOrder
 import graycolonycraft.composter.HutsWorld
 import graycolonycraft.courier.CourierFeature
@@ -39,6 +41,10 @@ private const val AUTOSAVE = 6000
  */
 internal class OrdersAfterCrashTest : HutsWorld() {
     private lateinit var box: Building
+    private var canStore = true
+    override val storage = object : MemoryStorage() {
+        override fun leave(order: UUID, left: Int) = if (canStore) super.leave(order, left) else throw PassingStorageException(RuntimeException("planned"))
+    }
     private lateinit var atFirst: List<() -> Unit>
 
     override fun features(shared: Shared): List<Running> {
@@ -280,11 +286,29 @@ internal class OrdersAfterCrashTest : HutsWorld() {
     }
 
     @Test
+    fun `when the storage fails at a clean stop the next start asks the box`() {
+        order(LOG, 900)
+        until("the first load has come") { left(LOG) in 1..899 }
+        ends()
+        canStore = false
+        Journal.endAll { service.isOnDisk(it) }
+        assertFalse(world.persistentDataContainer.has(ENDED))
+        service.close()
+        assertEquals(listOf(900), storage.loadOrders().getValue(box.id).map { it.left })
+        begin()
+        assertRight(mapOf(LOG to 900), "after the start")
+        canStore = true
+        until("all is brought") { isDone() }
+        assertRight(mapOf(LOG to 900), "at the end")
+    }
+
+    @Test
     fun `after a clean stop the storage knows all, and no chunk is loaded for it`() {
         order(LOG, 900)
         until("the first load has come") { left(LOG) in 1..899 }
         ends()
         Journal.endAll { service.isOnDisk(it) }
+        assertTrue(world.persistentDataContainer.has(ENDED))
         val before = left(LOG)
         service.close()
         assertEquals(listOf(before), storage.loadOrders().getValue(box.id).map { it.left })

@@ -21,9 +21,11 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -687,18 +689,32 @@ class ColonyService(
 
     /**
      * Stores what was [brought] to the buildings that are [there] and has not changed for [ticks]: by now it is on the disk. With its last piece an order is gone.
-     * What cannot be stored is tried again as long after that.
+     * What cannot be stored is tried again as long after that. The answer is how many writes that takes; each calls [done] on the storage thread when it is stored.
      */
-    internal fun storeBrought(now: Int, ticks: Int, there: (Building) -> Boolean) {
+    internal fun storeBrought(now: Int, ticks: Int, done: () -> Unit = {}, there: (Building) -> Boolean): Int {
+        var writes = 0
         for (building in buildings.filter { it.id in orders && there(it) }) {
             val some = orders.getValue(building.id).filter { it.left != it.stored && now - it.changedAt >= ticks }.onEach { it.changedAt = now }.associateWith { it.left }
             if (some.isEmpty()) continue
-            write("What was brought to the ${building.type} ${building.id}", { some.forEach { (open, left) -> storage.leave(open.id, left) } }) { result ->
+            writes++
+            write("What was brought to the ${building.type} ${building.id}", { some.forEach { (open, left) -> storage.leave(open.id, left) }; done() }) { result ->
                 if (result != StoreResult.STORED) return@write
                 some.forEach { (open, left) -> open.stored = left }
                 orders[building.id]?.removeAll { it.left == 0 && it.stored == 0 }
             }
         }
+        return writes
+    }
+
+    /** As [storeBrought], all of it, and waits until it is stored, for [limit] at most. False: it is not, or nobody knows. */
+    internal fun hasStoredBrought(now: Int, limit: Duration = Duration.ofSeconds(10), there: (Building) -> Boolean): Boolean {
+        val stored = AtomicInteger()
+        val writes = storeBrought(now, 0, { stored.incrementAndGet() }, there)
+        if (writes == 0) return true
+        if (storageThread.isShutdown) return false
+        val end = CountDownLatch(1)
+        storageThread.execute(end::countDown)
+        return end.await(limit.toMillis(), TimeUnit.MILLISECONDS) && stored.get() == writes
     }
 
     /**

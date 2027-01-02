@@ -14,8 +14,12 @@ import org.bukkit.plugin.Plugin
 
 private const val SECOND = 20L
 
-/** This [world] is on the disk with all its chunks, so what was brought to the boxes in it can be stored. */
-internal fun ColonyService.isOnDisk(world: World) = storeBrought(Bukkit.getCurrentTick(), 0) { it.corner.world == world.key.toString() }
+/**
+ * This [world] is on the disk with all its chunks, so what was brought to the boxes in it is stored now. Throws when it cannot be: then the world must not
+ * say that it has [ENDED], so that the next start asks the chunks of the boxes.
+ */
+internal fun ColonyService.isOnDisk(world: World) =
+    check(hasStoredBrought(Bukkit.getCurrentTick()) { it.corner.world == world.key.toString() }) { "What was brought to the Postboxes is not stored" }
 
 /** Begins a [Journal] for each world, after what a crash has left there is put in order. [autosave] is how many ticks lie between two saves. */
 internal class Journals(private val plugin: Plugin, private val colonies: ColonyService?, private val autosave: () -> Int) : Listener {
