@@ -43,16 +43,21 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * One guard of a tower. It walks from building to building, stands on the platform after each round, and goes for the foe that its [lookout] names.
+ * One guard of a tower. It walks from building to building and stands on the platform after each round, unless it has another one of the [orders], and
+ * goes for the foe that its [lookout] names.
  * Hurt badly it goes into the tower until it is well. Without a weapon it only raises the alarm, and hides like everybody else. Server thread only.
  */
-internal class Guard(at: Workshop, private val shared: Shared, private val armoury: Armoury) : Labourer(at) {
+internal class Guard(at: Workshop, private val shared: Shared, private val armoury: Armoury, private val orders: Orders) : Labourer(at) {
     private enum class Doing(val words: String) {
         PATROL("the guard patrols"),
         PLATFORM("the guard keeps watch on the platform"),
+        TO_POST("the guard goes to its place"),
+        POST("the guard holds its place"),
+        FOLLOW("the guard follows"),
         FIGHT("the guard fights"),
         FETCH("the guard gets a weapon ready"),
         DRESS("the guard fetches armor"),
@@ -72,7 +77,8 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
     override val doing: String
         get() {
             val foe = lookout.foe?.takeIf { now == Doing.FIGHT }?.let { " ${withArticle(it)}" }.orEmpty()
-            return now.words + foe + if (isArmed) "" else ". No weapon, so the guard can only raise the alarm: put a sword, or a bow with arrows, into the chest of the tower"
+            val leader = (order as? Order.Follow)?.takeIf { now == Doing.FOLLOW }?.let { " ${it.name}" }.orEmpty()
+            return now.words + foe + leader + if (isArmed) "" else ". No weapon, so the guard can only raise the alarm: put a sword, or a bow with arrows, into the chest of the tower"
         }
 
     override val carried: String? get() = hands.count(Material.ARROW).takeIf { it > 0 }?.let { counted(it, ARROW) }
@@ -89,8 +95,9 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         return world.takeIf { building.design?.let { design -> it.hasLoaded(building.site, design) } == true }
     }
 
-    /** Of two guards the first has the watch until midnight and the second after it. One alone is awake all night. */
+    /** Of two guards the first has the watch until midnight and the second after it. One alone is awake all night, and so is everybody who follows a player. */
     private fun isMyWatch(world: World): Boolean {
+        if (orders.of(building) is Order.Follow) return true
         if (!Day.isNight(world) || shared.colonies.workersOf(building).size < 2) return true
         return (number == 0) == (world.time < MIDNIGHT)
     }
@@ -104,11 +111,24 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
     fun watch() {
         val world = world()?.takeIf(::isMyWatch) ?: return lookout.forget()
         val being = at.personOf()?.body?.being?.takeIf { it.world == world } ?: return lookout.forget()
-        lookout.look(tower() ?: return, at.colony, being, isArmed && shoots)
+        lookout.look(area(tower() ?: return, being), at.colony, being, isArmed && shoots)
         val foe = lookout.foe ?: return
         shared.alarm.raise(at.colony)
         if (!isArmed && foe.location.distance(being.location) < DANGER) hidesUntil = tick + HIDE_TICKS
     }
+
+    /** On patrol it looks after all that is near its tower. Otherwise only after what is near its place or the one it follows, or near itself until it is there. */
+    private fun area(tower: Tower, being: LivingEntity): Lookout.Area {
+        val here = being.location
+        val centre = when (val order = orders.of(building)) {
+            Order.Patrol -> return Lookout.Area(tower.middle(here.world), tower.range)
+            is Order.Hold -> middle(here.world, order.at)
+            is Order.Follow -> orders.leaderOf(order)?.location
+        }?.takeIf { it.world == here.world && it.distance(here) <= NEARBY }
+        return Lookout.Area(centre ?: here, NEARBY, alsoBelow = here.block.lightFromSky.toInt() == 0)
+    }
+
+    private fun middle(world: World, place: BlockPosition) = Location(world, place.x + 0.5, place.y.toDouble(), place.z + 0.5)
 
     /** Every [LOOK_TICKS], also while it pauses in a chase or after a blow: it steps back from a creeper, and goes no further after a foe that has left the claim. */
     fun looksAround() {
@@ -211,6 +231,9 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         who?.let { armoury.wear(place.world, building, it, (damage / 4).toInt().coerceAtLeast(1), place) }
         wornUntil = 0
     }
+
+    /** Who follows somebody and has a weapon does not leave him for a better one. */
+    override val seeksTool: Boolean get() = !isArmed || orders.of(building) !is Order.Follow
 
     /** What its owner has chosen, when that is there. Otherwise the better one; a bow counts for more than a sword of copper, and for less than one of iron. */
     private fun choose(world: World, store: Store) {
@@ -315,6 +338,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             isAt(world, store(world))
             return
         }
+        hears(orders.of(building), body)
         // It may have left the claim since the last look for foes, also before the first step after it. For the pause in a chase see [looksAround].
         val foe = lookout.foe?.takeIf { isArmed && it.isValid && it.world == world && lookout.isInClaim(it, at.colony) }
         val health = body.being?.health ?: FULL
@@ -323,6 +347,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             insideSince = 0
         }
         if (retreat != null) {
+            forgetsWalk()
             // Hurt badly it stays on its way home: then there is no time for a blow at a creeper.
             if (now != Doing.REST) now = Doing.FIGHT
             return
@@ -341,9 +366,13 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         }
         if (foe != null) return meet(world, tower, body, foe)
         if (now != Doing.PLATFORM) now = Doing.FETCH
-        if (!isUpFor(tower, body) && (arms(world, owner) || dresses(world))) return
+        if (!isUpFor(tower, body) && seeksTool && (arms(world, owner) || dresses(world))) return forgetsWalk()
         if (now == Doing.FETCH || now == Doing.DRESS) now = Doing.PATROL
-        patrol(world, tower, body)
+        when (val order = order) {
+            Order.Patrol -> patrol(world, tower, body)
+            is Order.Hold -> holds(world, tower, body, order.at)
+            is Order.Follow -> follows(world, tower, body, order)
+        }
     }
 
     /** On its way up and up there it does not think of its chest. */
@@ -407,6 +436,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
     private fun meet(world: World, tower: Tower, body: Body, foe: Mob) {
         now = Doing.FIGHT
+        forgetsWalk()
         val isInReach = body.being?.hasLineOfSight(foe) == true && body.location!!.distance(foe.location) <= if (shoots) SHOT else CORNERED
         // From the platform it shoots over the fence. For everything else it has to come down.
         if (!isInReach && !leavesTower(world, tower, body)) return
@@ -431,8 +461,11 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         val told = super.waits(why)
         way = null
         goal = null
+        forgetsWalk()
+        orders.leaves(this)
         if (now == Doing.PLATFORM) now = Doing.PATROL
         val body = at.personOf()?.body
+        if (order is Order.Follow) body?.hurries(at.personOf()?.walkingSpeed ?: 1.0)
         val here = body?.location ?: return told
         val tower = tower()?.takeIf { it.isInside(here) && it.house.isLoaded(here.world) } ?: return told
         if (body.climbsTo(here)) return told
@@ -509,6 +542,91 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         body.putAt(next ?: if (up) tower.platform(world) else tower.footOfLadder(world))
         way = null
         return next == null
+    }
+
+    // ---- Its order
+
+    /** What it is doing, as far as it has heard of it. */
+    private var order: Order = Order.Patrol
+
+    private fun hears(new: Order, body: Body) {
+        if (new == order) return
+        order = new
+        orders.leaves(this)
+        forgetsWalk()
+        misses = 0
+        goal = null
+        trip = null
+        staysUntil = 0
+        if (now != Doing.REST) now = Doing.PATROL
+        body.hurries(at.personOf()?.walkingSpeed ?: 1.0)
+    }
+
+    /** The way to where it holds, and whether it is there. */
+    private var post: Way? = null
+    private var isAtPost = false
+    private val escort = Escort(orders, this)
+
+    /** Something else has moved it: it sets off anew. */
+    private fun forgetsWalk() {
+        post = null
+        isAtPost = false
+        escort.stops()
+    }
+
+    private var lastInside: Location? = null
+    private var isGoingBack = false
+
+    /** False: it has come over the border on its way, and goes back. */
+    private fun staysInClaim(body: Body, here: Location): Boolean {
+        if (at.colony.claim.containsBlock(here.world.key.toString(), here.blockX, here.blockZ)) {
+            lastInside = here
+            isGoingBack = false
+            return true
+        }
+        if (!isGoingBack || !body.walking) (lastInside?.takeIf { it.world == here.world } ?: tower()?.house?.beforeDoor(here.world))?.let { body.walkTo(it) }
+        isGoingBack = true
+        return false
+    }
+
+    private fun holds(world: World, tower: Tower, body: Body, at: BlockPosition) {
+        val place = orders.placeAt(this, building, world, at)?.let { middle(world, it) } ?: return patrol(world, tower, body)
+        now = if (isAtPost) Doing.POST else Doing.TO_POST
+        if (!leavesTower(world, tower, body)) return
+        takes(world, body)
+        if (tick < staysUntil) return
+        val here = body.location!!
+        if (isAtPost && !body.walking && max(abs(here.x - place.x), abs(here.z - place.z)) < AT_POST && abs(here.y - place.y) < 1) return
+        isAtPost = false
+        val isInside = staysInClaim(body, here)
+        val way = post?.takeIf { it.place == place } ?: Way(place, mayBePut = false).also { post = it }
+        when (if (isInside) way.look(body, LOOK_TICKS) else Arrival.STUCK) {
+            Arrival.ON_THE_WAY -> Unit
+            Arrival.THERE -> {
+                isAtPost = true
+                now = Doing.POST
+                misses = 0
+                // With the back to the tower.
+                val middle = tower.middle(world)
+                body.lookAt(here.clone().add(here.x - middle.x, EYES, here.z - middle.z))
+            }
+            Arrival.STUCK -> {
+                post = null
+                staysUntil = tick + STAY_TICKS
+                misses++
+                if (misses == MISSES / 2) tower.house.beforeDoor(world)?.let { if (body.putSafely(it, orNear = true)) body.hasFailedToWalk(here, it) }
+                if (misses >= MISSES) orders.cannotReach(building)
+            }
+        }
+    }
+
+    private fun follows(world: World, tower: Tower, body: Body, order: Order.Follow) {
+        now = Doing.FOLLOW
+        if (!leavesTower(world, tower, body)) return
+        takes(world, body)
+        val leader = orders.leaderOf(order)?.takeIf { it.world == world } ?: return
+        if (!staysInClaim(body, body.location!!)) return escort.stops(pause = true)
+        escort.look(body, leader, at.colony, at.personOf()?.walkingSpeed ?: 1.0)
     }
 
     // ---- The patrol
@@ -626,6 +744,11 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
         // In blocks.
         const val THERE = 2.5
+        const val AT_POST = 0.9
+        const val EYES = 1.62
+
+        /** So far from its place, or from the one it follows, it goes for a foe: as far as it shoots. */
+        const val NEARBY = 16.0
         const val SHOT = 16.0
         const val CORNERED = 3.0
         const val BESIDE = 2.7

@@ -69,7 +69,8 @@ internal object GuardFeature : Feature {
     override fun start(shared: Shared): Running {
         val guards = mutableListOf<Guard>()
         val armoury = Armoury(shared)
-        return Guards(shared, Crew(shared, TYPE) { place -> Guard(place, shared, armoury).also { guards += it } }, guards, armoury)
+        val orders = Orders(shared)
+        return Guards(shared, Crew(shared, TYPE) { place -> Guard(place, shared, armoury, orders).also { guards += it } }, guards, armoury, orders)
     }
 }
 
@@ -103,7 +104,13 @@ internal interface KnowsWeapons {
 }
 
 /** [all] are the guards since the start. Server thread only. */
-internal class Guards(private val shared: Shared, private val crew: Crew, private val all: MutableList<Guard>, private val armoury: Armoury) :
+internal class Guards(
+    private val shared: Shared,
+    private val crew: Crew,
+    private val all: MutableList<Guard>,
+    private val armoury: Armoury,
+    private val orders: Orders,
+) :
     Running by crew, Listener, ShowsArmour, KnowsWeapons {
     private val server = shared.plugin.server
     private var failed = false
@@ -119,8 +126,15 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         val isSecond = ++looks % LOOKS_FOR_FOES == 0
         // A tower that is gone, or taken up anew after its world was away, has other ones.
         if (isSecond) all.removeAll { guard -> shared.colonies.all().flatMap(shared.colonies::buildingsOf).none { it.id == guard.building.id && it.isInUse } }
+        if (isSecond) orders.keep(shared.colonies.all().flatMap(::towersOf).mapTo(HashSet()) { it.id }, all)
         if (isSecond) for (colony in shared.colonies.all()) for (tower in towersOf(colony)) try {
+            orders.check(colony, tower)
             lookAtArmour(colony, tower)
+        } catch (e: Exception) {
+            fails(e)
+        }
+        try {
+            orders.look()
         } catch (e: Exception) {
             fails(e)
         }
@@ -144,7 +158,7 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
     }
 
     private fun fails(cause: Throwable) {
-        if (!failed) shared.plugin.logger.log(Level.SEVERE, "A guard cannot look for monsters, or for its armor. Further errors are not logged", cause)
+        if (!failed) shared.plugin.logger.log(Level.SEVERE, "A guard cannot look for monsters, for its armor or for its order. Further errors are not logged", cause)
         failed = true
     }
 
@@ -232,9 +246,12 @@ internal class Guards(private val shared: Shared, private val crew: Crew, privat
         return listOf(MenuEntry(picture(Material.SHIELD, "Guards", lines)) { player -> shared.open(player, page(colony)) })
     }
 
-    private fun page(colony: Colony) = ClickMenu(server, "Guards", colony.owner) { towersOf(colony).flatMap(::menuOf) }
+    private fun page(colony: Colony) = ClickMenu(server, "Guards", colony.owner) { towersOf(colony).flatMap(::gearOf) }
 
-    override fun menuOf(building: Building): List<MenuEntry> = if (building.type == GuardFeature.TYPE && building.isInUse) listOfNotNull(entry(building), armourIn(building)) else emptyList()
+    override fun menuOf(building: Building): List<MenuEntry> = if (building.type == GuardFeature.TYPE && building.isInUse) gearOf(building) + orders.entries(building) else emptyList()
+
+    /** The page for all towers has only this: a place to hold is chosen near the tower. */
+    private fun gearOf(tower: Building) = listOfNotNull(entry(tower), armourIn(tower))
 
     private fun entry(tower: Building): MenuEntry? {
         val world = worldOf(tower) ?: return null
