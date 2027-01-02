@@ -104,9 +104,11 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
         for (one in old.changedOver(new, at).toList()) buildings.replaceAll { if (it.id == one.id) one else it }
     }
     override fun loadLives() = colonists.associate { it.id to (lives[it.id] ?: Life()) }
-    override fun add(colonist: Colonist, life: Life) {
+    override fun add(colonist: Colonist, life: Life, skills: Skills?, waitedAt: UUID?) {
         late()
         colonists += colonist
+        skills?.let { this.skills[colonist.id] = it }
+        waitedAt?.let { buildingSettings.change(it, Settings.TRAVELER, null) }
         lives[colonist.id] = life
     }
 

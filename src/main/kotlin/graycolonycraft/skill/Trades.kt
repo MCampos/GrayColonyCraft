@@ -27,6 +27,9 @@ internal fun tradesAt(type: String): List<Trade> {
 /** Every trade there is. */
 internal fun allTrades(): List<Trade> = Features.workplaces.keys.flatMap(::tradesAt)
 
+/** What who has these [skills] would do best, among all trades there are. */
+internal fun bestTradeFor(skills: Skills): Trade? = allTrades().maxByOrNull { skills.suitFor(it.skills) }
+
 /** As in "Strength 23, Stamina 11". */
 internal fun Learning.levelsOf(who: Colonist, skills: JobSkills): String =
     listOf(skills.main, skills.second).joinToString { "${it.title} ${levelOf(who, it)}" }

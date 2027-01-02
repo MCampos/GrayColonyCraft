@@ -32,7 +32,7 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
     fun levelOf(who: Colonist, skill: Skill): Int = of(who).levelOf(skill)
 
     /** The higher, the better [who] suits work that asks for these [skills]: the main one decides, and the second one only between equals. */
-    internal fun suitOf(who: Colonist, skills: JobSkills): Int = of(who).let { it.levelOf(skills.main) * (TOP_LEVEL + 1) + it.levelOf(skills.second) }
+    internal fun suitOf(who: Colonist, skills: JobSkills): Int = of(who).suitFor(skills)
 
     /** Who of [people] suits best. Of several alike it is the first, and also when nobody knows what the work asks for. */
     internal fun bestOf(people: List<Colonist>, skills: JobSkills?): Colonist? =
@@ -60,6 +60,18 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
         val after = before.after(points * faster, needed, limitOf(who))
         set(who, after)
         learnt(who, before, after)
+    }
+
+    /**
+     * The [child] gets so many [points] of [skill] without any work, as at a school. The levels of the building where that is count through [hut], and its home
+     * and its Intelligence as they do at work; it gets no further than its home allows. Nothing happens to somebody who is grown up.
+     */
+    fun teach(child: Colonist, skill: Skill, points: Double, hut: Int = 0) {
+        val before = all[child.id] ?: return
+        if (points <= 0 || colonies.lifeOf(child).childSince == null) return
+        val after = before.taught(skill, points * fasterWith(hut, homeOf(child)) * fasterWith(before.levelOf(Skill.INTELLIGENCE)), limitOf(child))
+        set(child, after)
+        learnt(child, before, after)
     }
 
     /** What of these [points] for [act] still counts in this minute, see [Act.most]. */
@@ -91,6 +103,11 @@ class Learning internal constructor(private val colonies: ColonyService, known: 
         if (all[who.id] == skills) return
         all[who.id] = skills
         changed(who.id, skills)
+    }
+
+    /** [who] is new, and is stored with these [skills] already. */
+    internal fun begin(who: Colonist, skills: Skills) {
+        all[who.id] = skills
     }
 
     internal fun forget(who: Colonist) {

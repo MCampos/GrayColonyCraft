@@ -36,6 +36,15 @@ import org.bukkit.inventory.ItemStack
 import java.util.UUID
 import kotlin.math.roundToInt
 
+private val ICONS = mapOf(
+    Skill.ATHLETICS to Material.LEATHER, Skill.DEXTERITY to Material.STRING, Skill.STRENGTH to Material.ANVIL, Skill.AGILITY to Material.FEATHER,
+    Skill.STAMINA to Material.BREAD, Skill.MANA to Material.AMETHYST_SHARD, Skill.ADAPTABILITY to Material.CRAFTING_TABLE, Skill.FOCUS to Material.ENDER_EYE,
+    Skill.CREATIVITY to Material.PAINTING, Skill.KNOWLEDGE to Material.BOOK, Skill.INTELLIGENCE to Material.LANTERN,
+)
+
+/** What a skill looks like on a page. */
+internal val Skill.icon: Material get() = ICONS.getValue(this)
+
 /** Who opens the pages of the people out of another menu. */
 internal interface ShowsPeople {
     fun showAll(player: Player, colony: Colony)
@@ -215,7 +224,7 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             line("A gift: ${who.name} learns this faster", NamedTextColor.GREEN).takeIf { skill == its.gift },
             line("A weakness: ${who.name} learns this more slowly", NamedTextColor.RED).takeIf { skill == its.weakness },
         )
-        return picture(ICONS.getValue(skill), "${skill.title}: level $level", progress(its, skill, level) + notes + usesOf(skill).flatMap { it.inLines() }).withLevel(level)
+        return picture(skill.icon, "${skill.title}: level $level", progress(its, skill, level) + notes + usesOf(skill).flatMap { it.inLines() }).withLevel(level)
     }
 
     private fun progress(its: Skills, skill: Skill, level: Int): List<Component> {
@@ -294,10 +303,5 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
             Tool.SWORD to Material.WOODEN_SWORD, Tool.BOW to Material.BOW, Tool.FISHING_ROD to Material.FISHING_ROD, Tool.SHEARS to Material.SHEARS,
         )
         val SKILL_SLOTS = (19..25) + (28..31)
-        val ICONS = mapOf(
-            Skill.ATHLETICS to Material.LEATHER, Skill.DEXTERITY to Material.STRING, Skill.STRENGTH to Material.ANVIL, Skill.AGILITY to Material.FEATHER,
-            Skill.STAMINA to Material.BREAD, Skill.MANA to Material.AMETHYST_SHARD, Skill.ADAPTABILITY to Material.CRAFTING_TABLE, Skill.FOCUS to Material.ENDER_EYE,
-            Skill.CREATIVITY to Material.PAINTING, Skill.KNOWLEDGE to Material.BOOK, Skill.INTELLIGENCE to Material.LANTERN,
-        )
     }
 }

@@ -13,6 +13,20 @@ data class Skills(val points: Map<Skill, Double>, val gift: Skill, val weakness:
     /** With [level] in [skill] at least. */
     fun atLeast(skill: Skill, level: Int): Skills = copy(points = points + (skill to maxOf(points[skill] ?: 0.0, pointsAt(level))))
 
+    /** The higher, the better somebody suits work that asks for these [skills]: the main one decides, and the second one only between equals. */
+    internal fun suitFor(skills: JobSkills): Int = levelOf(skills.main) * (TOP_LEVEL + 1) + levelOf(skills.second)
+
+    /** So many skills that are higher than the others, the highest first. */
+    internal fun best(count: Int): List<Skill> = Skill.entries.sortedByDescending { points[it] ?: 0.0 }.take(count)
+
+    private fun speedOf(skill: Skill) = if (skill == gift) GIFT else if (skill == weakness) WEAKNESS else 1.0
+
+    /** After a lesson in [skill] that is worth so many [points]. It goes up to the level [limit]; who is there already keeps what he has. */
+    internal fun taught(skill: Skill, points: Double, limit: Int): Skills {
+        val has = this.points[skill] ?: 0.0
+        return copy(points = this.points + (skill to maxOf(has, minOf(pointsAt(limit), has + points * speedOf(skill)))))
+    }
+
     /**
      * After something that is worth so many [points] to a worker with these [skills]. Nothing goes beyond the level [limit]; who is there already
      * keeps what he has. An opposite skill only forgets while the other one learns.
@@ -23,7 +37,7 @@ data class Skills(val points: Map<Skill, Double>, val gift: Skill, val weakness:
         fun has(skill: Skill) = now[skill] ?: 0.0
         fun learn(skill: Skill, some: Double): Boolean {
             if (has(skill) >= top) return false
-            now[skill] = minOf(top, has(skill) + some * if (skill == gift) GIFT else if (skill == weakness) WEAKNESS else 1.0)
+            now[skill] = minOf(top, has(skill) + some * speedOf(skill))
             return true
         }
         fun use(skill: Skill, share: Double, beside: Double) {

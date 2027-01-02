@@ -175,6 +175,13 @@ class LearningTest {
         service.settle(home, child = true) { new = it }
         serverWork.poll(10, TimeUnit.SECONDS)!!.run()
         assertTrue(Skill.entries.any { service.skills.levelOf(new!!, it) > 1 })
+        val before = service.skills.of(new!!).points.getValue(Skill.INTELLIGENCE)
+        service.skills.teach(new!!, Skill.INTELLIGENCE, 5.0)
+        assertTrue(service.skills.of(new!!).points.getValue(Skill.INTELLIGENCE) > before)
+        val grown = people[0]
+        val known = service.skills.of(grown)
+        service.skills.teach(grown, Skill.INTELLIGENCE, 5.0)
+        assertEquals(known, service.skills.of(grown))
         service.lose(new!!) {}
         serverWork.poll(10, TimeUnit.SECONDS)!!.run()
         service.close()

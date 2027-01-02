@@ -64,6 +64,15 @@ a use costs nothing, on top of what Unbreaking saves (`ItemStack.worn`). For a g
 - `NewLevels.kt` shows a new level at the colonist. In the chat the owner reads of each tenth one, at most once a minute.
 - `/colony info` names the best at each trade. On the Status Board they have a star, and a click on the sign of a worker names the best one.
 
+## New people
+
+- The first people of a colony, and who comes because there are too few, have from 1 to 9 in each skill.
+- A child has that and 25 to 49 levels more (`Skills.ofChild`). Seven of ten go to the two best skills of each of its parents, the others anywhere. The
+  parents are two grown people of a home with a free bed, where the child then lives, or else any two of the colony. Who they were is not stored.
+- A traveler (`Traveler`) has more the higher the Town Hall is, half of it in one skill that is the main one of a trade. The price goes by that best skill,
+  see `Price`. All of it comes out of one number, which is a setting of the Town Hall while somebody waits: so the same one is there after a restart.
+- `colonies.skills.teach(child, skill, points)` is for what a child learns without work.
+
 ## Colonies from before
 
 Who had a job when the skills came begins at level 20 in its main skill and 10 in the second. Who worked with netherite begins at 35: its tool, or the

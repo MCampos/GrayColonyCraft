@@ -342,29 +342,39 @@ class ColonyService(
      * One more colonist for [colony], with a name that nobody there has; that of a dead one only when no other is free. [answer] runs on the
      * server thread: null when all names are taken or it could not be stored; then nobody has come. In the second case [failed] runs before it,
      * with [StoreResult.FAILED] when the colonist is not stored for sure. After [StoreResult.SWITCHED_OFF] nobody knows: it may be there after
-     * the next start.
+     * the next start. The new one can what [skills] says, and lives in the building with the id [home]; null: it is given one later.
+     * With [waitedAt] it was the traveler at this Town Hall, who is gone from there when the colonist is stored, and only then.
      */
-    fun settle(colony: Colony, child: Boolean, failed: (StoreResult) -> Unit = {}, answer: (Colonist?) -> Unit) {
+    fun settle(
+        colony: Colony,
+        child: Boolean,
+        failed: (StoreResult) -> Unit = {},
+        skills: Skills = Skills.ofSomebody(),
+        home: UUID? = null,
+        waitedAt: Building? = null,
+        answer: (Colonist?) -> Unit,
+    ) {
         val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         val taken = (colonistsOf(colony) + settling.filter { it.colony == colony.id }).map { it.name }
         val free = Colonist.NAMES - taken.toSet()
         val name = (free - deadNames[colony.id].orEmpty()).ifEmpty { free }.randomOrNull() ?: return answer(null)
         val new = Colonist(UUID.randomUUID(), colony.id, name, now)
-        val life = Life(childSince = now.takeIf { child })
+        val life = Life(home = home, childSince = now.takeIf { child })
         settling += new
+        val left = waitedAt?.let { buildingSettings.begin(it.id, Settings.TRAVELER, null) }
         // It is not, when an earlier write has switched the storage off.
         var tried = false
         val work = {
             tried = true
-            storage.add(new, life)
+            storage.add(new, life, skills, waitedAt?.id)
         }
         write("The new colonist $name of the colony ${colony.id}", work) { result ->
             settling -= new
+            left?.let { buildingSettings.end(it, result == StoreResult.STORED) }
             if (result == StoreResult.STORED) {
                 colonists += new
                 lives[new.id] = life
-                skills.set(new, Skills.ofSomebody())
-                saveSkills()
+                this.skills.begin(new, skills)
                 giveJobs(colony)
             } else {
                 failed(if (tried) result else StoreResult.FAILED)
