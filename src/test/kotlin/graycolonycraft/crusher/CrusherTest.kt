@@ -220,8 +220,8 @@ internal class CrusherTest {
             if ("waits" in state) idle += 2
             all(Material.CLAY) == 5
         }
-        // 20 gravel, 10 sand and 5 clay are 35 steps of 180 ticks.
-        assertTrue(idle < 35 * 180 / 10, "it stood still for $idle ticks")
+        // 20 gravel, 10 sand and 5 clay are 35 steps of 150 ticks.
+        assertTrue(idle < 35 * 150 / 10, "it stood still for $idle ticks")
         rests()
         assertEquals(listOf(60, 0, 0, 5), counts())
     }
@@ -262,9 +262,9 @@ internal class CrusherTest {
         asked = listOf(Material.GRAVEL to minOf(pieces, 800))
         val from = server.currentTick
         until("so much is made", most = 30000) { all(Material.GRAVEL) >= minOf(pieces, 800) }
-        // Who has just begun is 4 % faster than the usual speed. Here nobody needs time for his ways.
+        // Here nobody needs time for his ways and his meals, and no courier is waited for. A quarter of the 13083 ticks is for that.
         val day = (server.currentTick - from) * (pieces.toDouble() / minOf(pieces, 800))
-        assertTrue(day in 10500.0..13083.0, "$day ticks")
+        assertTrue(day in 8500.0..10000.0, "$day ticks")
     }
 
     @Test
@@ -375,7 +375,7 @@ internal class CrusherTest {
         asked = listOf(Material.SAND to 4)
         val from = server.currentTick
         until("the sand is there") { all(Material.SAND) >= 4 }
-        // Two steps, and what it was at goes home first. A whole load would be 1440 ticks.
+        // Two steps, and what it was at goes home first. A whole load would be 2400 ticks.
         assertTrue(server.currentTick - from < 1200, "${server.currentTick - from}")
         rests()
         assertEquals(4, all(Material.SAND))
@@ -391,7 +391,7 @@ internal class CrusherTest {
         useUp(above = 0, goal = 2)
         rests(1000)
         assertEquals(listOf(0, 0, 0, 20), counts())
-        // Three loads: out of the chest and into it.
+        // Two loads: out of the chest and into it.
         assertTrue(atChests < 20, "$atChests")
     }
 
@@ -420,8 +420,8 @@ internal class CrusherTest {
         useUp(above = 0)
         until("it has fetched a load") { "makes" in state }
         ticks(20)
-        // 256 of them are in its hands.
-        assertEquals(144, all(COBBLE))
+        // All of them are in its hands.
+        assertEquals(0, all(COBBLE))
         set(Settings.USE_UP_ABOVE, 390)
         rests(1000)
         assertEquals(listOf(390, 5, 0, 0), counts())

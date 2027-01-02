@@ -20,13 +20,13 @@ internal object CRUSHER : Trade(
 ) {
     override val knowsAll get() = true
 
-    /** Its steps are longer than those of the other trades. */
-    override val load get() = 8
-
-    /** In a working day, with the ways to the chests and at the usual speed, 64 pieces come out at level 1, and twice as many with each level. */
+    /**
+     * In a working day 64 pieces are to come out at level 1, and twice as many with each level, at the usual speed. The steps for them take three quarters of it.
+     * The rest is for the ways, for meals, and for the courier, who brings the stone load by load.
+     */
     override fun atOnce(recipe: Recipe, level: Int): Int = 1 shl (level.coerceIn(1, 5) - 1)
 
-    override fun ticksFor(level: Int): Int = 180
+    override fun ticksFor(level: Int): Int = 150
 
     override val act get() = Act.STONE_CRUSHED
 
