@@ -93,6 +93,9 @@ internal class Orders(private val shared: Shared) : Listener {
     /** Where each guard stands or goes to, so that no two stand in one block. */
     private val places = HashMap<Guard, BlockPosition>()
 
+    /** The places to which a guard has found no way since its order began. */
+    private val failed = HashMap<Guard, MutableSet<BlockPosition>>()
+
     init {
         server.pluginManager.registerEvents(this, shared.plugin)
     }
@@ -317,7 +320,7 @@ internal class Orders(private val shared: Shared) : Listener {
     fun placeAt(guard: Guard, tower: Building, world: World, at: BlockPosition): BlockPosition? {
         val colony = colonyOf(tower) ?: return null
         places[guard]?.takeIf { it == at || isNextTo(it, at) && isGood(world, colony, it) }?.let { return it }
-        return (sequenceOf(at) + sequence { yieldAll(beside(world, colony, at)) }).find { !isTaken(guard, it) }?.also { places[guard] = it }
+        return (sequenceOf(at) + sequence { yieldAll(beside(world, colony, at)) }).find { !isTaken(guard, it) && it !in failed[guard].orEmpty() }?.also { places[guard] = it }
     }
 
     private fun isNextTo(one: BlockPosition, other: BlockPosition) = abs(one.x - other.x) + abs(one.z - other.z) == 1 && abs(one.y - other.y) <= 1
@@ -330,11 +333,21 @@ internal class Orders(private val shared: Shared) : Listener {
 
     fun leaves(guard: Guard) {
         places -= guard
+        failed -= guard
     }
 
-    /** No guard has found a way to its place for a long time. */
-    fun cannotReach(tower: Building) {
-        (of(tower) as? Order.Hold)?.let { loses(tower, it.at, "they find no way there") }
+    /** [guard] of [tower] has found no way to its place for a long time. It tries another one beside it. When that is so for each guard, the order is given up. */
+    fun cannotReach(guard: Guard, tower: Building) {
+        val order = of(tower) as? Order.Hold ?: return
+        places.remove(guard)?.let { failed.getOrPut(guard, ::HashSet) += it }
+        if (failed.keys.count { it.building.id == tower.id } < colonies.workersOf(tower).size) return
+        failed.keys.removeIf { it.building.id == tower.id }
+        loses(tower, order.at, "they find no way there")
+    }
+
+    /** It is there: then there is a way. */
+    fun reached(guard: Guard) {
+        failed -= guard
     }
 
     private fun loses(tower: Building, at: BlockPosition, why: String) {
@@ -380,6 +393,7 @@ internal class Orders(private val shared: Shared) : Listener {
     fun keep(towers: Set<UUID>, guards: Collection<Guard>) {
         for (all in listOf(leaders.keys, lost.keys, bad.keys)) all.retainAll(towers)
         places.keys.retainAll(guards.toSet())
+        failed.keys.retainAll(guards.toSet())
     }
 
     private companion object {

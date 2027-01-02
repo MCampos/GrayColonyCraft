@@ -232,7 +232,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         wornUntil = 0
     }
 
-    /** Who follows somebody and has a weapon does not leave him for a better one. */
+    /** Who follows somebody and has a weapon does not leave him for a better one, or for armor. */
     override val seeksTool: Boolean get() = !isArmed || orders.of(building) !is Order.Follow
 
     /** What its owner has chosen, when that is there. Otherwise the better one; a bow counts for more than a sword of copper, and for less than one of iron. */
@@ -604,6 +604,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             Arrival.ON_THE_WAY -> Unit
             Arrival.THERE -> {
                 isAtPost = true
+                orders.reached(this)
                 now = Doing.POST
                 misses = 0
                 // With the back to the tower.
@@ -615,7 +616,10 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
                 staysUntil = tick + STAY_TICKS
                 misses++
                 if (misses == MISSES / 2) tower.house.beforeDoor(world)?.let { if (body.putSafely(it, orNear = true)) body.hasFailedToWalk(here, it) }
-                if (misses >= MISSES) orders.cannotReach(building)
+                if (misses >= MISSES) {
+                    misses = 0
+                    orders.cannotReach(this, building)
+                }
             }
         }
     }
