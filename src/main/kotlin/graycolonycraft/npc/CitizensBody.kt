@@ -33,7 +33,14 @@ const val CITIZENS = "Citizens"
  * that in memory only, and empties it when it stops or reloads. It has [name], 16 characters at most, above its head. The client dresses it
  * in one of its own skins, always the same one for the same [id].
  */
-class CitizensBody internal constructor(private val holds: ChunkHolds, private val failed: FailedWalks, name: String, id: UUID, place: Location) : Body {
+class CitizensBody internal constructor(
+    private val holds: ChunkHolds,
+    private val failed: FailedWalks,
+    private val roads: Roads,
+    name: String,
+    id: UUID,
+    place: Location,
+) : Body {
     private val npc: NPC = newNpc(name, id)
 
     init {
@@ -147,6 +154,10 @@ class CitizensBody internal constructor(private val holds: ChunkHolds, private v
         costs?.set(npc.entity.javaClass.getMethod("getHandle").invoke(npc.entity), water, leaves)
         val near = !slowly && abs(here.x - place.x) + abs(here.z - place.z) < LAST_BLOCK && (if (leaves) here.leadsOutTo(place) else !here.hurtsUpTo(place))
         npc.navigator.defaultParameters.speedModifier(if (slowly) SLOW else if (near) 1f else wading.paceOf(pace))
+        val body = being
+        // Who strolls, gets out of what hurts, makes the last step or tries again with care takes no notice of roads.
+        if (body != null && (slowly || leaves || near || wading.isCareful)) roads.leave(body)
+        else if (body != null) roads.follow(body, pace) { walking && npc.entity == body }
         if (slowly) return npc.navigator.setTarget(place)
         if (near) npc.navigator.setStraightLineTarget(place) else npc.navigator.setTarget(place)
     }
