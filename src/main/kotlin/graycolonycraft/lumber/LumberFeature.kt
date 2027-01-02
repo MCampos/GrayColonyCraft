@@ -5,6 +5,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Job
 import graycolonycraft.building.Workplace
 import graycolonycraft.building.designs.styledLevelsOf
+import graycolonycraft.colony.Colony
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
@@ -40,7 +41,9 @@ internal object LumberFeature : Feature {
 
     override fun start(shared: Shared): Running {
         val workers = ByHand(shared)
-        val all = Lumberjacks(shared.plugin, shared.colonies, shared.stores, workers::add, shared.atWork, shared.entrances) { shared.people.workerOf(it) }
+        val all = Lumberjacks(
+            shared.plugin, shared.colonies, shared.stores, workers::add, shared.atWork, shared.entrances, lacking = { lackingLeaves(shared, it) },
+        ) { shared.people.workerOf(it) }
         val crew = workers.with(all.also { it.start() })
         return object : Running by crew {
             override fun keeps(building: Building, item: Material): Int =
@@ -51,10 +54,16 @@ internal object LumberFeature : Feature {
         }
     }
 
+    /** What lies nowhere in [colony] and nobody has promised, for all that is ordered or asked for. */
+    private fun lackingLeaves(shared: Shared, colony: Colony): Map<Material, Int> {
+        val kinds = TreeKind.leaves.associateBy { it.key.key }
+        return shared.wanted.toMake(colony).filter { it.kind == null && it.item in kinds }.groupBy({ kinds.getValue(it.item) }, { it.count }).mapValues { it.value.sum() }
+    }
+
     private fun nestSwitch(shared: Shared, hut: Building): MenuEntry {
         val on = shared.colonies.settingIn(hut, Settings.CUT_BEE_NESTS) == 1
         val state = if (on) line("ON. Click to switch it off.", NamedTextColor.GREEN) else line("OFF. Click to switch it on.", NamedTextColor.RED)
-        val what = "The bees come out first and are not angry. The nest is lost, unless the axe has Silk Touch. Beehives always stay."
+        val what = "The bees come out first and are not angry. The nest is lost, unless the axe has Silk Touch. Beehives always stay. A nest you placed yourself long ago may go too."
         return MenuEntry(picture(if (on) Material.BEE_NEST else Material.BARRIER, "Cut trees with bee nests", listOf(state) + what.inLines())) { player ->
             switchNests(shared, player, hut, !on)
         }
