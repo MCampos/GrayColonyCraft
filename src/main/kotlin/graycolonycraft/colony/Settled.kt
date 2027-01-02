@@ -22,6 +22,9 @@ object Settings {
     /** Of a building with ovens, a switch for each fuel: this and the name of the item, as in "burns minecraft:coal". */
     const val BURNS = "burns "
 
+    /** Of a Town Hall: the traveler who waits there, as [graycolonycraft.skill.Traveler.number]. */
+    const val TRAVELER = "traveler"
+
     /** Of a player, a switch: buildings that are not finished are shown in outline. */
     const val OUTLINE = "outline"
 }

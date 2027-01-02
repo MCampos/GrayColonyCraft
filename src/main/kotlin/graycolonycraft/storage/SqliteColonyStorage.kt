@@ -271,9 +271,10 @@ class SqliteColonyStorage internal constructor(
     override fun add(colonists: List<Colonist>) = write { insert(colonists) }
 
     @Synchronized
-    override fun add(colonist: Colonist, life: Life) = write {
+    override fun add(colonist: Colonist, life: Life, skills: Skills?) = write {
         insert(listOf(colonist))
         set(colonist.id, life)
+        if (skills != null) set(colonist.id, skills)
     }
 
     /** Its job, workplace and home are in the same row. */

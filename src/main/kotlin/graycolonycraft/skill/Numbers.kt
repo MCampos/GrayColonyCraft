@@ -103,6 +103,19 @@ fun limitWith(home: Int, levels: Int): Int = if (home > 0 && home >= levels) TOP
 /** So good are new people, in each skill. */
 internal val NEW_PEOPLE = 1..9
 
+/** A child begins as new people do, and has so many levels more, spread over its skills one by one. */
+internal val CHILD_MORE = 25..49
+
+/** So many of these go to what its parents are good at: to one of the two best skills of one of them. The others go anywhere. */
+internal const val FROM_PARENTS = 0.7
+
+/** A traveler begins as new people do too, and has more levels: so many at most, with a Town Hall of this level. Few have many of them. */
+internal fun travelerMore(hall: Int): Int = 8 + 8 * hall
+
+/** So many of these go to the skill that a traveler is best at, and to the second one. The others go anywhere. */
+internal const val TO_MAIN = 0.5
+internal const val TO_SECOND = 0.25
+
 /** Whoever had a job before there were skills begins with these levels in its two skills, and with the last one in the main skill when it works with netherite. */
 internal const val OLD_HAND_MAIN = 20
 internal const val OLD_HAND_SECOND = 10
