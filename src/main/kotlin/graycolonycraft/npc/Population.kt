@@ -374,7 +374,8 @@ class Population internal constructor(
         val haunt = pastimes.firstNotNullOfOrNull { it.hauntOf(resident.colonist, around.colony, around.world) }
         if (haunt !== resident.haunt) {
             resident.leaveHaunt()
-            resident.forgetWalk(0)
+            // Who is there already stands a while first: often there is work again in a moment.
+            resident.forgetWalk(if (haunt == null || haunt.area.isFar(here)) 0 else STAY.random())
             resident.haunt = haunt
         }
         // Who goes elsewhere than near the centre stays where he is while nobody is near him.

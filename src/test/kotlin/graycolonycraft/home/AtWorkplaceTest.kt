@@ -311,6 +311,25 @@ internal class AtWorkplaceTest {
     }
 
     @Test
+    fun `between two pieces of work that come soon after each other he does not set off`() {
+        val mill = building("sawmill", 30, 20)
+        begin()
+        val who = workerOf(mill)
+        val person = people.personOf(who)!!
+        looks(150)
+        assertTrue(person.work())
+        looks(20)
+        val walks = bodyOf(who).walks.size
+        repeat(10) {
+            person.rest()
+            looks(20)
+            assertTrue(person.work())
+            looks(5)
+        }
+        assertEquals(walks, bodyOf(who).walks.size)
+    }
+
+    @Test
     fun `he makes room for who works there, and does not choose that place`() {
         val mill = building("sawmill", 30, 20)
         begin()
