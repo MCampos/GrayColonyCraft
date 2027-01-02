@@ -81,6 +81,9 @@ internal class Classes(private val shared: Shared) {
     /** Something could not be stored, so that nothing is before this tick. */
     private var writesAgainAt = 0
 
+    /** Children whose new place is being stored. Until that is done they have two, neither is taken out, and nobody else gets one. */
+    private val moving = HashSet<UUID>()
+
     val now: Int get() = server.currentTick
 
     init {
@@ -130,6 +133,7 @@ internal class Classes(private val shared: Shared) {
             for ((name, value) in colonies.settingsIn(school)) {
                 if (!name.startsWith(Settings.PUPIL)) continue
                 val id = runCatching { UUID.fromString(name.removePrefix(Settings.PUPIL)) }.getOrNull()
+                if (id in places && id in moving) continue
                 val seat = value / A_SEAT
                 if (id == null || id !in children || id in places || seat !in seatsOf(school).indices || !taken.add(seat)) store(school, name, null)
                 else places[id] = Place(school, seat, value % A_SEAT)
@@ -166,7 +170,7 @@ internal class Classes(private val shared: Shared) {
 
     /** A place for each child that has none, and another one for who waits in vain for a teacher. */
     private fun giveOut(colony: Colony, schools: List<Building>, children: List<Colonist>, places: Map<UUID, Place>) {
-        if (children.isEmpty() || now < writesAgainAt || !colonies.canWrite()) return
+        if (children.isEmpty() || moving.isNotEmpty() || now < writesAgainAt || !colonies.canWrite()) return
         val able = schools.filter { rooms[it.id]?.emptySince == null }.ifEmpty { return }
         val free = able.associateWithTo(LinkedHashMap()) { school -> seatsOf(school).indices.toMutableList().apply { removeAll(places.values.filter { it.school.id == school.id }.map { it.seat }.toSet()) } }
         for (child in children) {
@@ -175,8 +179,16 @@ internal class Classes(private val shared: Shared) {
             val home = colonies.lifeOf(child).home?.let { id -> colonies.buildingsOf(colony).find { it.id == id } }?.corner ?: colony.centre
             val (school, seats) = free.filterValues { it.isNotEmpty() }.minByOrNull { (one, _) -> one.corner.run { square(x - home.x) + square(z - home.z) } } ?: return
             val began = has?.began ?: colonies.skills.levelOf(child, Skill.INTELLIGENCE)
-            store(school, nameOf(child.id), Place(school, seats.removeFirst(), began).value)
-            if (has != null) store(has.school, nameOf(child.id), null)
+            val value = Place(school, seats.removeFirst(), began).value
+            if (has == null) store(school, nameOf(child.id), value)
+            else {
+                // The old place goes only when the new one is stored: with both gone nobody would know with what the child came.
+                moving += child.id
+                store(school, nameOf(child.id), value) { isStored ->
+                    moving -= child.id
+                    if (isStored && colonies.settingIn(school, nameOf(child.id)) != null) store(has.school, nameOf(child.id), null)
+                }
+            }
         }
     }
 
@@ -186,9 +198,12 @@ internal class Classes(private val shared: Shared) {
 
     private fun nameOf(child: UUID) = Settings.PUPIL + child
 
-    private fun store(school: Building, name: String, value: Int?) {
-        if (now < writesAgainAt || !colonies.canWrite()) return
-        colonies.setIn(school, name, value) { if (it != StoreResult.STORED) writesAgainAt = now + AGAIN }
+    private fun store(school: Building, name: String, value: Int?, done: (isStored: Boolean) -> Unit = {}) {
+        if (now < writesAgainAt || !colonies.canWrite()) return done(false)
+        colonies.setIn(school, name, value) {
+            if (it != StoreResult.STORED) writesAgainAt = now + AGAIN
+            done(it == StoreResult.STORED)
+        }
     }
 
     // ---- What is learnt
