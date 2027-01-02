@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
@@ -75,6 +77,7 @@ internal class EntrancesTest {
     private lateinit var entrances: Entrances
     private lateinit var mill: Building
     private val storage = MemoryStorage()
+    private val doors = Doors()
     private val walkers = mutableListOf<Walker>()
 
     @BeforeEach
@@ -106,7 +109,7 @@ internal class EntrancesTest {
         storage.buildings += building
         storage.buildings += more
         service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
-        entrances = Entrances(plugin, service, Doors())
+        entrances = Entrances(plugin, service, doors)
         server.scheduler.runTaskTimer(plugin, Runnable { walkers.forEach { it.tick() } }, 4, 4)
     }
 
@@ -292,13 +295,13 @@ internal class EntrancesTest {
     }
 
     @Test
-    fun `a door that a player has left open stays as it is`() {
+    fun `a door that a player has left open is shut behind him too`() {
         begin()
         house().turnDoor(world, open = true)
         val body = entrances.guided(walker())
         ends(body, middle(standAt("crafting_table", body).place))
         server.scheduler.performTicks(40)
-        assertTrue(isOpen())
+        assertFalse(isOpen())
     }
 
     @Test
@@ -641,6 +644,74 @@ internal class EntrancesTest {
         begin(mill, house.copy(level = 4, state = BuildingState.UNDER_CONSTRUCTION))
         assertEquals(Arrival.THERE, ends(entrances.guided(walker), Location(world, -24.5, 70.0, -9.5)))
         assertEquals(0, walker.failed)
+    }
+
+    @Test
+    fun `who sets off from the foot of a ladder steps off it first`() {
+        val (house, _) = upstairs("warehouse", 4)
+        begin(mill, house)
+        val foot = ladderOf(house).first()
+        val walker = walker(-25).also { it.at = foot.location.clone().add(0.5, 0.0, 0.5) }
+        val body = entrances.guided(walker)
+        body.walkTo(Location(world, -24.5, 70.0, -9.5))
+        assertFalse(walker.walking)
+        repeat(20) { if (walker.at.block == foot) server.scheduler.performTicks(2) }
+        assertNotEquals(foot, walker.at.block)
+        assertEquals(Arrival.THERE, ends(body, Location(world, -24.5, 70.0, -9.5)))
+        assertEquals(0, walker.failed)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["at the chest", "on the ladder"])
+    fun `after a restart he comes down by the ladder`(where: String) {
+        val (house, box) = upstairs("warehouse", 4)
+        begin(mill, house)
+        val walker = walker(-25)
+        val rung = ladderOf(house).let { it[it.size / 2] }
+        walker.at = if (where == "on the ladder") rung.location.clone().add(0.5, 0.0, 0.5) else middle(entrances.standFor(world, box, house, null, null)!!.place)
+        service.close()
+        server.scheduler.cancelTasks(plugin)
+        begin(mill, house)
+        val seen = mutableListOf(walker.at)
+        assertEquals(Arrival.THERE, ends(entrances.guided(walker), Location(world, -24.5, 70.0, -9.5)) { seen += walker.at })
+        for ((one, next) in seen.zipWithNext()) assertTrue(one.distance(next) < 1.5, "$one to $next")
+        assertEquals(0, walker.failed)
+    }
+
+    @Test
+    fun `when the building is to move while he is upstairs he comes down by the ladder, and out of one that is gone he is taken`() {
+        val (house, box) = upstairs("sawmill", 3)
+        begin(mill, house)
+        val upstairs = middle(entrances.standFor(world, box, house, null, null)!!.place)
+        val walker = walker(-25).apply { at = upstairs.clone() }
+        val moved = house.copy(id = UUID.randomUUID(), corner = house.corner.copy(z = 24), state = BuildingState.UNDER_CONSTRUCTION, replaces = house.id)
+        val out = Location(world, -24.5, 70.0, -9.5)
+        fun restart(vararg now: Building) {
+            service.close()
+            server.scheduler.cancelTasks(plugin)
+            begin(mill, *now)
+        }
+        restart(house, moved)
+        assertEquals(Arrival.THERE, ends(entrances.guided(walker), out))
+        assertEquals(0, walker.failed)
+        walker.at = upstairs.clone()
+        restart(moved.copy(state = BuildingState.FINISHED, replaces = null))
+        assertEquals(Arrival.THERE, ends(entrances.guided(walker), out, mayBePut = true))
+        assertEquals(1, walker.failed)
+    }
+
+    @Test
+    fun `who has opened the door and then goes about inside does not hold it open for ever`() {
+        begin()
+        val walker = walker()
+        walker.at = house().behindDoor(world)!!
+        val inside = listOf(walker.at, middle(standAt("crafting_table", null).place))
+        doors.open(house(), world, walker)
+        repeat(20) {
+            walker.walkTo(inside[it % 2])
+            server.scheduler.performTicks(50)
+        }
+        assertFalse(isOpen())
     }
 
     @Test

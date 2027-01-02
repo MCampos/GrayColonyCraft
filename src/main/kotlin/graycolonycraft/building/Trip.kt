@@ -4,6 +4,7 @@ import graycolonycraft.colony.BlockPosition
 import org.bukkit.HeightMap
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.block.Block
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -79,6 +80,10 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
     private var searches = 0
     private val shut = HashSet<Column>()
 
+    /** The shut door or gate through which its last walk leads, see [Body.goThrough]. */
+    private var gate: Block? = null
+    private var near: Boolean? = null
+
     /** Call it again and again, until it is there. [body] is at [here], and [since] is how many ticks the last call is ago. False: it is stuck. */
     fun goesOn(body: Body, here: Location, since: Int): Boolean {
         ticks += since
@@ -101,8 +106,21 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
             oldFor += since
         }
         val last = target
+        val passing = gate
+        if (last != null && passing != null && !body.walking) {
+            gate = null
+            if (here.world == last.world && here.distance(last) < THROUGH) {
+                tries = 0
+                failed = 0
+                rested = REST
+            } else {
+                // Somebody has locked it, or something is in the way.
+                shut += Column(passing.x, passing.z)
+                route = null
+            }
+        }
         // It does not stop at each stage.
-        val isPassing = last != null && last != goal && here.world == last.world && here.distance(last) < PASSING
+        val isPassing = gate == null && last != null && last != goal && here.world == last.world && here.distance(last) < PASSING
         if (last != null && body.walking && !isPassing && (hurried || oldFor <= OLD)) return true
         if (last != null && !hurried) {
             if (isNew || isPassing) {
@@ -123,12 +141,13 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
         isNew = false
         oldFor = 0
         rested = 0
-        body.walkTo(next)
+        gate?.let { body.goThrough(it, next) } ?: body.walkTo(next)
         return true
     }
 
     /** Null: everything was tried. */
     private fun nextFrom(here: Location, away: Double): Location? {
+        gate = null
         nextAlong(here)?.let { return it }
         // A second walk to the same place goes through water sooner.
         val turns = when {
@@ -146,7 +165,15 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
 
     /** Far away at once, and nearer after the walks straight to the goal. */
     private fun wantsToSearch(here: Location, away: Double) = !hurried && here.world == goal.world && searches < SEARCHES &&
-        (route == null || failed >= WALKS) && (away >= FAR || away >= SOME_WAY && tries >= STRAIGHT.size - 1)
+        (route == null || failed >= WALKS) && (away >= FAR || tries >= STRAIGHT.size - 1 && (away >= SOME_WAY || away >= NEAR && hasGateway(here)))
+
+    /** Whether it may be a shut door or gate that is in the way, so near to the goal. It is looked for once on a trip, after two walks have failed. */
+    private fun hasGateway(here: Location): Boolean = near ?: (!isClear(here, goal) && run {
+        val (xs, ys, zs) = listOf(here.blockX to goal.blockX, here.blockY to goal.blockY, here.blockZ to goal.blockZ).map { (a, b) -> min(a, b) to max(a, b) }
+        (xs.first - BESIDE..xs.second + BESIDE).any { x -> (zs.first - BESIDE..zs.second + BESIDE).any { z ->
+            here.world.isChunkLoaded(x shr 4, z shr 4) && (ys.first..ys.second).any { y -> here.world.getBlockAt(x, y, z).let { !it.letsThrough() && it.gateway() != null } }
+        } }
+    }).also { near = it }
 
     /** How far it has come on its way overland, also when it has left that in between. */
     private fun follow(here: Location) {
@@ -186,6 +213,11 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
             return null
         }
         failed++
+        val shutAt = (passed..min(passed + POINT, way.lastIndex - 1)).find { i -> way[i].isLoaded() && way[i].block.let { !it.letsThrough() && it.gateway() != null } }
+        if (shutAt != null) {
+            gate = way[shutAt].block.gateway()
+            return way[shutAt + 1]
+        }
         // Not in the middle of water or of a field.
         return (passed + POINT..way.lastIndex).firstOrNull { isGood(way[it]) }?.let(way::get) ?: way.last().takeIf { it.isLoaded() }
     }
@@ -246,6 +278,12 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
 
         /** From here on it looks for a way overland when none leads straight to the goal. */
         const val SOME_WAY = 16.0
+
+        /** So far beside the straight way it looks for a gate when the goal is nearer than that. */
+        const val BESIDE = 4
+
+        /** So near to the place behind a gate it has come through. */
+        const val THROUGH = 1.5
 
         /** A goal so near to the last one is at the end of the same way. */
         const val SAME = 8.0

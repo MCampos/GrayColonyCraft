@@ -123,11 +123,11 @@ internal class House(val building: Building, val design: Blueprint) {
 
     // ---- The door
 
-    /** Opens or closes the door that belongs here. False when there was nothing to do; one of iron is not for them. */
+    /** Opens or closes the door that belongs here. False when there was nothing to do; one of iron, or that redstone moves, is not for them. */
     fun turnDoor(world: World, open: Boolean): Boolean {
         val lower = doorBlock ?: return false
         val halves = listOf(lower, lower.copy(y = lower.y + 1)).map(world::blockAt)
-        if (halves.any { !Tag.WOODEN_DOORS.isTagged(it.type) || (it.blockData as Door).isOpen == open }) return false
+        if (halves.any { !Tag.WOODEN_DOORS.isTagged(it.type) || (it.blockData as Door).run { isOpen == open || isPowered } }) return false
         halves.forEach { block -> block.setBlockData((block.blockData as Door).apply { isOpen = open }, false) }
         world.playSound(middle(world, lower), if (open) Sound.BLOCK_WOODEN_DOOR_OPEN else Sound.BLOCK_WOODEN_DOOR_CLOSE, 1f, 1f)
         return true

@@ -7,53 +7,6 @@ import graycolonycraft.feature.Way
 import org.bukkit.Location
 import org.bukkit.World
 
-/**
- * The doors that colonists have opened. One stays open as long as one of them still has to go through, and is closed again after the last.
- * A path of the game does not lead through a closed door, so it must be open before somebody sets off through it.
- */
-internal class Doors {
-    private class Opened(val house: House, val world: World) {
-        val users = HashSet<Body>()
-    }
-
-    /** By the id of the building. */
-    private val all = HashMap<Any, Opened>()
-
-    /** [body] wants to go through. Call it again while it does: somebody may close the door. */
-    fun open(house: House, world: World, body: Body) {
-        val mine = all[house.building.id]
-        if (house.turnDoor(world, open = true) || mine != null) (mine ?: Opened(house, world).also { all[house.building.id] = it }).users += body
-    }
-
-    /** Shuts it as soon as nobody goes through any more, also when it stood open before. */
-    fun shutAfter(house: House, world: World) {
-        all.getOrPut(house.building.id) { Opened(house, world) }
-    }
-
-    fun forget(body: Body) = all.values.forEach { it.users -= body }
-
-    /** Closes those that nobody needs any more. */
-    fun look() = all.values.removeIf { door ->
-        door.users.removeIf { body ->
-            val here = body.location
-            here == null || here.world != door.world || (!door.house.holds(here) && !door.house.isNearDoor(here))
-        }
-        door.users.isEmpty() && shut(door)
-    }
-
-    fun close() {
-        all.values.forEach(::shut)
-        all.clear()
-    }
-
-    /** False when it is not loaded, or somebody stands in it, a player too: then it waits. */
-    private fun shut(door: Opened): Boolean {
-        if (!door.house.isLoaded(door.world) || door.house.isDoorwayUsed(door.world)) return false
-        door.house.turnDoor(door.world, open = false)
-        return true
-    }
-}
-
 /** One colonist in one night: its [body] goes to the door of [house], through it, and lies down in [bed] or beside it. */
 internal class Night(val body: Body, val house: House, val bed: BedPlace, private val world: World, private val doors: Doors) {
     private enum class Goal { DOOR, INSIDE, BED }

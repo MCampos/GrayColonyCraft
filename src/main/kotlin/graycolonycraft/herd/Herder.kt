@@ -54,9 +54,8 @@ internal typealias Wool = (Sheep, Player) -> Collection<ItemStack>
 
 /**
  * The herder of one animal hut. It feeds two animals of its pen at a time, so that they breed, shears the sheep, picks up the eggs, and slaughters
- * those that are too many, see [surplus]. It never opens
- * the gate: it steps over it, inwards and outwards, so that nothing gets out behind it. What it does with an animal it does only to one that
- * [Kind.isIts], and asks that again right before. Server thread only.
+ * those that are too many, see [surplus]. It goes through the gate when no animal is near that, and shuts it at once. Only where that does not help it
+ * steps over it. What it does with an animal it does only to one that [Kind.isIts], and asks that again right before. Server thread only.
  */
 internal class Herder(at: Workshop, private val shared: Shared, private val kind: Kind, private val wool: Wool = ::ofTheGame) : Labourer(at) {
     override val tool = kind.tool
@@ -99,16 +98,16 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     private var hasFood = false
     private var foodAt = 0
 
-    /** Whatever it is called away for: nobody else finds the way out of the pen. */
+    /** Whatever it is called away for: it is not to stay in a pen out of which it does not find. */
     override fun waits(why: Waits): Boolean {
         goal = null
         isPutOut()
         return super.waits(why)
     }
 
-    /** Before anybody else gets it: out of the pen, if it is in there. */
+    /** Before anybody else gets it: out of the pen, if it is in there and does not get out through the gate by itself. */
     fun isPutOut() {
-        body()?.takeIf { it.location?.let(::isInPen) == true }?.let { body -> before()?.let { body.putSafely(it.middle()) } }
+        body()?.takeIf { it.location?.let(::isInPen) == true }?.let { body -> before()?.takeUnless { body.passesTo(it.middle()) }?.let { body.putSafely(it.middle()) } }
     }
 
     override fun canWalkToChest(world: World, of: Building): Boolean = leaves(world)
@@ -362,10 +361,14 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
 
     // ---- The pen
 
-    /** Over the shut gate, to the place behind it. True: it is in the pen. */
+    /** Through the gate, or over it, to the place behind it. True: it is in the pen. */
     private fun enters(world: World): Boolean {
         if (body()?.location?.let(::isInPen) == true) return true
         val behind = pen.inside(world, site, pen.gateAt(site)).firstOrNull() ?: throw Waits("nobody can stand in the pen", told = true, ticks = Waits.SLOW)
+        if (body()?.passesTo(behind.middle()) == true) {
+            isAt(world, behind) { behind }
+            return false
+        }
         // With no place before the gate it gets there as to any other place that no way leads to.
         val before = before() ?: return isAt(world, behind) { behind }
         if (isAt(world, before) { before } && body()?.putSafely(behind.middle()) == false) throw Waits("something in the pen would hurt the herder", told = true, ticks = Waits.SLOW)
@@ -376,6 +379,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
     private fun leaves(world: World): Boolean {
         if (body()?.location?.let(::isInPen) != true) return true
         val before = before() ?: return true
+        if (body()?.passesTo(before.middle()) == true) return isAt(world, before) { before }
         val behind = pen.inside(world, site, pen.gateAt(site)).firstOrNull()
         if (behind != null && !isAt(world, behind) { behind }) return false
         body()?.putSafely(before.middle())
@@ -384,8 +388,8 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
 
     /** Shuts the gate when somebody has left it open and is gone. True: it is busy with that. */
     private fun shutsGate(world: World): Boolean {
-        if (!isOpen(world)) return false
         val gate = world.blockAt(pen.gateAt(site))
+        if (!isOpen(world)) return false
         val middle = pen.gateAt(site).middle()
         if ((gate.blockData as Gate).isPowered || world.livingAt(BoundingBox.of(gate)).isNotEmpty()) return false
         if (world.players.any { it.location.distanceSquared(middle) < NEAR * NEAR }) return false
@@ -399,7 +403,8 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         return true
     }
 
-    private fun isOpen(world: World) = (world.blockAt(pen.gateAt(site)).blockData as? Gate)?.isOpen == true
+    /** Not when it is itself on the way through. */
+    private fun isOpen(world: World) = world.blockAt(pen.gateAt(site)).let { (it.blockData as? Gate)?.isOpen == true && !shared.doors.isUsed(it) }
 
     /** Why it would be no good to keep animals here now. */
     private fun troubleIn(world: World): Waits? {

@@ -7,6 +7,7 @@ import graycolonycraft.home.Stand
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.ToolLimit
 import org.bukkit.Location
+import org.bukkit.block.Block
 import org.bukkit.World
 import org.bukkit.entity.Animals
 import org.bukkit.entity.Entity
@@ -49,6 +50,12 @@ interface Body {
 
     /** Whether it gets to [place] upstairs by a ladder. */
     fun climbsTo(place: Location): Boolean = false
+
+    /** Whether it gets to [place] through the gate of a pen or a field, which it opens and shuts itself. */
+    fun passesTo(place: Location): Boolean = false
+
+    /** To [place], which is right behind [gate], a door or a gate in the land. It opens that and shuts it behind it, when nobody refuses it. */
+    fun goThrough(gate: Block, place: Location) = walkTo(place)
 
     /** Whether it flees. Then it walks through water at once, and not only after a walk that has failed. */
     fun flees(yes: Boolean) = Unit

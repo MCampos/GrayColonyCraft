@@ -32,6 +32,7 @@ import java.util.UUID
 import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
+import kotlin.math.abs
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.DyeColor
@@ -127,7 +128,8 @@ internal class HerderTest {
             val before = isInPen(here)
             val way = to.toVector().subtract(here.toVector())
             if (way.length() < 0.01) target = null else here.add(way.multiply(minOf(0.25, way.length()) / way.length()))
-            if (isInPen(here) != before) through += "$here"
+            // Through the gate while that is open everybody may.
+            if (isInPen(here) != before && !(usesGate && (gate.blockData as Gate).isOpen && abs(here.x - gate.x - 0.5) < 0.5)) through += "$here"
         }
     }
 
@@ -169,6 +171,10 @@ internal class HerderTest {
     private var blow: (Animals) -> Unit = { it.remove() }
     private var onSwing: () -> Unit = {}
     private var isStuck = false
+
+    /** It is led through the gate, as in the game. */
+    private var usesGate = false
+    private val guided = HashMap<Body, FakeBody>()
     private var others = emptyList<Activity>()
     private var raining = false
     private var entitiesThere = true
@@ -234,7 +240,7 @@ internal class HerderTest {
         more.forEach { barrel(hut).addItem(it) }
         service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
         server.scheduler.runTaskTimer(plugin, Runnable { bodies.forEach { it.tick() } }, 1, 1)
-        people = Population(plugin, service, { others }) { who, _, place -> FakeBody(who.id, place).also { bodies += it } }
+        people = Population(plugin, service, { others }) { who, _, place -> FakeBody(who.id, place).also { bodies += it }.let { if (usesGate) shared.entrances.guided(it).also { guide -> guided[guide] = it } else it } }
         val stores = Stores(service)
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }) { _, _, _ -> InstantBuilder }, stores, people, { listOf(running) }) { who, menu -> who.openInventory(menu.inventory) }
         // The mock has no loot lists at all. That the game's own one gives wool, see Herder.ofTheGame, only a trial on a real server shows.
@@ -261,7 +267,7 @@ internal class HerderTest {
         world.spawn(place(right, behind), type)
 
     private val state get() = running.stateOf(hut)!!
-    private val body get() = people.workerOf(hut)?.body as FakeBody?
+    private val body get() = people.workerOf(hut)?.body.let { guided[it] ?: it as FakeBody? }
     private val gate get() = world.blockAt(pen.gateAt(hut.site))
 
     private fun until(what: String, seconds: Int = 300, done: () -> Boolean) {
@@ -918,6 +924,45 @@ internal class HerderTest {
         // Nobody is left for the cows: who goes there next finds the feed.
         if (service.workerOf(hut) == null) assertNull(service.send(who, hut, null) { leaving -> running.handsOver(leaving) })
         until("the feed is home") { inBarrel(Material.WHEAT) == 16 - fed }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["feeds", "called", "cow"])
+    fun `it opens the gate, walks through and shuts it, and nothing gets out`(what: String) {
+        usesGate = true
+        var calls = false
+        others = listOf(object : Activity {
+            override val what = "is called"
+            override val priority = Activity.EAT
+            override fun wants(who: Colonist, colony: Colony, world: World) = calls
+            override fun look(who: Colonist, body: Body?, world: World) = true.also { body?.walkTo(place(0, -5)) }
+        })
+        begin(Kind.COWS)
+        val two = listOf(animal(-3, 7), animal(3, 7))
+        // While one stands before the gate it waits, and steps over it in the end.
+        val third = if (what == "cow") animal(0, 1) else null
+        var openFor = 0
+        var longest = 0
+        fun watch() {
+            openFor = if ((gate.blockData as Gate).isOpen) openFor + 1 else 0
+            longest = maxOf(longest, openFor)
+            if (third != null) assertEquals(0, openFor)
+        }
+        fun until(what: String, done: () -> Boolean) {
+            repeat(6000) {
+                if (done()) return
+                server.scheduler.performOneTick()
+                watch()
+            }
+            assertTrue(done(), "$what: $state at ${body?.at}")
+        }
+        until("it is in the pen") { body?.at?.let(::isInPen) == true }
+        if (what == "called") calls = true
+        else until("two are fed") { (two + listOfNotNull(third)).count { it.isLoveMode } == 2 }
+        until("it is out again") { !isInPen(body!!.at!!) }
+        until("the gate is shut") { !(gate.blockData as Gate).isOpen }
+        assertEquals(third != null, jumps.isNotEmpty(), "$jumps")
+        assertTrue(longest <= 40, "$longest")
     }
 
     /** The path to the gate may be a block lower or higher, or of slabs, on which nobody is put. */
