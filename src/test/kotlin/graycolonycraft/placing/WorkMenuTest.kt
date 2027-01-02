@@ -162,7 +162,7 @@ class WorkMenuTest : HallTest() {
         val strength = words("Strength: level 23")
         assertTrue("0% of the way to level 24 The main skill for this job Main skill for: " in strength, strength)
         assertTrue("Lumberjack" in strength && "Pig herder" in strength && "Guard with a sword" in strength, strength)
-        assertTrue("No job needs this skill." in words("Mana: level 1") && "A gift: $miner learns this faster" in words("Mana: level 1"))
+        assertTrue("Second skill for: Teacher" in words("Mana: level 1") && "A gift: $miner learns this faster" in words("Mana: level 1"))
         assertEquals("Without a home nobody can learn beyond level 10. Strength cannot rise any further. $miner needs a better home to learn more.", words("No home"))
         val speed = names().single { it.startsWith("Speed of work: ") }
         assertTrue(words(speed).startsWith("Strength 23: ${((workFactorAt(23) - 1) * 100).roundToInt()}% faster Happiness 5 of 10: neither faster nor slower"), words(speed))
