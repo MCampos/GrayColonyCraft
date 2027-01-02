@@ -698,7 +698,7 @@ class MovesTest : HallTest() {
     @Test
     fun `each kind says whether it can move, and every kind there is has an answer`() {
         for (type in Features.designs.keys) assertEquals(type in movableTypes(), whyItStays(type) == null, type)
-        assertEquals(12, movableTypes().size)
+        assertEquals(13, movableTypes().size)
         begin()
         val sawmill = building(design("sawmill", 2), spot)
         // Level 1 and what level 2 has besides, and never less than the whole of level 2 in kinds.

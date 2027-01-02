@@ -112,7 +112,7 @@ internal class CrusherTest {
     private fun building(type: String, x: Int, z: Int = 10, level: Int = 1) =
         Building(UUID.randomUUID(), colony.id, type, level, BlockPosition(world.key.toString(), x, 70, z), Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH.plusMillis(storage.buildings.size.toLong())).also { new ->
             storage.buildings += new
-            for ((cell, part) in new.blueprint!!.parts.filterValues { it.block in setOf("chest", "barrel", "grindstone") }) world.getBlockAt(place(new.site.at(cell))).type = Material.matchMaterial(part.block)!!
+            for ((cell, part) in new.blueprint!!.parts.filterValues { it.block in setOf("chest", "barrel", "grindstone", "furnace") }) world.getBlockAt(place(new.site.at(cell))).type = Material.matchMaterial(part.block)!!
         }
 
     private fun worker(of: Building, job: String = "grinder") {
@@ -289,10 +289,13 @@ internal class CrusherTest {
         begin(smelts = true)
         put(house, COBBLE, 60)
         asked = listOf(Material.GLASS to 6)
-        until("the smelter has sand") { shared.running.any { "nothing to burn" in it.stateOf(smeltery).orEmpty() } }
-        rests()
-        assertTrue(all(Material.SAND) in 1..6 && all(Material.GRAVEL) == 0, "${counts()}")
-        assertEquals(60, worth())
+        put(smeltery, Material.COAL, 4)
+        val ovens = smeltery.design!!.parts.filterValues { it.block == "furnace" }.keys.map { world.getBlockAt(place(smeltery.site.at(it))) }
+        fun inOvens() = ovens.sumOf { (it.getState(false) as Container).inventory.contents.filterNotNull().filter { item -> item.type == Material.SAND }.sumOf { item -> item.amount } }
+        // The ovens of this world do not burn: what is in them stays sand.
+        until("all the sand for it is there") { inOvens() > 0 && inOvens() + all(Material.SAND) == 6 }
+        ticks(1000)
+        assertEquals(60, worth() + 4 * inOvens())
         assertNull(hint(Material.SAND))
     }
 
