@@ -216,12 +216,14 @@ internal class Topics(private val shared: Shared) {
     private fun missing(colony: Colony): SignText {
         val missing = shared.wanted.answer(colony)
         // What the owner has to see to comes first.
-        val byItem = missing.all.filter { it.nobody > 0 && !it.request.isForStore }.groupBy { it.request.item }.map { (item, all) ->
+        val byItem = missing.all.filter { it.nobody > 0 && it.request.isNeeded }.groupBy { it.request.item }.map { (item, all) ->
             val short = counted(all.sumOf { it.nobody }, item)
             Entry("$short, for ${all.map { it.request.who }.distinct().joinToString()}: $NOBODY_HAS_IT", short)
         }
+        // What the owner has ordered for himself is on the page of his box.
+        val others = missing.all.filterNot { it.request.isWish }
         // These lie somewhere already, and only have to get there.
-        val ready = missing.all.flatMap { one -> shared.readyOf(colony, one).map { one.request to it } }
+        val ready = others.flatMap { one -> shared.readyOf(colony, one).map { one.request to it } }
             .groupBy { (request, where) -> request.item to where.words }.map { (what, all) ->
                 val short = counted(all.sumOf { (_, where) -> where.count }, what.first)
                 val where = all.first().second
@@ -231,7 +233,7 @@ internal class Topics(private val shared: Shared) {
         val stock = missing.all.filter { it.nobody > 0 && it.request.isStock }.map { counted(it.nobody, it.request.item) }.map { Entry("$it more, kept in store", "Store: $it") }
         val unknown = missing.unknown.map { Entry("Not known for $it", "Not all is known") }
         // Nobody has to do anything about it.
-        val made = missing.all.flatMap { one -> one.made.map { (maker, count) -> (one.request.item to titleOf(maker)) to count } }.groupBy({ it.first }, { it.second }).map { (what, counts) ->
+        val made = others.flatMap { one -> one.made.map { (maker, count) -> (one.request.item to titleOf(maker)) to count } }.groupBy({ it.first }, { it.second }).map { (what, counts) ->
             val short = counted(counts.sum(), what.first)
             Entry("The ${what.second} makes $short", "Makes $short", short)
         }

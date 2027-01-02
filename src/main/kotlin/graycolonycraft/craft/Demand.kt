@@ -68,7 +68,7 @@ internal class Demand private constructor(private val shared: Shared) {
     fun hutsOf(colony: Colony, trade: Trade): List<Building> = shared.colonies.buildingsOf(colony).filter { it.type == trade.type && it.isInUse }
 
     /** What has been taught in any hut of this [trade]: one that knows how to make something is enough. */
-    fun taughtIn(colony: Colony, trade: Trade): Set<String> = hutsOf(colony, trade).flatMapTo(HashSet(), shared.colonies::taughtIn)
+    fun taughtIn(colony: Colony, trade: Trade): Set<String> = hutsOf(colony, trade).flatMapTo(HashSet()) { shared.colonies.knownIn(it, trade) }
 
     /**
      * The hut of this [trade] that the owner should teach something new, so that he is told of one only: the oldest with a worker and room for another
@@ -85,19 +85,30 @@ internal class Demand private constructor(private val shared: Shared) {
     fun makerOf(colony: Colony, item: String): Pair<Trade, Recipe>? =
         trades.firstNotNullOfOrNull { trade -> trade.recipeFor(item)?.let { trade to it } }?.takeIf { (trade, _) -> hutsOf(colony, trade).isNotEmpty() }
 
+    /** All that the crafters of [colony] can make, if somebody teaches them, and whether somebody has. What uses up something precious is there only when it is taught. */
+    fun products(colony: Colony): Map<Material, Boolean> {
+        val all = LinkedHashMap<Material, Boolean>()
+        for (trade in trades) {
+            if (hutsOf(colony, trade).isEmpty()) continue
+            val taught = taughtIn(colony, trade)
+            for (recipe in trade.recipes) if (recipe.key in taught || recipe.precious == null) all.merge(recipe.product, recipe.key in taught, Boolean::or)
+        }
+        return all
+    }
+
     /** By which recipe somebody makes [type] here. Null: nobody does. */
     fun knownFor(colony: Colony, type: Material): Recipe? = makerOf(colony, type.key.key)?.takeIf { (trade, recipe) ->
-        hutsOf(colony, trade).any { recipe.key in shared.colonies.taughtIn(it) && shared.colonies.workerOf(it) != null }
+        hutsOf(colony, trade).any { recipe.key in shared.colonies.knownIn(it, trade) && shared.colonies.workerOf(it) != null }
     }?.second
 
     /**
      * What is wanted of [trade], no hut of it has been taught, and this [hut] should be, the most urgent first. See [hutToTeach]. What only the minimum stock
-     * lacks is not in it: that stands on the list, and calls nobody.
+     * lacks or the owner has ordered for himself is not in it: that stands on the list, and calls nobody.
      */
     fun untaught(colony: Colony, trade: Trade, hut: Building, age: Int = SECOND): List<Recipe> {
         if (hutToTeach(colony, trade)?.id != hut.id) return emptyList()
         val taught = taughtIn(colony, trade)
-        return of(colony, age).filter { !it.isForStore }.mapNotNull { toTeachFor(trade, it, taught) }.distinct()
+        return of(colony, age).filter { it.isNeeded }.mapNotNull { toTeachFor(trade, it, taught) }.distinct()
     }
 
     /** What the owner should teach, so that [request] can be made. Null: this [trade] does not make it, or knows how to. */

@@ -4,6 +4,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Counts
 import graycolonycraft.building.Looks
 import graycolonycraft.building.Together
+import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.building.some
 import graycolonycraft.colony.Colony
@@ -51,10 +52,10 @@ internal class FuelPage(private val shared: Shared, private val fuels: Fuels) {
         })
     }
 
-    /** What lies in the chests of all buildings. Null: nobody can see that now. */
+    /** What lies in the chests of all buildings, but for what is the owner's alone. Null: nobody can see that now. */
     private fun there(colony: Colony): Counts? = shared.worldOf(colony)?.let { world ->
         val looks = Looks()
-        Together(shared.colonies.buildingsOf(colony).flatMap { shared.stores.containersOf(world, it) }.map { it.counted(looks) })
+        Together(shared.colonies.commonBuildingsOf(colony).flatMap { shared.stores.containersOf(world, it) }.map { it.counted(looks) })
     }
 
     private fun entry(building: Building, fuel: Fuel, there: Counts?): MenuEntry {

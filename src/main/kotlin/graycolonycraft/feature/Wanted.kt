@@ -26,6 +26,8 @@ internal class Promise(
     internal var workedAt: Int,
     /** See [Request.isForStore]. */
     val isForStore: Boolean = false,
+    /** It is made out of what is over. No request counts on it. */
+    val isUnasked: Boolean = false,
 ) {
     /** How many are still to come. */
     var count = count
@@ -34,7 +36,7 @@ internal class Promise(
 
 /**
  * What a colony lacks, the most urgent first, and who makes it: first for the buildings that the builders are at, then what the features ask for, then
- * for the buildings that wait for a builder, and at last for the [Minimum] stock. It only looks, and loads no chunk. Never ask it from inside [Running.requests]. Nothing of it is
+ * for the buildings that wait for a builder, then what the owner has ordered for himself, and at last for the [Minimum] stock. It only looks, and loads no chunk. Never ask it from inside [Running.requests]. Nothing of it is
  * stored. Server thread only.
  */
 internal class Wanted(private val shared: Shared) {
@@ -74,10 +76,10 @@ internal class Wanted(private val shared: Shared) {
     fun answer(colony: Colony, age: Int = 0): Answer = answers[colony.id]?.takeIf { now - it.at < age } ?: look(colony)
 
     /**
-     * What is lacking in [building], as in [answer]. In the Builder's Hut that is the material for all that is ordered. What only the minimum stock lacks is not
-     * in it: nobody has to see to that.
+     * What is lacking in [building], as in [answer]. In the Builder's Hut that is the material for all that is ordered. What only the minimum stock lacks or
+     * the owner has ordered for himself is not in it: nobody has to see to that.
      */
-    fun lackingIn(colony: Colony, building: Building, age: Int): List<Standing> = answer(colony, age).all.filter { it.request.to?.id == building.id && !it.request.isForStore }
+    fun lackingIn(colony: Colony, building: Building, age: Int): List<Standing> = answer(colony, age).all.filter { it.request.to?.id == building.id && it.request.isNeeded }
 
     /** Without a Builder's Hut in use nothing gets to the builder, and it would be made again and again. */
     private fun canGetTo(request: Request) = if (request.isOfFeature) request.to != null else request.to?.isInUse == true
@@ -107,6 +109,12 @@ internal class Wanted(private val shared: Shared) {
         val who = shared.colonies.workerOf(maker)?.id ?: return null
         val some = minOf(count, toMake(colony).filter { it.what == request.what }.sumOf { it.count })
         return if (some <= 0) null else Promise(maker, request.what, some, who, now, request.isForStore).also { promises += it }
+    }
+
+    /** Whoever works in [maker] makes [count] of [item] out of what is over, without a request. Null: nobody works there. For the rest it is as [promise]. */
+    fun promiseUnasked(maker: Building, item: String, count: Int): Promise? {
+        val who = shared.colonies.workerOf(maker)?.id ?: return null
+        return Promise(maker, "$item out of what is over", count, who, now, isUnasked = true).also { promises += it }
     }
 
     /** One step of the work for it is done. False: the word has ended meanwhile, and another one may have given his. */
@@ -139,6 +147,7 @@ internal class Wanted(private val shared: Shared) {
     fun stillWanted(promise: Promise): Int {
         val colony = shared.colonies.all().find { it.id == promise.maker.colony } ?: return 0
         if (!isOn(promise)) return 0
+        if (promise.isUnasked) return promise.count
         val before = promises.takeWhile { it !== promise }.filter { it.maker.colony == colony.id && it.what == promise.what }.sumOf { it.count }
         return (notThere(colony).filter { it.what == promise.what }.sumOf { it.count } - before).coerceIn(0, promise.count)
     }
@@ -178,8 +187,9 @@ internal class Wanted(private val shared: Shared) {
         val carried = if (first.isEmpty() && later.isEmpty()) null else worldOf(colony)?.let { shared.builds.carried(it, colony) }
         fun of(orders: List<Order>) = orders.flatMap { ofBuilding(colony, it, payers, used, carried, unknown) }
         val now = of(first)
-        val (forStore, asked) = shared.running.flatMap { it.requests(colony) }.filter { it.count > 0 }.partition { it.isForStore }
-        return now + asked + of(later) + forStore + worldOf(colony)?.let { shared.minimum.requests(it, colony) }.orEmpty()
+        val (needed, others) = shared.running.flatMap { it.requests(colony) }.filter { it.count > 0 }.partition { it.isNeeded }
+        val (wishes, forStore) = others.partition { it.isWish }
+        return now + needed + of(later) + wishes + forStore + worldOf(colony)?.let { shared.minimum.requests(it, colony) }.orEmpty()
     }
 
     /** [all] without what lies ready for it or is on its way. */

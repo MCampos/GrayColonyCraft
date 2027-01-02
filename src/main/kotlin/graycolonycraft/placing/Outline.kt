@@ -159,6 +159,8 @@ internal class Outline(
                 val colony = if (founds == null) "" else "This founds your colony \"$founds\", with its center here. "
                 val cost = if (blueprint.name == Blueprints.BUILDERS_HUT.name && !hasHut) {
                     "Below is what you have to put into its chest afterwards."
+                } else if (blueprint.isOwnersBox) {
+                    "It costs nothing more, and is ready at once."
                 } else {
                     "Below is what it costs, paid from the chest of your Builder's Hut."
                 }

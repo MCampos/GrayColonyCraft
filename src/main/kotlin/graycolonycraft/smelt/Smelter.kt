@@ -1,5 +1,6 @@
 package graycolonycraft.smelt
 
+import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.craft.Crafter
 import graycolonycraft.craft.Desk
@@ -189,7 +190,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
         }
         val fetches = fire?.takeIf { on -> may.any { it.type == on.takes.keys.single() } } ?: run {
             fire = null
-            val there = shared.colonies.buildingsOf(at.colony).flatMap { shared.stores.containersOf(world, it) }.flatMapTo(HashSet()) { it.contents().keys }
+            val there = shared.colonies.commonBuildingsOf(at.colony).flatMap { shared.stores.containersOf(world, it) }.flatMapTo(HashSet()) { it.contents().keys }
             val open = may.filter { it.type in there && it.type !in without }
             if (open.isEmpty()) return true
             // What is free of anything else than coal is reckoned over all orders.

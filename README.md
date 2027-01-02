@@ -12,10 +12,12 @@ This is an early version. Back up your world before you try it.
   waits for material goes on with the next one that has its material, and comes back later.
 - **Buildings are built, not given.** A builder puts them up block by block, out of material that you or your colony bring. Most can be
   upgraded, up to level 5, and come in three styles.
-- **People have jobs:** builder, lumberjack, farmer, miner, courier, fisher, cook, guard, sawyer, stonemason, smelter, blacksmith and
-  herders. They need a bed and food, and the colony grows.
+- **People have jobs:** builder, lumberjack, farmer, miner, courier, fisher, cook, guard, sawyer, stonemason, smelter, blacksmith, grinder
+  and herders. They need a bed and food, and the colony grows.
 - **Goods move by themselves.** Couriers carry what is needed between the Warehouses and the huts, and craftspeople make what somebody
   asks for, once you have taught them how.
+- **A Crusher** makes gravel out of cobblestone, sand out of gravel and clay out of sand, one out of two each time. Nobody has to teach its worker. At its
+  sign you can let it use up what the colony has too much of, and say how much stays.
 - **More than one of a kind:** up to four Warehouses, which all workers use as one store, and several of most other buildings. Two of a
   kind get a number, as in "Sawmill #2".
 - **Chest menus and signs** show what goes on, who is hungry and what is missing. Every building where somebody works has a sign of its own

@@ -46,6 +46,9 @@ enum class Act(val points: Double, val most: Double? = null) {
     /** One step at the table of a trade, however many pieces come out of it: about 12. */
     PIECE_MADE(0.17),
 
+    /** One step at the grindstone of a Crusher, however many pieces come out of it: about 6. */
+    STONE_CRUSHED(0.3),
+
     /** A piece that the smelter has taken out of an oven: from 6 at level 1, with one oven, to about 45 at level 5, with five. */
     PIECE_SMELTED(0.1, most = 3.0),
 

@@ -13,10 +13,10 @@ import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.food.item
 import graycolonycraft.mine.workingLevel
-import graycolonycraft.skill.Act
 import graycolonycraft.warehouse.WAREHOUSE
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.entity.Player
@@ -67,7 +67,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
                 idle = null
                 desk.begin()
             }
-            else -> waitForMore(owner)
+            else -> if (!usesUp(world)) waitForMore(owner)
         }
     }
 
@@ -79,6 +79,9 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
     /** Asked at each look with empty hands and no task. False: it has something else to do first, and has just gone on with that. */
     protected open fun mayBegin(world: World): Boolean = true
 
+    /** Asked with empty hands when nobody wants anything that it could make now. True: it has found something to do all the same, or is about to. */
+    protected open fun usesUp(world: World): Boolean = false
+
     /** The next bit of work for [task], which is not over. */
     protected open fun goOn(world: World, task: Task) {
         val product = task.recipe.product
@@ -89,14 +92,15 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         )
         doing = "the ${at.title} makes ${product.many}"
         if (!isAt(world, table, at.building)) return
-        if (worked < ticksAt(at.building.workingLevel)) {
+        if (worked < craft.ticksFor(at.building.workingLevel)) {
             if (worked.toInt() % SWING < LOOK_TICKS) swingAt(world, table)
+            craft.sound?.let { if (worked.toInt() % SOUND < LOOK_TICKS) world.playSound(Location(world, table.x + 0.5, table.y + 0.5, table.z + 0.5), it, 0.4f, 0.8f) }
             worked += LOOK_TICKS * (at.personOf()?.speed ?: 1.0)
             shared.wanted.goesOn(task.promise)
             return
         }
         // For the steps it is enough to say that it goes on. What is wanted is reckoned only now, before the material is gone.
-        val times = minOf(desk.timesLeft(task, inTheMaking = 0) ?: return staysInLine(), task.recipe.atOnce)
+        val times = minOf(desk.timesLeft(task, inTheMaking = 0) ?: return staysInLine(), craft.atOnce(task.recipe, at.building.workingLevel))
         worked = 0.0
         if (times == 0 || task.takes.any { (type, count) -> hands.count(type) < count * times }) {
             task.isOver = true
@@ -105,7 +109,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         task.takes.forEach { (type, count) -> check(hands.take(type, count * times)) }
         // What it is made of has counted when it came in.
         hands.addKnown(product, task.recipe.makes * times)
-        learns(Act.PIECE_MADE)
+        learns(craft.act)
         task.times -= times
         if (task.times == 0) task.isOver = true
     }
@@ -124,7 +128,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         source?.let { if (!isAt(world, it)) return }
         // What is free there is worked out over all orders: once when it sets off, and once when it takes.
         if (!desk.isItsTurn()) return staysInLine()
-        val chests = shared.goods.toUseUp(world, at.building, task.purpose)?.from ?: return
+        val chests = shared.goods.toUseUp(world, at.building, task.purpose, task.above)?.from ?: return
         val has = hands.count(type) - others
         val left = each * task.times - has
         val place = chests.find { it.count(type.item) > 0 }
@@ -161,7 +165,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         val hut = desk.hut
         val title = shared.builds.title(hut)
         val untaught = Demand.of(shared).untaught(at.colony, craft, hut).map { it.product }
-        val knowsNothing = shared.colonies.taughtIn(hut).isEmpty()
+        val knowsNothing = shared.colonies.knownIn(hut, craft).isEmpty()
         if (untaught.isEmpty() && !knowsNothing) {
             hasTold = false
             if (desk.lacking.isEmpty()) {
@@ -195,6 +199,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         private const val LOOK = 40
         private const val LOOK_AT_WORK = 100
         private const val SWING = 8
+        private const val SOUND = 40
 
         /** Four seconds for a step at level 1, and a tenth of them less with each level. */
         fun ticksAt(level: Int): Int = 80 - 8 * (level.coerceIn(1, 5) - 1)

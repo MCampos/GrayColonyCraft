@@ -355,6 +355,14 @@ internal class Placing(
     private fun place(player: Player, colony: Colony, blueprint: Blueprint, site: Site, shown: Groundwork?, moves: Building? = null, upTo: Int? = null): String? {
         var refusal: String? = null
         var atOnce = true
+        if (blueprint.isOwnersBox) {
+            builds!!.putDown(player, colony, blueprint, site, { if (atOnce) refusal = it else player.refuse(it) }) { building ->
+                val words = features().firstNotNullOfOrNull { it.welcome(building) }.orEmpty()
+                player.sendMessage(text("Your ${blueprint.title} is ready. $words".trim(), NamedTextColor.GREEN))
+            }
+            atOnce = false
+            return refusal
+        }
         builds!!.start(player, colony, blueprint, site, shown, { if (atOnce) refusal = it else player.refuse(it) }, moves) { job ->
             ghosts?.look(player)
             val core = blueprint.core!!
