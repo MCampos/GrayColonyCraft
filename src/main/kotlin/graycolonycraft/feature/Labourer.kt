@@ -371,6 +371,11 @@ internal abstract class Labourer(protected val at: Workshop) {
         return true
     }
 
+    /** It is seen with [other] in its hand, whatever it works with. Null: with that again. */
+    protected fun seenWith(other: ItemStack?) {
+        person?.body?.hold(other ?: inUse)
+    }
+
     // ---- Its tool
 
     /**

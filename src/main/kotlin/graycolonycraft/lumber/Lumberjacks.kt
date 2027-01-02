@@ -5,14 +5,18 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Hands
 import graycolonycraft.building.Person
 import graycolonycraft.building.Stores
+import graycolonycraft.building.Tool
 import graycolonycraft.building.letGo
+import graycolonycraft.building.titleOf
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.feature.Carried
+import graycolonycraft.feature.Hint
 import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.LeftBehind
+import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.ToolCopies
 import graycolonycraft.feature.WorkNow
@@ -20,6 +24,7 @@ import graycolonycraft.feature.Workshop
 import graycolonycraft.home.Entrances
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
+import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.World
 import org.bukkit.block.Block
@@ -40,6 +45,10 @@ internal const val LOOK_TICKS = graycolonycraft.feature.LOOK_TICKS
 /** So many columns are looked at every [LOOK_TICKS]. */
 private const val COLUMNS = 256
 
+/** At each so many looks somebody sees to the shears, and so many ticks long the answer counts what leaves a colony lacks. */
+private const val LOOKS_FOR_LEAVES = 10
+private const val LACKS_TICKS = 200
+
 /**
  * The lumberjacks of all finished huts. [personOf] is the colonist who works in one, or null when there is none. However many they are, one of
  * them searches at a time, and none takes a tree that another one is at. Server thread only.
@@ -55,6 +64,8 @@ internal class Lumberjacks(
     private val entrances: Entrances? = null,
     /** See [letBeesOut]. */
     private val bees: (Block) -> Boolean = ::letBeesOut,
+    /** How many leaves of which kind a colony lacks, that are nowhere and that nobody brings. It looks at all orders, so it is not asked at each look. */
+    private val lacking: (Colony) -> Map<Material, Int> = { emptyMap() },
     private val personOf: (Building) -> Person?,
 ) : Running, Listener {
     private class Work(val colony: Colony, val hut: Building, val load: Load, val hands: Hands, val lumberjack: Lumberjack)
@@ -63,6 +74,11 @@ internal class Lumberjacks(
     private val all = LinkedHashMap<UUID, Work>()
     private val copies = ToolCopies(plugin)
     private var turn = 0
+
+    /** What each colony [lacking] said last, by its id, and when that was. */
+    private val lacks = HashMap<UUID, Pair<Int, Map<Material, Int>>>()
+
+    private var looks = 0
 
     fun start() {
         GrownTrees.readAgain()
@@ -77,7 +93,32 @@ internal class Lumberjacks(
         all[building.id]?.lumberjack?.run { state + owes?.let { ". $it" }.orEmpty() } ?: "the lumberjack waits: the world is not loaded"
     }
 
-    override fun keepsTool(building: Building, tool: ItemStack): Boolean = all[building.id]?.lumberjack?.usesTool(tool) == true
+    override fun keepsTool(building: Building, tool: ItemStack): Boolean =
+        all[building.id]?.lumberjack?.run { usesTool(tool) || Tool.SHEARS.all.isTagged(tool.type) } == true
+
+    override fun requests(colony: Colony): List<Request> = all.values.filter { it.colony.id == colony.id && it.lumberjack.wantsShears }.mapNotNull { work ->
+        val hut = colonies.buildingsOf(colony).find { it.id == work.hut.id } ?: return@mapNotNull null
+        Request("shears", 1, "the ${colonies.titleOf(hut)}. Leaves are cut with shears", hut, Tool.SHEARS)
+    }
+
+    override fun hintFor(colony: Colony, request: Request): Hint? {
+        val kind = Tag.LEAVES.values.find { it.key.key == request.item }?.takeIf { request.kind == null } ?: return null
+        val tree = TreeKind.entries.find { kind in it.leaves }?.name?.lowercase()?.replace('_', ' ') ?: return Hint("No lumberjack cuts these leaves. Cut them yourself with shears.")
+        val huts = all.values.filter { it.colony.id == colony.id }.ifEmpty { return Hint("A lumberjack cuts leaves with shears. Build a Lumberjack's Hut, or cut them yourself.") }
+        val house = if (huts.size == 1) "the ${colonies.titleOf(huts.single().hut)}" else "a Lumberjack's Hut"
+        val world = worldOf(colony) ?: return null
+        val one = if (tree.first() in "aeiou") "an $tree" else "a $tree"
+        val near = huts.filter { kind in it.lumberjack.leavesNear(world) }
+            .ifEmpty { return Hint("There is no $tree tree near $house. Plant $tree saplings there, or cut the leaves yourself with shears.") }
+        val able = near.filter { personOf(it.hut) != null }.ifEmpty { return Hint("A lumberjack cuts leaves with shears, but nobody works in $house.") }
+        return Hint(
+            when {
+                able.any { it.lumberjack.hasShears(world) } -> "The lumberjack cuts them with shears from the next $tree tree that is cut down."
+                able.any { it.lumberjack.shearsAreBrought } -> "The lumberjack cuts them from $one tree as soon as the courier has brought shears."
+                else -> "The lumberjack cuts them with shears, but has none. Put shears into $house."
+            },
+        )
+    }
 
     override fun workOf(who: Colonist): WorkNow? = all[colonies.lifeOf(who).workplace]?.lumberjack?.report
 
@@ -98,6 +139,7 @@ internal class Lumberjacks(
         val works = huts.mapNotNull { (colony, hut) -> all[hut.id] ?: worldOf(colony)?.let { begin(it, colony, hut, toSave) } }
         // What was read is out of the data of the world. It is saved so before any of it can get into a chest: after a crash it would be there twice.
         toSave.forEach { it.save() }
+        if (looks++ % LOOKS_FOR_LEAVES == 0) lookForLeaves()
         works.forEach { it.lumberjack.look() }
         keepTools()
         val searching = all.values.filter { it.lumberjack.searches }
@@ -106,6 +148,27 @@ internal class Lumberjacks(
             worldOf(next.colony)?.let { next.lumberjack.search(it, COLUMNS) }
         }
         all.values.forEach { work -> worldOf(work.colony)?.let { work.load.keepOwed(it, work.hut.id) } }
+    }
+
+    /** Of each colony that lacks leaves one lumberjack at a time gets shears: the first near whose hut some grow that nobody with shears can cut. */
+    private fun lookForLeaves() {
+        val now = plugin.server.currentTick
+        lacks.keys.retainAll(all.values.map { it.colony.id }.toSet())
+        for (works in all.values.groupBy { it.colony.id }.values) {
+            val colony = works.first().colony
+            val world = worldOf(colony) ?: continue
+            val kinds = (lacks[colony.id]?.takeIf { now - it.first < LACKS_TICKS } ?: (now to lacking(colony)).also { lacks[colony.id] = it }).second.keys
+            val near = if (kinds.isEmpty()) emptyMap() else works.filter { personOf(it.hut) != null }.associateWith { it.lumberjack.leavesNear(world) intersect kinds }.filterValues { it.isNotEmpty() }
+            val cut = near.filterKeys { it.lumberjack.hasShears(world) }.values.flatten().toSet()
+            val asks = near.entries.find { (_, some) -> !cut.containsAll(some) }?.key
+            works.forEach { it.lumberjack.asksForShears(world, it === asks) }
+        }
+    }
+
+    /** What [colony] lacks now, less what its lumberjacks are about to bring. */
+    private fun leavesLacking(colony: Colony): Map<Material, Int> {
+        val coming = all.values.filter { it.colony.id == colony.id }.map { it.lumberjack.leavesToCome }
+        return lacking(colony).mapValues { (kind, count) -> count - coming.sumOf { it[kind] ?: 0 } }.filterValues { it > 0 }
     }
 
     /** As the workers of a Crew: the axe is in the data of the world too, and is there again after a crash. */
@@ -142,7 +205,7 @@ internal class Lumberjacks(
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         val taken = { all.values.filter { it.hut.id != hut.id }.flatMap { it.load.roots } }
-        return Work(colony, hut, load, hands, Lumberjack(place, load, bees, taken).also { begins(hut, it) }).also { all[hut.id] = it }
+        return Work(colony, hut, load, hands, Lumberjack(place, load, bees, { leavesLacking(colony) }, taken).also { begins(hut, it) }).also { all[hut.id] = it }
     }
 
     /**

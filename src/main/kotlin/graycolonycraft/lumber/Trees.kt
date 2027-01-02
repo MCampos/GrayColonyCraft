@@ -67,6 +67,9 @@ internal class Judgement(val logs: Set<Block>, val tree: Tree?, val why: String 
 /** Leaves further from a log than this fall in any case (net.minecraft LeavesBlock). */
 private const val LEAF_REACH = 6
 
+/** So far from its logs leaves are cut from a tree. */
+private const val CUT_REACH = 3
+
 /** So far around its first log everything must be loaded to judge a tree: logs, leaves, and what touches those. */
 internal const val JUDGED = REACH + LEAF_REACH + 1
 
@@ -220,6 +223,23 @@ internal fun isForeign(block: Block, floor: Int): Boolean {
 /** Whether somebody has put [block] there, or one that hangs down from it, although it could have grown. */
 private fun isPlaced(block: Block): Boolean =
     block.type in PlacedLogs.hanging && (block in PlacedLogs || block.getRelative(0, -1, 0).let { it.type == block.type && isPlaced(it) })
+
+/**
+ * The leaves of these kinds that have grown at the [logs] of one tree and at no other, those right beside a log first. Each has to hang on these logs alone,
+ * by the distance that the game keeps in it: one that is as near to another tree is not in it.
+ */
+internal fun ownLeaves(logs: Set<Block>, kinds: Set<Material>): List<Block> {
+    val all = ArrayList<Block>()
+    var edge = logs
+    for (away in 1..CUT_REACH) {
+        fun distance(block: Block) = if (Tag.LOGS.isTagged(block.type)) 0 else (block.blockData as? Leaves)?.distance
+        edge = edge.flatMap { from -> faces.map(from::beside) }.toCollection(LinkedHashSet()).filterTo(LinkedHashSet()) { leaf ->
+            leaf.type in kinds && isGrownLeaf(leaf) && distance(leaf) == away && faces.map(leaf::beside).all { it in edge || distance(it) != away - 1 }
+        }
+        all += edge
+    }
+    return all
+}
 
 internal fun isGrownLeaf(block: Block) = (block.blockData as? Leaves)?.isPersistent == false
 

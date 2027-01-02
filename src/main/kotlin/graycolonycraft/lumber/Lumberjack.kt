@@ -16,6 +16,7 @@ import graycolonycraft.building.isBeside
 import graycolonycraft.building.isFree
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.place
+import graycolonycraft.building.worn
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Settings
 import graycolonycraft.feature.Labourer
@@ -24,7 +25,9 @@ import graycolonycraft.feature.TURN_TICKS
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.skill.Act
+import graycolonycraft.skill.toolsLastFor
 import org.bukkit.HeightMap
+import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.World
@@ -32,6 +35,7 @@ import org.bukkit.block.Block
 import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Player
 import org.bukkit.event.block.BlockBreakEvent
+import java.util.logging.Level
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -44,6 +48,8 @@ internal class Lumberjack(
     at: Workshop,
     private val load: Load,
     private val bees: (Block) -> Boolean = ::letBeesOut,
+    /** How many leaves of which kind the colony lacks now, without those that a lumberjack is about to bring. */
+    private val lacking: () -> Map<Material, Int> = { emptyMap() },
     private val taken: () -> List<BlockPosition> = { emptyList() },
 ) : Labourer(at) {
     private val plugin = at.plugin
@@ -77,12 +83,17 @@ internal class Lumberjack(
     private val cutsNests get() = colonies.settingIn(hut, Settings.CUT_BEE_NESTS) == 1
     private var didCutNests = cutsNests
 
+    /** The leaves of its tree that the colony lacks, with their kinds. They are cut when the first log has gone: then the tree does not stay. */
+    private val crop = ArrayDeque<Pair<Block, Material>>()
+    private var isCutting = false
+
     /** It has nothing to do and wants a [search]. */
     var searches = false
         private set
 
     override val doing: String
         get() = when {
+            load.begun && crop.isNotEmpty() -> "the lumberjack cuts leaves (${load.kind.name.lowercase().replace('_', ' ')})"
             judged && load.roots.isNotEmpty() && load.left.isEmpty() -> "the lumberjack plants a tree (${load.kind.name.lowercase().replace('_', ' ')})"
             load.roots.isNotEmpty() -> "the lumberjack cuts down a tree (${load.kind.name.lowercase().replace('_', ' ')})"
             load.count > 0 -> "the lumberjack brings ${load.count} logs"
@@ -111,6 +122,7 @@ internal class Lumberjack(
         if (!deliver(world, store)) return
         if (!store.hasRoom()) throw full(store, "${store.name} has no empty slot")
         if (!hasPerson()) throw Waits(NOBODY)
+        if (fetchesShears(world, store)) return
         release()
         searches = true
     }
@@ -154,6 +166,12 @@ internal class Lumberjack(
             val tree = judgement.tree ?: return giveUp(judgement.why)
             load.take(tree)
             judged = true
+            chooseLeaves(world, tree)
+        }
+        if (load.begun && crop.isNotEmpty()) return cutLeaf(world, owner)
+        if (isCutting) {
+            isCutting = false
+            seenWith(null)
         }
         if (load.left.isNotEmpty()) chop(world, owner) else plant(world, owner)
     }
@@ -314,6 +332,7 @@ internal class Lumberjack(
 
     private fun leaves() {
         load.leaveTree()
+        crop.clear()
         judged = false
         moved = false
     }
@@ -344,6 +363,121 @@ internal class Lumberjack(
         fun isBuilt(roots: List<BlockPosition>, reach: Int) = around(roots, reach) { it.built >= roots.first().y }
 
         fun hasTree(roots: List<BlockPosition>, apart: Int) = around(roots, apart) { it.tree >= roots.first().y - LOWER }
+    }
+
+    // ---- Leaves
+
+    private fun shears(world: World): Shears? = Shears.of(at.stores.containersOf(world, hut))
+
+    fun hasShears(world: World): Boolean = shears(world) != null
+
+    /** It is to get shears, because leaves are lacking that it could cut. */
+    var wantsShears = false
+        private set
+
+    /** A courier is to bring them. */
+    var shearsAreBrought = false
+        private set
+
+    /** What it brings of leaves, in its hands or still at the tree. */
+    val leavesToCome: Map<Material, Int>
+        get() = (hands.contents.filterKeys { it in TreeKind.leaves }.toList() + crop.map { it.second to 1 }).groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
+
+    /** Call it every second: a courier forgets what nobody asks for. */
+    fun asksForShears(world: World, wants: Boolean) {
+        wantsShears = wants && !hasShears(world)
+        shearsAreBrought = wantsShears && at.stores.carrier.bringsTool(hut, Tool.SHEARS, 0.0)
+    }
+
+    /**
+     * Without a courier it goes to the chest that has shears, but takes none from another lumberjack. From there they get
+     * into its own hut in one go, and the world is saved in the same tick, or after a crash they could be in both chests or in none. True: it is busy
+     * with that.
+     */
+    private fun fetchesShears(world: World, store: Store): Boolean {
+        if (!wantsShears || shearsAreBrought) return false
+        val place = store.from.find { it.building.type != hut.type && it.bestTool(Tool.SHEARS) != null } ?: return false
+        val home = at.stores.containersOf(world, hut).find { it.hasRoom() } ?: return false
+        if (!isAt(world, place)) return true
+        swingAt(world, place.chest)
+        wantsShears = false
+        val shears = place.takeTool(Tool.SHEARS) ?: return true
+        if (!home.putTool(shears) && !place.putTool(shears)) world.dropItem(hut.corner.run { Location(world, x + 0.5, y + 1.0, z + 0.5) }, shears)
+        try {
+            world.save()
+        } catch (e: Exception) {
+            plugin.logger.log(Level.SEVERE, "The world is not saved after the lumberjack has fetched shears. After a crash they may be gone or there twice", e)
+        }
+        return true
+    }
+
+    /** Of the [tree] that it is about to fell: as many leaves as the colony lacks, if there are shears for them. */
+    private fun chooseLeaves(world: World, tree: Tree) {
+        crop.clear()
+        if (!hasShears(world)) return
+        val wanted = lacking().filterKeys { it in tree.kind.leaves }.ifEmpty { return }
+        val own = ownLeaves(tree.logs.toSet(), wanted.keys).filter { belongs(it) == null }
+        for ((kind, count) in wanted) own.filter { it.type == kind }.take(count).mapTo(crop) { it to kind }
+    }
+
+    /** One step at the next leaf of the [crop]. It is in the world or in the hands, and changes over in one go. */
+    private fun cutLeaf(world: World, owner: Player) {
+        val (leaf, kind) = crop.first()
+        val shears = shears(world) ?: return crop.clear()
+        fun isThere() = leaf.type == kind && isGrownLeaf(leaf) && belongs(leaf) == null
+        if (!isThere()) {
+            crop.removeFirst()
+            return
+        }
+        isCutting = true
+        seenWith(shears.item)
+        if (!breaks(leaf)) return
+        val event = BlockBreakEvent(leaf, owner).apply { isDropItems = false }
+        if (!goesOnAfter { plugin.server.pluginManager.callEvent(event) }) return
+        // Where one is refused the others are too, most likely.
+        if (event.isCancelled) return crop.clear()
+        crop.removeFirst()
+        // Whoever hears of the event may build, or take the shears.
+        val now = shears(world)
+        if (now == null || !isThere()) return
+        world.playSound(leaf.location, Sound.BLOCK_GRASS_BREAK, 1f, 1f)
+        // First into the hands, as a log.
+        hands.add(kind, 1)
+        try {
+            leaf.type = Material.AIR
+        } finally {
+            if (leaf.type == kind) hands.take(kind, 1)
+        }
+        if (leaf.type == kind) return
+        // Looked up again: whoever heard that the leaf is gone may have been at the chest.
+        val used = shears(world) ?: return
+        val worn = used.item.worn(colonies.skills.chance, at.whoIs()?.let { colonies.skills.toolsLastFor(it, bow = false) } ?: 1.0)
+        used.wear(worn)
+        if (worn == null) world.playSound(leaf.location, Sound.ENTITY_ITEM_BREAK, 1f, 1f)
+    }
+
+    /** What [leavesNear] has found, and when. */
+    private var near: Pair<Int, Set<Material>>? = null
+
+    /** The leaves of all trees and saplings that are seen from above where it looks for trees. It loads nothing, and looks once a minute at most. */
+    fun leavesNear(world: World): Set<Material> {
+        val now = plugin.server.currentTick
+        near?.let { (at, found) -> if (now - at < NEAR) return found }
+        val middle = hut.site.middle(blueprint)
+        val found = HashSet<Material>()
+        for ((dx, dz) in columns) {
+            val (x, z) = middle.x + dx to middle.z + dz
+            if (!world.isChunkLoaded(x shr 4, z shr 4) || !colony.claim.containsBlock(hut.corner.world, x, z)) continue
+            val top = world.getBlockAt(x, world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING), z)
+            if (top.type in TreeKind.leaves) {
+                if (top.type !in found && isGrownLeaf(top)) found += top.type
+            } else {
+                val above = top.getRelative(0, 1, 0).type
+                TreeKind.entries.find { it.sapling == above }?.let { found += it.leaves }
+            }
+        }
+        near = now to found
+        return found
     }
 
     // ---- Trees that it owes
@@ -442,6 +576,7 @@ internal class Lumberjack(
         load.left.forEach { leaveAlone(it.x, it.z) }
         load.roots.forEach { leaveAlone(it.x, it.z) }
         load.leaveTree()
+        crop.clear()
         judged = false
     }
 
@@ -591,6 +726,7 @@ internal class Lumberjack(
         const val EMPTY = 20 * 20
         const val AGAIN = 20 * 120
         const val LEFT_ALONE = 20 * 600
+        const val NEAR = 20 * 60
 
         /** A day of the game. */
         const val DAY = 24000
