@@ -22,6 +22,7 @@ import org.bukkit.block.Barrel
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.Chest
+import org.bukkit.block.Container
 import org.bukkit.block.Sign
 import org.bukkit.block.sign.Side
 import org.bukkit.event.block.BlockBreakEvent
@@ -30,6 +31,7 @@ import org.bukkit.event.block.BlockExplodeEvent
 import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -144,6 +146,17 @@ internal class PostboxTest : ClaimTest() {
         refused(BlockBurnEvent(spot, null))
         refused(BlockPistonExtendEvent(spot.getRelative(BlockFace.WEST), listOf(spot), BlockFace.EAST))
         assertEquals(1, boxes().size)
+    }
+
+    @Test
+    fun `no hopper from outside the land empties it, and his own may`() {
+        // At least one block lies between it and the border.
+        val place = inside.getRelative(BlockFace.WEST)
+        put(place).let { assertTrue(it.startsWith("Your Postbox is ready."), it) }
+        val box = (place.state as Barrel).inventory
+        fun hopper(at: Block) = at.also { it.type = Material.HOPPER }.let { (it.state as Container).inventory }
+        refused(InventoryMoveItemEvent(box, ItemStack.of(Material.DIRT), hopper(outside), false))
+        allowed(InventoryMoveItemEvent(box, ItemStack.of(Material.DIRT), hopper(place.getRelative(BlockFace.WEST)), false))
     }
 
     @Test

@@ -551,7 +551,8 @@ class Builds internal constructor(
         require(blueprint.isOwnersBox) { blueprint.name }
         refusal(owner.world, site, blueprint, colony)?.let { return refused(it) }
         owner.world.putCoreDown(site, blueprint, owner)?.let { return refused(it) }
-        // Together on the disk, and before the database has it: after a crash he has the item or the building, and not both or none.
+        // The player first, as for every building: after a crash he must not have the item as well. Then the block, before the database has the building: in between lie
+        // only the two saves of this very tick, and a crash right there takes the item.
         owner.saveData()
         owner.world.save()
         val building = Building(UUID.randomUUID(), colony.id, blueprint.name, 1, site.corner, site.look, BuildingState.FINISHED, timeOfOrder(), blueprint.style)

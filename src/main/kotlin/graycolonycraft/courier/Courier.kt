@@ -247,7 +247,10 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         pause(HANDLE)
     }
 
-    /** Into the box of the owner comes no more than he waits for, and that is no longer ordered in the same moment. The rest goes to a Warehouse. */
+    /**
+     * Into the box of the owner comes no more than he waits for, and that is no longer ordered in the same moment. The rest goes to a Warehouse.
+     * After a crash the world is as it was saved last, and an order that was filled since then is not open again: he can order it anew.
+     */
     private fun bringOrdered(world: World, errand: Errand, chest: Stock) {
         swingAt(world, chest.chest)
         for ((type, count) in stillOrdered(chest.building)) {
