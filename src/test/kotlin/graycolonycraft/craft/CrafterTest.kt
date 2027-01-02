@@ -1357,4 +1357,43 @@ internal class CrafterTest {
         assertEquals(before, atChests)
         assertEquals(80, wood())
     }
+
+    @Test
+    fun `while a Warehouse moves only the old place counts, and nothing is made twice`() {
+        keep(Material.STICK to 16)
+        val new = building(WAREHOUSE, -40, -20)
+        storage.buildings[storage.buildings.indexOf(new)] = new.copy(replaces = house.id)
+        begin("stick")
+        inventoryOf(house).put(Material.STICK, 12)
+        inventoryOf(house).put(Material.OAK_PLANKS, 20)
+        inventoryOf(new).put(Material.STICK, 9)
+        assertEquals(listOf("stick" to 4), shared.wanted.toMake(colony).map { it.item to it.count })
+        rests()
+        assertEquals(16, all(Material.STICK))
+        // The new place has taken over, with all that lay at the old one.
+        ends()
+        service.close()
+        storage.buildings.removeIf { it.id == house.id || it.id == new.id }
+        storage.buildings += new
+        inventoryOf(new).clear()
+        inventoryOf(new).put(Material.STICK, 12)
+        inventoryOf(new).put(Material.OAK_PLANKS, 20)
+        begin("stick")
+        inventoryOf(mill).clear()
+        assertEquals(listOf("stick" to 4), shared.wanted.toMake(colony).map { it.item to it.count })
+    }
+
+    @Test
+    fun `the stonemason too cuts first what somebody needs, and leaves the stone its number`() {
+        val masonry = masonry("stone_bricks", "stone_stairs")
+        keep(Material.STONE_BRICKS to 20, Material.STONE to 5)
+        begin()
+        fun here(type: Material) = all(type) + chestsOf(masonry).sumOf { it.count(type) }
+        inventoryOf(house).put(Material.STONE, 15)
+        asked = listOf(Material.STONE_STAIRS to 6)
+        until("the first bricks are made", most = 20000) { here(Material.STONE_BRICKS) > 0 }
+        assertEquals(6, here(Material.STONE_STAIRS))
+        ticks(4000)
+        assertEquals(listOf(6, 5), listOf(Material.STONE_STAIRS, Material.STONE).map(::here))
+    }
 }
