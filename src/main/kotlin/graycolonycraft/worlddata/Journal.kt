@@ -196,11 +196,12 @@ internal class Journal(private val world: World, private val keeps: Int) {
     /** Whether more of the same may come to what is in [line]. */
     fun isOpen(line: Line): Boolean = line.id > lastSave && now - line.since < TOGETHER
 
-    /** Of what came in [at] a place. With [with] it comes to that one. */
-    fun came(who: UUID?, type: Material, count: Int, at: BlockPosition, with: Line?): Line {
+    /** Of what came in [at] a place, where it was not before when it [isNew]. With [with] it comes to that one. */
+    fun came(who: UUID?, type: Material, count: Int, at: BlockPosition, isNew: Boolean, with: Line?): Line {
         val number = next()
-        val line = with?.apply { grow(number, listOf(Piece(id, number, type, count, at))) }
-            ?: Line(true, number, number, who, at, type, count, 0, listOf(Piece(number, number, type, count, at)), now).also { pageAt(at).add(it) }
+        val from = at.takeUnless { isNew }
+        val line = with?.apply { grow(number, listOf(Piece(id, number, type, count, from))) }
+            ?: Line(true, number, number, who, at, type, count, 0, listOf(Piece(number, number, type, count, from)), now).also { pageAt(at).add(it) }
         write(at, number)
         return line
     }

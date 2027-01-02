@@ -280,7 +280,7 @@ internal class Fisher(
         world.spawnParticle(Particle.SPLASH, place, 20, 0.2, 0.0, 0.2, 0.0)
         // The hands hold plain things only. A worn boot or a bottle would come out as another thing than it was, so it goes back into the water.
         val kept = catch(place, owner, rod).filter { !it.isEmpty && ItemStack.of(it.type).isSimilar(it) }
-        hands.add(kept, spot.stand)
+        hands.add(kept, spot.stand, isNew = true)
         if (kept.isNotEmpty()) learns(Act.FISH_CAUGHT)
         wear(world.blockAt(spot.stand))
         wentWell()

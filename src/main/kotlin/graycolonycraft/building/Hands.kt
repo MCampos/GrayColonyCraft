@@ -130,9 +130,9 @@ class Hands : Payer {
 
     /**
      * [at] is the place that they come from: a container, a block that is gone, or an animal. Null: from nowhere. All of it out of one
-     * container or creature [inOneGo].
+     * container or creature [inOneGo]. [isNew]: it was nowhere before, so it cannot be there any more.
      */
-    internal fun add(type: Material, count: Int, at: BlockPosition?, inOneGo: Boolean = false) {
+    internal fun add(type: Material, count: Int, at: BlockPosition?, inOneGo: Boolean = false, isNew: Boolean = false) {
         if (count <= 0) return
         items.merge(type, count, Int::plus)
         changes++
@@ -144,9 +144,9 @@ class Hands : Payer {
             return
         }
         val last = all.lastOrNull()?.takeIf { lot ->
-            !inOneGo && lot.line?.let { it.who == whose && it.at.x shr 4 == at.x shr 4 && it.at.z shr 4 == at.z shr 4 && follows.isOpen(it) } == true
+            !inOneGo && lot.line?.let { it.who == whose && it.at.x shr 4 == at.x shr 4 && it.at.z shr 4 == at.z shr 4 && follows.isOpen(it) } == true && isNew == (lot.pieces.single().at == null)
         }
-        val line = follows.came(whose, type, count, at, last?.line)
+        val line = follows.came(whose, type, count, at, isNew, last?.line)
         if (last == null) {
             all += Lot.of(line.pieces.single()).also { if (!inOneGo) it.line = line }
         } else {
@@ -165,7 +165,7 @@ class Hands : Payer {
 
     fun add(stacks: Collection<ItemStack>) = add(stacks, null)
 
-    internal fun add(stacks: Collection<ItemStack>, at: BlockPosition?) = stacks.filterNot { it.isEmpty }.forEach { add(it.type, it.amount, at) }
+    internal fun add(stacks: Collection<ItemStack>, at: BlockPosition?, isNew: Boolean = false) = stacks.filterNot { it.isEmpty }.forEach { add(it.type, it.amount, at, isNew = isNew) }
 
     fun take(type: Material, count: Int): Boolean = take(type, count, null)
 
