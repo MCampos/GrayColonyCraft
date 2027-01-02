@@ -19,7 +19,8 @@ This is an early version. Back up your world before you try it.
 - **More than one of a kind:** up to four Warehouses, which all workers use as one store, and several of most other buildings. Two of a
   kind get a number, as in "Sawmill #2".
 - **Chest menus and signs** show what goes on, who is hungry and what is missing. Every building where somebody works has a sign of its own
-  beside the door. Right-click it for its workers, recipes, settings and news.
+  beside the door. Right-click it for its workers, recipes, settings and news. The sign of a Warehouse says how full it is.
+- **Warehouses stay tidy.** Couriers put things of a kind together, and from level 3 on you can sort all chests of a Warehouse at its sign.
 - **The land of a colony** is protected from other players. It is a square around the Town Hall where the colony was founded, and grows with the level
   of the Town Hall: 176, 208, 240, 272 and 336 blocks long at the levels 1 to 5. It never gets smaller. A new colony needs at least 200 blocks
   between its land and that of every other one. `/colony border` shows where the land ends.

@@ -22,8 +22,10 @@ import graycolonycraft.feature.Workshop
 import graycolonycraft.mine.workingLevel
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.fits
+import graycolonycraft.warehouse.Stop
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.nearestTo
+import graycolonycraft.warehouse.stopsFor
 import graycolonycraft.warehouse.warehousesOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -47,6 +49,9 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
 
     /** The container that it walks to. It is looked at again only there. */
     private var goal: Store? = null
+
+    /** Where in a Warehouse it puts its load, one container after the other. What has no room there any more is shared out anew behind the last one. */
+    private var stops: List<Stop> = emptyList()
 
     /** When it could work the last time. */
     private var ableAt: Int? = null
@@ -117,22 +122,27 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         }
         // After a start it does not know any more where that was to go, and food may have been forbidden on the way.
         val now = errand?.takeUnless { shared.goods.isForbidden(it.to, hands.contents.keys) }
-            ?: Errand(hut, house ?: hut, mutableMapOf()).also { it.isLoaded = true; it.isLeftover = true; errand = it; goal = null }
+            ?: Errand(hut, house ?: hut, mutableMapOf()).also { it.isLoaded = true; it.isLeftover = true; errand = it; forgetsGoal() }
         // It goes to another place when that one is gone or not loaded any more.
-        if (goal?.whyNot != null) goal = null
+        if (goal?.whyNot != null) forgetsGoal()
         if (now.isLoaded) bring(world, now, (listOf(now.to) + houses + hut).distinctBy { it.id }, owner) else collect(world, now)
     }
 
     /** It goes on with its errand, and walks to where that is by now. */
     fun hasMoved(now: Building) {
-        goal = null
+        forgetsGoal()
         errand?.hasMoved(now)
+    }
+
+    private fun forgetsGoal() {
+        goal = null
+        stops = emptyList()
     }
 
     private fun finish() {
         errand?.let(all::isOver)
         errand = null
-        goal = null
+        forgetsGoal()
         wentWell()
     }
 
@@ -186,7 +196,15 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         val types = hands.contents.keys.toList()
         fun fits(chest: Store) = types.any(chest::hasRoom) || hands.tool != null && chest.hasRoom()
 
-        val next = goal ?: goals.firstNotNullOfOrNull { shared.stores.containersOf(world, it).find(::fits) }?.also { goal = it }
+        /** In a Warehouse things lie in order. Everywhere else the first container with room will do. */
+        fun placeIn(building: Building): Store? {
+            val chests = shared.stores.containersOf(world, building)
+            if (building.type != WAREHOUSE) return chests.find(::fits)
+            stops = world.stopsFor(chests, hands.contents, hands.tool)
+            return stops.firstOrNull()?.chest
+        }
+
+        val next = goal ?: (stops.firstOrNull()?.chest ?: goals.firstNotNullOfOrNull(::placeIn))?.also { goal = it }
         if (next == null) {
             // Nobody waits for one who does not get on.
             ableAt = null
@@ -195,17 +213,19 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         }
         if (!isAt(world, next)) return
         goal = null
+        val stop = stops.firstOrNull()?.takeIf { it.chest.chest == next.chest }
+        stops = stops.drop(1)
         val chest = shared.stores.containersOf(world, next.building).find { it.chest == next.chest }?.takeIf(::fits) ?: return
         swingAt(world, chest.chest)
         // All Warehouses are one store.
         val isGoal = chest.building.id == errand.to.id || chest.building.type == WAREHOUSE && errand.to.type == WAREHOUSE
         for (type in types) {
             val before = hands.count(type)
-            hands.putInto(chest, type)
+            hands.putInto(chest, type, if (stop == null) before else minOf(before, stop.goods[type] ?: 0))
             if (isGoal && hands.count(type) < before) hasBrought(errand, type, before - hands.count(type))
         }
         val tool = hands.tool
-        if (tool != null && chest.putTool(tool)) {
+        if (tool != null && stop?.takesTool != false && chest.putTool(tool)) {
             hands.tool = null
             if (isGoal) hasBrought(errand, tool.type, 1)
             if (!tool.isUsable) {

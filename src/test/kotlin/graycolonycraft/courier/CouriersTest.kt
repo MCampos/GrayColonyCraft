@@ -742,6 +742,50 @@ internal class CouriersTest {
 
     // ---- More than one Warehouse
 
+    @Test
+    fun `it puts each thing to its like in the Warehouse, and the rest where there is most room`() {
+        begin(mill, warehouse, hut)
+        val (barrel, chest) = boxes(warehouse)
+        barrel.addItem(ItemStack.of(Material.COBBLESTONE, 10), ItemStack.of(Material.OAK_PLANKS, 60))
+        chest.addItem(ItemStack.of(Material.WHEAT, 30), ItemStack.of(Material.STRING, 1))
+        give(mill, Material.WHEAT, 40)
+        give(mill, Material.OAK_LOG, 64)
+        give(mill, Material.OAK_PLANKS, 5)
+        give(mill, Material.BREAD, 3)
+        counted()
+        until("all is there") { counts(mill, Material.WHEAT) + counts(mill, Material.BREAD) + counts(mill, Material.OAK_LOG) + counts(mill, Material.OAK_PLANKS) == 0 && handsOf(hut).isEmpty }
+        assertEquals(listOf(70, 3, 0, 0), listOf(Material.WHEAT, Material.BREAD, Material.OAK_LOG, Material.OAK_PLANKS).map { chest.count(it) })
+        assertEquals(listOf(0, 0, 64, 65), listOf(Material.WHEAT, Material.BREAD, Material.OAK_LOG, Material.OAK_PLANKS).map { barrel.count(it) })
+        // Nothing that lay there was moved.
+        assertEquals(listOf(Material.COBBLESTONE, Material.OAK_PLANKS), barrel.contents.take(2).map { it?.type })
+    }
+
+    @Test
+    fun `when the Warehouse is sorted while it is on its way, all still comes there`() {
+        begin(mill, warehouse, hut)
+        give(warehouse, Material.STONE, 200)
+        boxes(warehouse)[1].addItem(ItemStack.of(Material.OAK_LOG, 7), ItemStack.of(Material.STONE, 9))
+        give(mill, Material.OAK_LOG, 100)
+        give(mill, Material.STRING, 30)
+        counted()
+        until("it has something") { !handsOf(hut).isEmpty }
+        ticks(60)
+        fun sorts() {
+            assertTrue(graycolonycraft.warehouse.Sorting(listOf(shared.stores.containersOf(world, warehouse))).write())
+            counted()
+        }
+        sorts()
+        until("a part is there") { counts(warehouse, Material.OAK_LOG) > 7 }
+        sorts()
+        until("all is there") { counts(warehouse, Material.OAK_LOG) == 107 && counts(warehouse, Material.STRING) == 30 }
+        // And out of it, when it was sorted after the courier had set off.
+        Sheds.asked = listOf(Request("string", 20, "the Mill", mill))
+        until("it sets off") { "goes to the Warehouse" in stateOf(hut) }
+        boxes(warehouse)[0].addItem(ItemStack.of(Material.OAK_LOG, 1))
+        sorts()
+        until("the string has come") { counts(mill, Material.STRING) == 20 }
+    }
+
     /** Nearer to the Mill than the other one. */
     private val nearer by lazy { building(WAREHOUSE, 0, 14) }
 

@@ -33,6 +33,8 @@ import graycolonycraft.placing.inLines
 import graycolonycraft.placing.picture
 import graycolonycraft.protection.Strangers
 import graycolonycraft.skill.neededNowBy
+import graycolonycraft.warehouse.KnowsRoom
+import graycolonycraft.warehouse.WAREHOUSE
 import io.papermc.paper.event.player.PlayerOpenSignEvent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
@@ -68,13 +70,13 @@ import org.bukkit.util.BoundingBox
 import java.util.UUID
 import java.util.logging.Level
 
-/** A sign beside the door of each building in which somebody works. It says how it goes there, and a click on it opens the page of the building. */
+/** A sign beside the door of each building in which somebody works, and of each Warehouse. It says how it goes there, and a click on it opens the page of the building. */
 internal object HutSignFeature : Feature {
     override fun start(shared: Shared): Running = HutSigns(shared)
 }
 
-/** Whether [building] gets a sign. Of one that moves only the place where somebody works has it. */
-internal fun hasSign(building: Building): Boolean = building.replaces == null && building.type in Features.workplaces
+/** Whether [building] gets a sign. Of one that moves only the place that is in use has it. */
+internal fun hasSign(building: Building): Boolean = building.replaces == null && (building.type in Features.workplaces || building.type == WAREHOUSE)
 
 /** What waits for the owner in [building]: the matters of the building itself first, then what its [workers] need. */
 internal fun Shared.mattersOf(building: Building, workers: List<Colonist>): List<Call> =
@@ -158,7 +160,9 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         val after = noted.copy(sign = track.sign)
         if (after != before) after.writeTo(chunk, building.id)
         // It may hang in the chunk beside that of the building.
-        track.sign?.takeIf { it.isLoaded(world) }?.let { write(world.blockAt(it), textOf(colony, building, workers, matters)) }
+        val sign = track.sign?.takeIf { it.isLoaded(world) } ?: return@guarded
+        val lines = if (building.type == WAREHOUSE) roomText(building, matters.orEmpty()) else textOf(colony, building, workers, matters)
+        if (lines != null) write(world.blockAt(sign), lines)
     }
 
     private fun guarded(building: Building, work: () -> Unit) {
@@ -347,15 +351,33 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
 
     /** Without [matters] nobody works there now. */
     private fun textOf(colony: Colony, building: Building, workers: List<Colonist>, matters: List<Call>?): List<Component> {
-        val title = titleForms(shared.builds.title(building), building.level).first(::fits)
         val who = when (workers.size) {
             0 -> Entry("Nobody works here", "Nobody is here")
             1 -> Entry(workers.first().name, "1 worker")
             else -> Entry(workers.joinToString { it.name }, "${workers.size} workers")
         }
         val (mood, what) = if (matters == null) Mood.PAUSED to Entry("Paused") else stateOf(colony, building, workers, matters)
-        val lines = listOf(who, what).map { text(it.within(1).first(), NamedTextColor.WHITE) as Component }
+        return linesOf(building, mood, who, what)
+    }
+
+    private fun linesOf(building: Building, mood: Mood, vararg entries: Entry): List<Component> {
+        val title = titleForms(shared.builds.title(building), building.level).first(::fits)
+        val lines = entries.map { text(it.within(1).first(), NamedTextColor.WHITE) as Component }
         return (listOf(text(title, mood.colour) as Component) + lines + text(CLICK, NamedTextColor.GRAY)).also { check(it.size == LINES + 1) }
+    }
+
+    /** How full a Warehouse is, whether its owner is there or not. Null: not all of it is loaded, and the sign goes on saying what it said. */
+    private fun roomText(building: Building, matters: List<Call>): List<Component>? {
+        val room = shared.running.firstNotNullOfOrNull { it as? KnowsRoom }?.roomIn(building) ?: return null
+        if (room.all == 0) return linesOf(building, Mood.NEEDS_OWNER, Entry("No chests left", "No chests"), Entry("Needs you"))
+        val matter = matters.find { it.stops } ?: matters.firstOrNull()
+        val (mood, what) = when {
+            room.free == 0 -> Mood.NEEDS_OWNER to Entry("Full")
+            room.isNearlyFull -> Mood.COULD_DO to Entry("Only ${room.free} free", "Almost full")
+            matter != null -> (if (matter.stops) Mood.NEEDS_OWNER else Mood.COULD_DO) to Entry(sentence(matter.brief.substringAfter(": ")), "Needs you")
+            else -> Mood.WELL to Entry("${room.free} free")
+        }
+        return linesOf(building, mood, Entry("${room.used} of ${room.all} used", "${room.used} of ${room.all}"), what)
     }
 
     private fun stateOf(colony: Colony, building: Building, workers: List<Colonist>, matters: List<Call>): Pair<Mood, Entry> {
