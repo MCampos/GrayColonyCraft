@@ -83,6 +83,7 @@ internal class MinerTest {
         }
 
         override fun putAt(place: Location) {
+            at?.let { longest = maxOf(longest, it.distance(place)) }
             target = null
             at = place.clone()
         }
@@ -103,6 +104,9 @@ internal class MinerTest {
             if (way.length() < 0.01) target = null else here.add(way.multiply(minOf(0.25, way.length()) / way.length()))
         }
     }
+
+    /** How far a body was put at once. */
+    private var longest = 0.0
 
     private lateinit var server: ServerMock
     private lateinit var world: WorldMock
@@ -927,6 +931,26 @@ internal class MinerTest {
         restart()
         until("the shaft is dug out", 3000) { isDone(23) }
         assertWholeShaft(23)
+    }
+
+    @Test
+    fun `it goes in and out through the gate, step by step, and shuts it`() {
+        begin()
+        fun gate() = shaft.gate.blockData as org.bukkit.block.data.type.Gate
+        until("it digs on the ladder") { body?.let(shaft::holds) == true }
+        server.scheduler.performTicks(20)
+        assertFalse(gate().isOpen)
+        until("it is deep down") { shaft.ladders >= 6 }
+        longest = 0.0
+        var wasOpen = false
+        until("it brings what it has dug") {
+            if (gate().isOpen) wasOpen = true
+            body!!.let { !shaft.holds(it) && !shaft.isOnDoorstep(it) }
+        }
+        assertTrue(wasOpen)
+        assertTrue(longest < 0.8, "$longest")
+        server.scheduler.performTicks(20)
+        assertFalse(gate().isOpen)
     }
 
     @Test

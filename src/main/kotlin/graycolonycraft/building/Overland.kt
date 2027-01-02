@@ -35,7 +35,7 @@ internal object Overland {
     private val nothing = HashMap<List<Any>, Int>()
 
     /**
-     * Looks for the way from [start] to about [goal], each step one column further: around water and slopes, over bridges and through what stands open.
+     * Looks for the way from [start] to about [goal], each step one column further: around water and slopes, over bridges and through what stands open or a hand opens.
      * It is a rough one, and the pathfinder finds the way between two of its points. None of the [shut] columns is on it. What was not found is not
      * looked for again within [PAUSE].
      */
@@ -140,7 +140,7 @@ internal class OverlandSearch(
 
     private fun wayTo(last: Spot) = generateSequence(last) { before[it] }.toList().asReversed().map { Location(world, it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
 
-    private fun priceOf(spot: Spot) = if (spot in water) WATER else if (!isLoaded(spot.x, spot.z)) 1.0 else if (world.getBlockAt(spot.x, spot.y - 1, spot.z).type == Material.FARMLAND) FIELD else 1.0
+    private fun priceOf(spot: Spot) = if (spot in water) WATER else if (!isLoaded(spot.x, spot.z)) 1.0 else if (!world.getBlockAt(spot.x, spot.y, spot.z).letsThrough()) GATE else if (world.getBlockAt(spot.x, spot.y - 1, spot.z).type == Material.FARMLAND) FIELD else 1.0
 
     /** Where who comes from the height [y] stands in [column]. Null: nowhere, or it is not loaded. */
     private fun spotAt(column: Column, y: Int): Spot? {
@@ -160,11 +160,13 @@ internal class OverlandSearch(
         for (at in min(y + 1, top + 1) downTo max(y - DOWN, world.minHeight + 1)) {
             val feet = world.getBlockAt(column.x, at, column.z)
             if (feet.type == Material.WATER) return if (feet.getRelative(0, 1, 0).letsThrough()) Spot(column.x, at, column.z).also(water::add) else null
-            if (!feet.letsThrough()) continue
-            if (feet.getRelative(0, -1, 0).type.carriesWalkers() && feet.getRelative(0, 1, 0).letsThrough()) return Spot(column.x, at, column.z)
+            if (!feet.isPassable()) continue
+            if (feet.getRelative(0, -1, 0).type.carriesWalkers() && feet.getRelative(0, 1, 0).isPassable()) return Spot(column.x, at, column.z)
         }
         return null
     }
+
+    private fun Block.isPassable() = letsThrough() || gateway() != null
 }
 
 internal fun between(x: Int, z: Int): Double = max(abs(x), abs(z)) + (sqrt(2.0) - 1) * min(abs(x), abs(z))
@@ -172,7 +174,7 @@ internal fun between(x: Int, z: Int): Double = max(abs(x), abs(z)) + (sqrt(2.0) 
 private fun around(place: Location, range: Int) =
     (-range..range).flatMap { x -> (-range..range).map { z -> Column(place.blockX + x, place.blockZ + z) } }
 
-/** Nobody opens a door or a gate on the way, but one that stands open is a way. */
+/** Without opening anything: a door or a gate that stands open is a way. */
 internal fun Block.letsThrough(): Boolean {
     val type = type
     if (type.isAir) return true
@@ -199,9 +201,10 @@ private const val DOWN = 3
 /** A way that does not get there has to lead so much nearer. */
 private const val WORTH = 12
 
-/** What a step in water, on a field, and a block up or down costs. */
+/** What a step in water, on a field, through a shut door or gate, and a block up or down costs. */
 private const val WATER = 8.0
 private const val FIELD = 8.0
+private const val GATE = 8.0
 private const val SLOPE = 0.5
 
 /** The higher, the fewer places it looks at, and the farther its way may be from the shortest one. */

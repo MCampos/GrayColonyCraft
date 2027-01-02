@@ -7,19 +7,29 @@ import graycolonycraft.building.Cell
 import graycolonycraft.building.Rooms
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.harmBeside
+import graycolonycraft.building.gateway
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.hasSightOf
 import graycolonycraft.building.holdsLiquid
+import graycolonycraft.building.livingAt
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.putSafely
+import graycolonycraft.building.standsOpen
+import graycolonycraft.building.turnGateway
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.ColonyService
 import org.bukkit.Location
 import org.bukkit.Tag
 import org.bukkit.World
 import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Openable
+import org.bukkit.entity.Player
+import org.bukkit.event.Event
+import org.bukkit.event.block.Action
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.plugin.Plugin
+import org.bukkit.util.BoundingBox
 import org.bukkit.util.Vector
 import java.util.UUID
 import kotlin.math.abs
@@ -44,6 +54,11 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         val behindDoor: Set<BlockPosition> = rooms.behindDoor.mapTo(HashSet(), site::at)
 
         fun isInside(place: BlockPosition) = place in behindDoor
+
+        private val yard: Set<BlockPosition> = rooms.yard?.cells?.mapTo(HashSet(), site::at).orEmpty()
+
+        /** In the pen, or on the field. */
+        fun isInYard(place: BlockPosition) = place in yard
 
         /** On which floor upstairs a place is. Those on the ground are not here. */
         val upstairs: Map<BlockPosition, Int> = rooms.floors.withIndex().drop(1).flatMap { (floor, cells) -> cells.map { site.at(it) to floor } }.toMap()
@@ -71,12 +86,13 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
     }
 
     /** Where somebody is in a building: on which [floor], and on which [ladder], if he is on one. */
-    private class Spot(val known: Known, val floor: Int, val ladder: Rooms.Ladder?) {
+    private class Spot(val known: Known, val floor: Int, val ladder: Rooms.Ladder?, val isInYard: Boolean = false) {
         val isUp get() = floor > 0 || ladder != null
+        val isBehindDoor get() = !isUp && !isInYard
     }
 
-    /** What somebody does first on a way. Null for both: straight on. */
-    internal class First(val by: Location? = null, val climb: Climb? = null, val down: Location? = null)
+    /** What somebody does first on a way. Null for all: straight on. */
+    internal class First(val by: Location? = null, val climb: Climb? = null, val down: Location? = null, val crossing: Crossing? = null)
 
     private class Passage(val known: Known, val isIn: Boolean, var since: Int)
 
@@ -101,6 +117,7 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
     init {
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), LOOK_TICKS, LOOK_TICKS)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::goOn), Climb.TICKS, Climb.TICKS)
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable(::shutsWhatIsLeftOpen), SWEEP_TICKS, SWEEP_TICKS)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::write), LOG_TICKS, LOG_TICKS)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::tidyUp), TIDY_TICKS, TIDY_TICKS)
     }
@@ -139,7 +156,7 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
             ?: Known(House(building, design)).also { known[building.id] = it }
     }
 
-    /** Where in a building [place] is: behind its door, upstairs, or on a ladder. Null: outside. */
+    /** Where in a building [place] is: behind its door, upstairs, on a ladder, or in its yard. Null: outside. */
     private fun around(place: Location): Spot? {
         val world = place.world.key.toString()
         val at = BlockPosition(world, place.blockX, floor(place.y + SUNK).toInt(), place.blockZ)
@@ -155,7 +172,8 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
             val foot = known.at(ladder.bottom)
             foot.x == at.x && foot.z == at.z && at.y <= foot.y + ladder.top.y - ladder.bottom.y + 1 && y > foot.y + SUNK
         }
-        return if (ladder != null) Spot(known, 0, ladder) else if (known.isInside(at)) Spot(known, 0, null) else null
+        return if (ladder != null) Spot(known, 0, ladder) else if (known.isInside(at)) Spot(known, 0, null)
+        else if (known.isInYard(at) || known.isInYard(at.copy(y = at.y + 1))) Spot(known, 0, null, isInYard = true) else null
     }
 
     // ---- Through the door
@@ -182,20 +200,22 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         if (here.world != place.world) return First()
         val from = around(here)
         val to = around(place)
-        val fromHouse = from?.takeUnless { it.isUp }?.known
-        val toHouse = to?.known?.takeIf { it.house.hasDoor }
+        val fromHouse = from?.takeIf { it.isBehindDoor }?.known
+        val toHouse = to?.takeUnless { it.isInYard }?.known?.takeIf { it.house.hasDoor }
         // It has changed its mind, or is through.
         passages[body]?.takeUnless { it.known === if (it.isIn) toHouse else from?.known }?.let { passages.remove(body); doors.forget(body) }
         if (from != null && from.isUp) {
-            val floor = if (to?.known === from.known) to.floor else 0
+            val floor = if (to?.known === from.known && !to.isInYard) to.floor else 0
             if (from.ladder != null || from.floor != floor) return climbs(body, here, from, floor)
             return First()
         }
-        if (fromHouse != null && fromHouse !== to?.known) {
+        if (from != null && from.isInYard && !(to != null && to.isInYard && to.known === from.known)) return crosses(body, from.known, here.world, isIn = false)
+        if (fromHouse != null && fromHouse !== to?.takeUnless { it.isInYard }?.known) {
             open(fromHouse, body, here.world, isIn = false)
             return First(fromHouse.house.beforeDoor(here.world))
         }
         if (to == null) return First()
+        if (to.isInYard) return if (from?.isInYard == true) First() else crosses(body, to.known, here.world, isIn = true)
         if (toHouse != null && fromHouse == null) {
             if (!toHouse.house.isNearDoor(here)) return First(toHouse.house.beforeDoor(here.world))
             open(toHouse, body, here.world, isIn = true)
@@ -221,6 +241,94 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         }
         val foot = rungs.beside(rungs.from)
         return if (here.distance(foot) < AT_LADDER) First(climb = Climb(inner(body), rungs, here, rungs.to)) else First(foot)
+    }
+
+    // ---- Through a gate
+
+    /** Gates through which nobody has got, and until when nobody tries it again. */
+    private val jammed = HashMap<Block, Int>()
+
+    /** Both sides of the gate of that yard, the outer one first. Null: nobody gets through it now. */
+    private fun sidesOf(known: Known, world: World): Triple<Block, Location, Location>? {
+        val yard = known.rooms.yard ?: return null
+        val gate = world.blockAt(known.at(yard.gate))
+        if (gate.gateway() != gate || (jammed[gate] ?: 0) > now) return null
+        val (before, behind) = listOf(yard.before, yard.behind).map { cell -> known.at(cell).let { listOf(it, it.copy(y = it.y + 1), it.copy(y = it.y - 1)) }.find(world::isRoom) ?: return null }
+            .map { Location(world, it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
+        return Triple(gate, before, behind)
+    }
+
+    private fun crosses(body: Body, known: Known, world: World, isIn: Boolean): First {
+        val (gate, before, behind) = sidesOf(known, world) ?: return First()
+        return First(crossing = if (isIn) crossing(body, gate, before, behind) { true } else crossing(body, gate, behind, before) { true })
+    }
+
+    private fun crossing(body: Body, gate: Block, from: Location, to: Location, mayOpen: () -> Boolean) = Crossing(inner(body), body, doors, gate, from, to, mayOpen)
+
+    /** For a while everybody finds another way. */
+    internal fun isJammed(gate: Block) {
+        jammed.values.removeIf { it <= now }
+        jammed[gate] = now + JAM_TICKS
+    }
+
+    /** Whether there is a gate between [here] and [place] through which somebody gets. */
+    internal fun passesTo(here: Location, place: Location): Boolean {
+        if (here.world != place.world) return false
+        val (from, to) = listOf(here, place).map { around(it)?.takeIf(Spot::isInYard)?.known }
+        return from !== to && listOfNotNull(from, to).all { sidesOf(it, here.world) != null }
+    }
+
+    /**
+     * Through a [gate] or a door in the land to [place], for [body] at [here]. Who has locked it refuses the click. Null: it belongs to a building, whose
+     * ways are known, or somebody has not got through it.
+     */
+    internal fun through(body: Body, here: Location, gate: Block, place: Location): Crossing? {
+        val at = BlockPosition(gate.world.key.toString(), gate.x, gate.y, gate.z)
+        if (here.world != gate.world || (jammed[gate] ?: 0) > now || allOfThisTick().any { near -> near.corner.world == at.world && knownOf(near)?.cells?.containsKey(at) == true }) return null
+        val (x, z) = place.blockX - gate.x to place.blockZ - gate.z
+        val before = Location(gate.world, gate.x - x + 0.5, here.y, gate.z - z + 0.5)
+        val feet = listOf(0, 1, -1).map { BlockPosition(at.world, gate.x - x, gate.y + it, gate.z - z) }.find(gate.world::isRoom)
+        return crossing(body, gate, before.apply { if (feet != null) y = feet.y.toDouble() }, place) { isAllowed(body, gate) }
+    }
+
+    private fun isAllowed(body: Body, gate: Block): Boolean {
+        val who = body.being as? Player ?: return true
+        val event = PlayerInteractEvent(who, Action.RIGHT_CLICK_BLOCK, null, gate, BlockFace.NORTH)
+        plugin.server.pluginManager.callEvent(event)
+        return event.useInteractedBlock() != Event.Result.DENY
+    }
+
+    /** For who has a way of its own through the gate of its building: [body] is about to go through. False: it cannot be opened. */
+    fun opens(gate: Block, body: Body): Boolean {
+        if (gate.gateway() != gate) return false
+        doors.open(gate, body)
+        return true
+    }
+
+    /** It is through. */
+    fun isThrough(body: Body) = doors.forget(body)
+
+    /** What stands open in a building, and since when nobody was near it: a player may have left it so, or a server that was killed. */
+    private val leftOpen = HashMap<Block, Int>()
+
+    /** Looks at the few doors and gates of each building only. */
+    private fun shutsWhatIsLeftOpen() {
+        val open = HashSet<Block>()
+        for (building in all()) {
+            val known = knownOf(building) ?: continue
+            val world = plugin.server.worlds.find { it.key.toString() == building.corner.world }?.takeIf(known.house::isLoaded) ?: continue
+            for (cell in known.rooms.gateways) {
+                val block = world.blockAt(known.at(cell))
+                if (block.gateway() != block || !block.standsOpen) continue
+                open += block
+                val middle = block.location.clone().add(0.5, 0.0, 0.5)
+                val isWatched = doors.isUsed(block) || world.players.any { !it.hasMetadata("NPC") && it.location.distanceSquared(middle) < WATCHED * WATCHED }
+                val since = if (isWatched) now else leftOpen[block] ?: now
+                leftOpen[block] = since
+                if (now - since >= OPEN_TICKS && world.livingAt(BoundingBox.of(block)).isEmpty()) block.turnGateway(open = false)
+            }
+        }
+        leftOpen.keys.retainAll(open)
     }
 
     private fun inner(body: Body) = (body as? Guided)?.body ?: body
@@ -378,6 +486,15 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         /** In blocks. No building is larger. */
         const val LARGEST = 32
 
+        const val SWEEP_TICKS = 100L
+
+        /** So long a door of a building stands open with no player near: a minute. In blocks, how near. */
+        const val OPEN_TICKS = 1200
+        const val WATCHED = 10.0
+
+        /** So long nobody tries a gate again. */
+        const val JAM_TICKS = 600
+
         /** So near to the foot of a ladder somebody gets onto it. */
         const val AT_LADDER = 1.3
 
@@ -397,17 +514,18 @@ internal class Guided(internal val body: Body, private val entrances: () -> Entr
     /** Where it goes first. */
     private var by: Location? = null
     private var climb: Climb? = null
+    private var crossing: Crossing? = null
     private var isHeld = false
 
-    override val walking: Boolean get() = climb != null || by != null || body.walking
+    override val walking: Boolean get() = climb != null || crossing != null || by != null || body.walking
 
     /** Who is on a ladder does not fall. */
     override val onGround: Boolean get() = climb != null || body.onGround
 
     override fun walkTo(place: Location, slowly: Boolean) {
         isHeld = false
-        // Who asks again on the ladder does not begin anew.
-        if (climb != null && goal?.first == place) return
+        // Who asks again on the ladder or in a gate does not begin anew.
+        if ((climb != null || crossing != null) && goal?.first == place) return
         setsOff(place, slowly)
     }
 
@@ -424,10 +542,35 @@ internal class Guided(internal val body: Body, private val entrances: () -> Entr
         }
         goal = place.clone() to slowly
         climb = first?.climb
+        crossing = first?.crossing
         // Not again and again to where it is already.
         by = first?.by?.takeUnless { it == last && here != null && isAt(here, it) }
-        if (climb != null || by != null) all?.follow(this)
-        if (climb == null) body.walkTo(by ?: place, slowly && by == null)
+        if (climb != null || crossing != null || by != null) all?.follow(this)
+        if (climb == null && crossing == null) body.walkTo(by ?: place, slowly && by == null)
+    }
+
+    override fun goThrough(gate: Block, place: Location) {
+        isHeld = false
+        val all = entrances()
+        val through = location?.let { all?.through(this, it, gate, place) } ?: return walkTo(place)
+        letsGo()
+        goal = place.clone() to false
+        crossing = through
+        all!!.follow(this)
+    }
+
+    /** True: it is still on its way through. */
+    private fun goesThrough(now: Crossing, place: Location, slowly: Boolean): Boolean {
+        val step = now.goesOn()
+        if (step == Crossing.Step.ON) return true
+        crossing = null
+        if (step == Crossing.Step.FAILED) {
+            entrances()?.isJammed(now.gate)
+            letsGo()
+        } else {
+            setsOff(place, slowly)
+        }
+        return false
     }
 
     /** Every [Climb.TICKS]. False: nothing is left to do but to walk. */
@@ -436,20 +579,25 @@ internal class Guided(internal val body: Body, private val entrances: () -> Entr
         val here = location ?: return letsGo().let { false }
         if (isHeld) return true
         val now = climb
-        if (now != null) {
+        val through = crossing
+        if (through != null) {
+            if (goesThrough(through, place, slowly)) return true
+        } else if (now != null) {
             if (now.goesOn()) return true
             climb = null
             setsOff(place, slowly)
         } else if (by != null && !body.walking) {
             if (isAt(here, by!!)) setsOff(place, slowly) else letsGo()
         }
-        return climb != null || by != null
+        return climb != null || crossing != null || by != null
     }
 
     private fun isAt(here: Location, place: Location) = here.world == place.world && max(abs(here.x - place.x), abs(here.z - place.z)) < THERE && abs(here.y - place.y) < THERE
 
     private fun letsGo() {
         climb = null
+        crossing?.ends()
+        crossing = null
         by = null
         goal = null
     }
@@ -474,6 +622,7 @@ internal class Guided(internal val body: Body, private val entrances: () -> Entr
 
     override fun attend(face: Location) {
         isHeld = true
+        crossing?.rests()
         body.attend(face)
     }
 
@@ -483,6 +632,8 @@ internal class Guided(internal val body: Body, private val entrances: () -> Entr
     }
 
     override fun frontOf(place: Location): Location = entrances()?.frontOf(place) ?: place
+
+    override fun passesTo(place: Location): Boolean = location?.let { entrances()?.passesTo(it, place) } == true
 
     override fun climbsTo(place: Location): Boolean = entrances()?.climbsTo(place) == true
 

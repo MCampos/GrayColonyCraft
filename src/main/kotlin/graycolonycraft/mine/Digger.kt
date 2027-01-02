@@ -424,7 +424,7 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
     protected abstract fun entersShaft(world: World, shaft: Shaft)
 
     /** Goes along [path], whose blocks touch each other, to its [step]. True: it is there. */
-    private fun glides(body: Body, from: Location, path: List<Block>, step: Int): Boolean {
+    protected fun glides(body: Body, from: Location, path: List<Block>, step: Int): Boolean {
         val here = from.clone().apply { y = path.first().y.toDouble() }
         fun at(i: Int) = path[i].location.clone().add(0.5, 0.0, 0.5)
         val goal = at(step)
@@ -436,7 +436,7 @@ internal abstract class Digger(at: Workshop) : Labourer(at) {
         return false
     }
 
-    private fun nears(body: Body, here: Location, to: Location) {
+    protected fun nears(body: Body, here: Location, to: Location) {
         val way = to.toVector().subtract(here.toVector())
         body.putAt((if (way.length() <= CLIMB) to else here.clone().add(way.multiply(CLIMB / way.length()))).lookingFrom(here))
     }

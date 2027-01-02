@@ -66,6 +66,8 @@ internal class ShelterTest {
     private inner class FakeBody(private val who: UUID, start: Location) : Body {
         var at: Location? = start.clone()
         private var target: Location? = null
+        private var steps = ArrayDeque<Location>()
+        var puts = 0
         private val entity = PlayerMock(server, "Body${bodies.size}")
 
         init {
@@ -77,10 +79,13 @@ internal class ShelterTest {
         override val walking get() = target != null
 
         override fun walkTo(place: Location, slowly: Boolean) {
-            target = place.clone()
+            steps = if (findsWays) ArrayDeque(pathTo(at ?: return, place)) else ArrayDeque()
+            target = if (findsWays) steps.removeFirstOrNull() else place.clone()
         }
 
         override fun putAt(place: Location) {
+            puts++
+            steps.clear()
             target = null
             at = place.clone()
         }
@@ -99,7 +104,8 @@ internal class ShelterTest {
             val here = at ?: return
             val way = to.toVector().subtract(here.toVector())
             val next = here.clone().add(way.clone().multiply(minOf(0.25, way.length()) / way.length().coerceAtLeast(0.001)))
-            if (way.length() < 0.01 || isWall(next)) target = null else at = next
+            if (isWall(next)) steps.clear()
+            if (way.length() < 0.01 || isWall(next)) target = steps.removeFirstOrNull() else at = next
         }
     }
 
@@ -144,6 +150,28 @@ internal class ShelterTest {
     private var humidity = 0.4
     private var onDuty: Colonist? = null
 
+    /** They find their way from block to block, and doors and ladders are led to, as in the game. */
+    private var findsWays = false
+
+    private fun pathTo(from: Location, to: Location): List<Location> {
+        fun Location.key() = Triple(blockX, y.roundToInt(), blockZ)
+        fun place(at: Triple<Int, Int, Int>) = Location(world, at.first + 0.5, at.second.toDouble(), at.third + 0.5)
+        val before = HashMap<Triple<Int, Int, Int>, Triple<Int, Int, Int>?>().apply { put(from.key(), null) }
+        val next = ArrayDeque(listOf(from.key()))
+        while (next.isNotEmpty() && before.size < 4000) {
+            val at = next.removeFirst()
+            if (at == to.key()) break
+            for ((x, z) in listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)) for (y in -1..1) {
+                val there = Triple(at.first + x, at.second + y, at.third + z)
+                if (there !in before && !isWall(place(there)) && world.getBlockAt(there.first, there.second - 1, there.third).type.isSolid) {
+                    before[there] = at
+                    next += there
+                }
+            }
+        }
+        return generateSequence(before.keys.minBy { place(it).distanceSquared(to) }) { before[it] }.toList().asReversed().drop(1).map(::place)
+    }
+
     @BeforeEach
     fun start() {
         server = MockBukkit.mock()
@@ -164,7 +192,9 @@ internal class ShelterTest {
 
     private fun begin(more: (Shared) -> List<Running> = { emptyList() }) {
         service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
-        people = Population(plugin, service, { running.flatMap { it.activities } }) { who, _, place -> FakeBody(who.id, place).also { bodies += it } }
+        people = Population(plugin, service, { running.flatMap { it.activities } }) { who, _, place ->
+            FakeBody(who.id, place).also { bodies += it }.let { if (findsWays) shared.entrances.guided(it).also { guide -> guided[guide] = it } else it }
+        }
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }) { _, _, _ -> InstantBuilder }, Stores(service), people, { running }) { _, _ -> }
         shelter = Shelter(shared)
         val guards = object : Running {
@@ -216,7 +246,8 @@ internal class ShelterTest {
     private fun inventoryOf(building: Building): Inventory = (world.blockAt(Stores(service).chestOf(building)!!).state as Container).inventory
     private fun Inventory.count(type: Material) = contents.filterNotNull().filter { it.type == type }.sumOf { it.amount }
     private val all get() = service.colonistsOf(home)
-    private fun bodyOf(who: Colonist) = people.personOf(who)?.body as FakeBody?
+    private val guided = HashMap<Body, FakeBody>()
+    private fun bodyOf(who: Colonist) = people.personOf(who)?.body.let { guided[it] ?: it as FakeBody? }
     private fun whyOf(who: Colonist) = people.personOf(who)!!.calledAway
     private fun seconds(count: Int) = server.scheduler.performTicks(count * 20L)
     private fun inside(building: Building, who: Colonist) = bodyOf(who)?.at?.let(House(building, building.blueprint!!)::holds) == true
@@ -605,6 +636,76 @@ internal class ShelterTest {
             assertTrue(at.x < 96, "$at")
         }
         assertTrue(farthest > 6, "$farthest")
+    }
+
+    /** Somebody at a chest upstairs in a Sawmill, where a ladder leads. */
+    private fun upstairs(): Triple<Building, Colonist, Location> {
+        val mill = building("sawmill", -14, 16).let { old ->
+            storage.buildings -= old
+            old.copy(level = 3).also { storage.buildings += it }
+        }
+        for ((cell, part) in mill.blueprint!!.parts) {
+            val block = world.blockAt(mill.site.at(cell))
+            if (part.block.endsWith("_door")) block.setBlockData(Bukkit.createBlockData(mill.site.blockString(part)), false)
+            else block.type = Material.matchMaterial(part.block)!!
+        }
+        findsWays = true
+        begin()
+        val who = runner()
+        val chest = mill.site.at(mill.blueprint!!.parts.filter { (cell, part) -> part.block in setOf("chest", "barrel") && cell.y > 3 }.keys.minBy { it.y })
+        val place = shared.entrances.standFor(world, chest, mill, null, null)!!.place
+        val up = Location(world, place.x + 0.5, place.y.toDouble(), place.z + 0.5)
+        bodyOf(who)!!.putAt(up)
+        return Triple(mill, who, up)
+    }
+
+    /** Out by the ladder and the door, without being put anywhere. */
+    private fun assertComesDown(house: Building, who: Colonist) {
+        val puts = bodyOf(who)!!.puts
+        val out = Location(world, 0.5, 70.0, 8.5)
+        people.personOf(who)!!.body!!.walkTo(out)
+        until("he is down and out") { bodyOf(who)!!.at!!.distance(out) < 1.0 }
+        assertEquals(puts, bodyOf(who)!!.puts)
+        seconds(3)
+        assertFalse(isOpen(house))
+    }
+
+    @Test
+    fun `who is upstairs when it begins to rain is not put anywhere, and comes down by the ladder afterwards`() {
+        val (house, who, up) = upstairs()
+        weather(rain = true)
+        until("he stays inside because of the rain") { whyOf(who) == WET }
+        val puts = bodyOf(who)!!.puts
+        repeat(20) {
+            seconds(1)
+            assertTrue(inside(house, who))
+        }
+        assertEquals(puts, bodyOf(who)!!.puts)
+        assertFalse(isOpen(house))
+        weather(rain = false)
+        until("it is over", 300) { whyOf(who) == null }
+        seconds(40)
+        assertFalse(isOpen(house), "nobody goes out, and the door stands open")
+        bodyOf(who)!!.putAt(up)
+        assertComesDown(house, who)
+    }
+
+    @Test
+    fun `who is upstairs when a monster comes stays in the house, is not put anywhere, and comes down by the ladder afterwards`() {
+        val (house, who, up) = upstairs()
+        val door = House(house, house.blueprint!!).beforeDoor(world)!!
+        val foe = Foe(door.x, door.z - 2)
+        val puts = bodyOf(who)!!.puts
+        repeat(30) {
+            seconds(1)
+            assertTrue(inside(house, who), "${bodyOf(who)!!.at}")
+            assertFalse(isOpen(house))
+        }
+        assertEquals(puts, bodyOf(who)!!.puts)
+        foe.remove()
+        until("it is over", 300) { whyOf(who) == null }
+        bodyOf(who)!!.putAt(up)
+        assertComesDown(house, who)
     }
 
     @Test

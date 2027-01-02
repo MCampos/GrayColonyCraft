@@ -81,7 +81,10 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         val body = at.personOf()?.body ?: return
         val here = body.location?.takeIf { it.world.key.toString() == at.building.corner.world } ?: return
         val shaft = shaftIn(here.world)
-        if (shaft.holds(here)) body.putAt(shaft.onRim())
+        if (shaft.holds(here) || shaft.isOnDoorstep(here)) {
+            body.putAt(shaft.onRim())
+            at.entrances?.isThrough(body)
+        }
     }
 
     /** Nobody finds a way up a ladder: it climbs out first. */
@@ -170,17 +173,32 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
     }
 
     override fun entersShaft(world: World, shaft: Shaft) {
-        if (!isAtRim(world, shaft)) return
+        val isOnDoorstep = at.personOf()?.body?.location?.let(shaft::isOnDoorstep) == true
+        if (!isOnDoorstep && !isAtRim(world, shaft)) return
         checkFlood(shaft)
-        at.personOf()?.body?.putAt(shaft.onLadder(0.0))
+        val body = at.personOf()?.body ?: return
+        val here = body.location ?: return
+        // Over a gate that redstone moves it steps.
+        if (at.entrances?.opens(shaft.gate, body) != true) return body.putAt(shaft.onLadder(0.0))
+        if (!glides(body, here, shaft.doorstep, 2)) return
+        nears(body, here, shaft.onLadder(0.0))
+        at.entrances?.isThrough(body)
     }
 
     /** True: it is not in the shaft. */
     private fun comesUp(world: World, shaft: Shaft): Boolean {
         val body = at.personOf()?.body ?: return true
-        if (body.location?.let(shaft::holds) != true) return true
+        val here = body.location ?: return true
+        val isOnDoorstep = shaft.isOnDoorstep(here)
+        if (!isOnDoorstep && !shaft.holds(here)) return true
         isAt(world, shaft.ladder(0).position()) { null }
-        if (climbs(shaft, 0)) body.putAt(shaft.onRim())
+        // On its way up from the first ladder to the height of the gate it does not climb down again.
+        val top = shaft.onLadder(0.0)
+        val isOnTop = !isOnDoorstep && here.y > top.y - 0.1 && here.blockX == top.blockX && here.blockZ == top.blockZ
+        if (!isOnDoorstep && !isOnTop && !climbs(shaft, 0)) return false
+        if (at.entrances?.opens(shaft.gate, body) != true) body.putAt(shaft.onRim())
+        else if (!isOnDoorstep) nears(body, body.location ?: return true, top.apply { y = shaft.rim.y.toDouble() })
+        else if (glides(body, here, shaft.doorstep, 0) || body.location?.let(shaft::isOnDoorstep) == false) at.entrances?.isThrough(body)
         return false
     }
 

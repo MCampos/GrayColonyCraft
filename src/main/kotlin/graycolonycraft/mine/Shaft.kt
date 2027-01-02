@@ -32,6 +32,7 @@ import org.bukkit.event.block.BlockPistonRetractEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.util.Vector
+import kotlin.math.abs
 
 /** What the miner digs away. Whatever else is in the shaft stays: somebody may have put it there. */
 private val rock: Set<Material> = setOf(
@@ -252,6 +253,18 @@ internal class Shaft(val world: World, val site: Site, private val mines: () -> 
     /** Before the gate. */
     val rim: BlockPosition = site.at(RIM)
     fun onRim(): Location = middle(rim)
+
+    /** The gate, and the way through it: from before it to over the first ladder. */
+    val gate: Block = at(Cell(RIM.x, RIM.y, RIM.z + 1))
+    val doorstep: List<Block> = listOf(at(RIM), gate, at(Cell(RIM.x, RIM.y, RIM.z + 2)))
+
+    /** Whether [place] is on the way from there through the gate, or over the ladder, where nobody can stay. */
+    fun isOnDoorstep(place: Location): Boolean {
+        if (place.world != world || holds(place) || abs(place.y - rim.y) > 0.9) return false
+        val (x, z) = gate.x - rim.x to gate.z - rim.z
+        val (right, back) = place.x - rim.x - 0.5 to place.z - rim.z - 0.5
+        return right * x + back * z in 0.1..2.5 && abs(right * z) + abs(back * x) < 0.4
+    }
 
     private fun middle(place: BlockPosition) = Location(world, place.x + 0.5, place.y.toDouble(), place.z + 0.5).apply {
         val back = site.look.turnedTo(Side.TOWARDS)
