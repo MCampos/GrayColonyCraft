@@ -15,10 +15,15 @@ import org.bukkit.Material
 import org.bukkit.World
 
 /** What somebody makes just now: [recipe] so many [times] more, each time out of [takes]. Its word for it is [promise]. So much of [takes] others [lacked] when it began. */
-internal class Task(val recipe: Recipe, val takes: Map<Material, Int>, var times: Int, val promise: Promise, val lacked: Map<Material, Int>) {
+internal class Task(
+    val recipe: Recipe,
+    val takes: Map<Material, Int>,
+    var times: Int,
+    val promise: Promise,
+    val lacked: Map<Material, Int>,
     /** What it is made for, and so how much of [takes] is left to others. */
-    val purpose: Purpose = if (promise.isForStore) Purpose.STORE else Purpose.NEED
-
+    val purpose: Purpose = if (promise.isForStore) Purpose.STORE else Purpose.NEED,
+) {
     /** Nothing more is made. What is in the hands goes into the chest. */
     var isOver = false
 }
@@ -42,6 +47,11 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
 
     /** What it is at. */
     var task: Task? = null
+
+    /** How much of something in the [hands] is only there to be burnt. It may be of the same kind as what is made, or as what that is made of, and counts as neither. */
+    var toBurn: (Material) -> Int = { 0 }
+
+    private fun inHands(type: Material) = hands.count(type) - toBurn(type)
 
     private var next: Choice? = null
 
@@ -204,7 +214,7 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
     /** What the task needs and is in a chest yet. While its word is on, that stays in the hut. */
     fun stillToFetch(type: Material): Int {
         val now = task?.takeIf { !it.isOver && shared.wanted.isOn(it.promise) } ?: return 0
-        return maxOf(0, (now.takes[type] ?: 0) * now.times - hands.count(type))
+        return maxOf(0, (now.takes[type] ?: 0) * now.times - inHands(type))
     }
 
     /**
@@ -213,7 +223,7 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
      */
     fun timesLeft(task: Task, inTheMaking: Int): Int? {
         if (!isItsTurn()) return null
-        val wanted = shared.wanted.stillWanted(task.promise) - hands.count(task.recipe.product) - inTheMaking
+        val wanted = shared.wanted.stillWanted(task.promise) - inHands(task.recipe.product) - inTheMaking
         return if (wanted <= 0 || !shared.wanted.goesOn(task.promise)) 0 else minOf(task.times, task.recipe.timesFor(wanted))
     }
 
@@ -223,9 +233,9 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
      */
     fun putAway(deliver: () -> Boolean): Boolean {
         val now = task ?: return deliver()
-        val before = hands.count(now.recipe.product)
+        val before = inHands(now.recipe.product)
         val isEmpty = deliver()
-        shared.wanted.haveCome(now.promise, before - hands.count(now.recipe.product))
+        shared.wanted.haveCome(now.promise, before - inHands(now.recipe.product))
         if (isEmpty) {
             shared.wanted.end(now.promise)
             task = null

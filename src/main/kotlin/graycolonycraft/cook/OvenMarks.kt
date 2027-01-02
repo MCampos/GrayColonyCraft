@@ -63,6 +63,8 @@ internal object OvenMarks : Listener {
     private fun gets(oven: Inventory, item: ItemStack?) {
         if (oven !is FurnaceInventory || item == null) return
         val isInUse = listOf(oven.smelting, oven.result).any { it?.isEmpty == false }
+        // From now on nobody can tell whose bucket lies in there.
+        if (item.type == Material.BUCKET || item.type == Material.LAVA_BUCKET) (oven.getHolder(false) as? Furnace)?.persistentDataContainer?.remove(LAVA)
         isHis(oven) { item.type in it.makes || (item.type.isFuel && !isInUse) }
     }
 

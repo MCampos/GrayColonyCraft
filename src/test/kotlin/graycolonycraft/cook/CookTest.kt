@@ -23,6 +23,7 @@ import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.FOODS
 import graycolonycraft.food.FoodFeature
+import graycolonycraft.fuel.Fuel
 import graycolonycraft.food.bitesFor
 import graycolonycraft.food.pantriesOf
 import graycolonycraft.npc.Population
@@ -425,6 +426,57 @@ internal class CookTest {
         ticks(400)
         assertEquals(1, ovens.sumOf { it.count(Material.CHARCOAL) })
         assertEquals(94, chest.count(Material.OAK_PLANKS))
+    }
+
+    private fun sets(fuel: Material, isOn: Boolean) = service.setIn(kitchen, "burns ${fuel.key}", if (isOn) 1 else 0) {}
+
+    private fun only(vararg fuels: Material) = Fuel.all.forEach { sets(it.type, it.type in fuels) }
+
+    @Test
+    fun `it burns what the owner has chosen, and nothing else`() {
+        chest.put(Material.BEEF, 8)
+        chest.put(Material.COAL, 8)
+        chest.put(Material.OAK_PLANKS, 128)
+        only(Material.STICK)
+        ticks(400)
+        assertEquals("the cook waits: there is nothing to burn", state)
+        assertEquals(emptyList<Request>(), cookhouse.requests(colony))
+        assertEquals(0, cookhouse.keeps(kitchen, Material.COAL))
+        chest.put(Material.STICK, 5)
+        ticks(400)
+        // Two sticks cook one piece: no more goes in than there is a fire for.
+        assertEquals(2 to 4, ovens.sumOf { it.count(Material.BEEF) } to ovens.sumOf { it.count(Material.STICK) })
+        assertEquals(8 to 128, chest.count(Material.COAL) to chest.count(Material.OAK_PLANKS))
+    }
+
+    @Test
+    fun `when nothing may burn the cook says so and asks for nothing, and for charcoal when coal may not burn`() {
+        chest.put(Material.BEEF, 8)
+        chest.put(Material.COAL, 8)
+        only()
+        ticks(400)
+        assertEquals("the cook waits: nothing may burn in the Cookhouse", state)
+        assertEquals(emptyList<Request>(), cookhouse.requests(colony))
+        sets(Material.CHARCOAL, true)
+        ticks(400)
+        assertEquals("charcoal" to "the Cookhouse, to burn charcoal", cookhouse.requests(colony).single().let { it.item to it.who })
+        sets(Material.COAL, true)
+        ticks(400)
+        assertEquals(8, ovens.sumOf { it.count(Material.BEEF) })
+    }
+
+    @Test
+    fun `the bucket of the lava that the cook burns comes back`() {
+        chest.put(Material.BEEF, 8)
+        chest.put(Material.LAVA_BUCKET, 1)
+        only(Material.LAVA_BUCKET)
+        ticks(400)
+        val oven = ovens.single { it.count(Material.LAVA_BUCKET) == 1 }
+        oven.fuel = ItemStack.of(Material.BUCKET)
+        oven.smelting = null
+        oven.result = ItemStack.of(Material.COOKED_BEEF, 8)
+        ticks(400)
+        assertEquals(listOf(1, 8, 0), listOf(Material.BUCKET, Material.COOKED_BEEF).map { barrel.count(it) } + ovens.sumOf { it.count(Material.BUCKET) })
     }
 
     @Test

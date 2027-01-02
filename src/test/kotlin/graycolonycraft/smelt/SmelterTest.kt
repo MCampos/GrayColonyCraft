@@ -25,6 +25,7 @@ import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.item
+import graycolonycraft.fuel.Fuel
 import graycolonycraft.npc.Population
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
@@ -44,6 +45,9 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.EnumSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.entity.PlayerMock
@@ -99,6 +103,9 @@ internal class SmelterTest {
 
     /** How far each oven is with the thing that it smelts, in ticks. */
     private val done = HashMap<BlockPosition, Int>()
+
+    /** What the ovens have burnt. */
+    private val burnt = HashMap<Material, Int>()
 
     /** The most that burnt at the same time. */
     private var together = 0
@@ -185,8 +192,10 @@ internal class SmelterTest {
             val raw = oven.inventory.smelting?.takeUnless { it.isEmpty }
             val fuel = oven.inventory.fuel?.takeUnless { it.isEmpty }
             if (oven.burnTime <= 0 && raw != null && fuel != null) {
-                oven.burnTime = if (isBlast) 800 else 1600
-                oven.inventory.fuel = if (fuel.amount > 1) fuel.asQuantity(fuel.amount - 1) else null
+                val ticks = fuel.type.asItemType()!!.burnDuration
+                burnt.merge(fuel.type, 1, Int::plus)
+                oven.burnTime = (if (isBlast) ticks / 2 else ticks).toShort()
+                oven.inventory.fuel = if (fuel.type == Material.LAVA_BUCKET) ItemStack.of(Material.BUCKET) else if (fuel.amount > 1) fuel.asQuantity(fuel.amount - 1) else null
             }
             if (oven.burnTime <= 0) continue
             oven.burnTime = (oven.burnTime - 1).toShort()
@@ -488,11 +497,8 @@ internal class SmelterTest {
     }
 
     @Test
-    fun `but not while the cook asks, and charcoal in it not for charcoal`() {
+    fun `but not while the cook asks`() {
         leavesInOven(Material.CHARCOAL)
-        asked = listOf(Material.CHARCOAL to 8)
-        ticks(1500)
-        assertEquals(listOf(8, 0, 1), listOf(all(Material.OAK_LOG), all(Material.CHARCOAL), inOvens(Material.CHARCOAL)), state)
         cookAsks = true
         asked = listOf(Material.IRON_INGOT to 8)
         ticks(1500)
@@ -501,26 +507,247 @@ internal class SmelterTest {
         until("the iron is there", 5000) { all(Material.IRON_INGOT) == 8 }
     }
 
-    @Test
-    fun `charcoal that is there does not burn for more charcoal`() {
-        inventoryOf(house).put(Material.OAK_LOG, 30)
-        inventoryOf(house).put(Material.CHARCOAL, 3)
-        asked = listOf(Material.CHARCOAL to 19)
+    // ---- What burns
+
+    private fun sets(fuel: Material, isOn: Boolean) = service.setIn(forge, "burns ${fuel.key}", if (isOn) 1 else 0) {}
+
+    /** Only these may burn. */
+    private fun only(vararg fuels: Material) = Fuel.all.forEach { sets(it.type, it.type in fuels) }
+
+    private fun noWood() = Fuel.all.filter { it.isWood }.forEach { sets(it.type, false) }
+
+    /** Charcoal is made out of oak logs: each log is charcoal, burnt, or still there, and each charcoal too. */
+    private fun addsCharcoal(logs: Int, had: Int) {
+        val made = logs - all(Material.OAK_LOG) - (burnt[Material.OAK_LOG] ?: 0)
+        assertEquals(had + made - (burnt[Material.CHARCOAL] ?: 0), all(Material.CHARCOAL), "$made made, burnt $burnt")
+        assertEquals(0, ovens.sumOf { at -> oven(at).inventory.contents.filterNotNull().filterNot { it.isEmpty }.sumOf { it.amount } }, "in the ovens")
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [2, 3, 5, 8, 20])
+    fun `with charcoal alone the number that is kept in store is reached, also when one is lacking, and then it rests`(number: Int) {
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:charcoal" to number)
+        inventoryOf(house).put(Material.OAK_LOG, 60)
+        inventoryOf(house).put(Material.CHARCOAL, number - 1)
         begin("charcoal")
-        until("it says why", 1200) { "nothing to burn" in state }
-        ticks(1500)
-        assertEquals(listOf(30, 3), listOf(all(Material.OAK_LOG), all(Material.CHARCOAL)))
+        noWood()
+        until("the number is there", 6000) { all(Material.CHARCOAL) == number }
+        rests()
+        addsCharcoal(60, number - 1)
+        assertEquals(listOf(number, 58, mapOf(Material.CHARCOAL to 1)), listOf(all(Material.CHARCOAL), all(Material.OAK_LOG), burnt))
     }
 
     @Test
-    fun `charcoal that it has just made does not burn for the rest of the order`() {
-        inventoryOf(house).put(Material.OAK_LOG, 16)
+    fun `a small store of charcoal grows out of itself, with each piece counted`() {
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:charcoal" to 30)
+        inventoryOf(house).put(Material.OAK_LOG, 64)
+        inventoryOf(house).put(Material.CHARCOAL, 1)
+        begin("charcoal")
+        noWood()
+        until("the number is there", 20000) { all(Material.CHARCOAL) >= 30 }
+        rests()
+        addsCharcoal(64, 1)
+        assertEquals(30, all(Material.CHARCOAL))
+    }
+
+    @Test
+    fun `with a single log nothing burns for nothing`() {
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:charcoal" to 8)
+        inventoryOf(house).put(Material.OAK_LOG, 1)
+        inventoryOf(house).put(Material.CHARCOAL, 4)
+        begin("charcoal")
+        noWood()
+        ticks(4000)
+        // It looks again now and then.
+        until("all is at home", 400) { listOf(all(Material.OAK_LOG), all(Material.CHARCOAL)) == listOf(1, 4) }
+        assertEquals(emptyMap<Material, Int>(), burnt)
+    }
+
+    @Test
+    fun `coal burns before charcoal, and wood only without both`() {
+        inventoryOf(house).put(Material.OAK_LOG, 64)
         inventoryOf(house).put(Material.COAL, 1)
         asked = listOf(Material.CHARCOAL to 16)
         begin("charcoal")
-        until("what the coal does is made", 5000) { all(Material.CHARCOAL) == 8 }
-        ticks(3000)
-        assertEquals(listOf(8, 8, 0), listOf(all(Material.OAK_LOG), all(Material.CHARCOAL), all(Material.COAL)), state)
+        until("all is there", 12000) { all(Material.CHARCOAL) >= 16 }
+        rests()
+        addsCharcoal(64, 0)
+        assertEquals(1, burnt[Material.COAL])
+        assertTrue((burnt[Material.OAK_LOG] ?: 0) >= 6, "$burnt")
+        assertEquals(16, all(Material.CHARCOAL))
+    }
+
+    @Test
+    fun `wood burns for charcoal alone, as long as the owner says nothing else`() {
+        inventoryOf(house).put(Material.OAK_PLANKS, 30)
+        inventoryOf(house).put(Material.RAW_IRON, 8)
+        asked = listOf(Material.IRON_INGOT to 8)
+        begin("iron_ingot")
+        ticks(1500)
+        assertEquals(30 to 0, all(Material.OAK_PLANKS) to all(Material.IRON_INGOT))
+        sets(Material.OAK_PLANKS, true)
+        until("the iron is there", 6000) { all(Material.IRON_INGOT) == 8 }
+        rests()
+        assertEquals(30 - 6, all(Material.OAK_PLANKS))
+    }
+
+    @Test
+    fun `wood that somebody waits for, that is kept in store, and the last saplings do not burn`() {
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:oak_planks" to 20)
+        with(inventoryOf(house)) { put(Material.OAK_PLANKS, 30); put(Material.OAK_SAPLING, 18); put(Material.RAW_IRON, 8) }
+        inventoryOf(hut)
+        asked = listOf(Material.IRON_INGOT to 8, Material.OAK_PLANKS to 10)
+        begin("iron_ingot")
+        only(Material.OAK_PLANKS, Material.OAK_SAPLING)
+        ticks(4000)
+        assertEquals(listOf(30, 16, 1), listOf(Material.OAK_PLANKS, Material.OAK_SAPLING, Material.IRON_INGOT).map(::all), "$state $burnt")
+    }
+
+    @Test
+    fun `what somebody has given a name does not burn`() {
+        inventoryOf(house).put(Material.RAW_IRON, 8)
+        inventoryOf(house).addItem(ItemStack.of(Material.COAL).apply { editMeta { it.customName(net.kyori.adventure.text.Component.text("Mine")) } })
+        asked = listOf(Material.IRON_INGOT to 8)
+        begin("iron_ingot")
+        ticks(1500)
+        assertEquals(1 to 0, all(Material.COAL) to all(Material.IRON_INGOT))
+    }
+
+    /** With only this to burn, and one oven. */
+    @ParameterizedTest
+    @EnumSource(
+        value = Material::class,
+        names = ["COAL", "CHARCOAL", "BAMBOO", "WHITE_CARPET", "STICK", "WHITE_WOOL", "OAK_SLAB", "OAK_SIGN", "OAK_PLANKS", "BIRCH_LOG", "OAK_BOAT", "BLAZE_ROD", "DRIED_KELP_BLOCK", "COAL_BLOCK", "LAVA_BUCKET"],
+    )
+    fun `each kind of fuel smelts what it is worth, and nothing is lost`(type: Material) {
+        val fuel = Fuel.all.single { it.type == type }
+        val had = minOf(fuel.piecesFor(10) + 3, 27 * type.maxStackSize)
+        chestsOf(house).first().put(Material.RAW_IRON, 20)
+        for (one in 1..had) assertTrue(chestsOf(house).any { it.addItem(ItemStack.of(type)).isEmpty() })
+        asked = listOf(Material.IRON_INGOT to 10)
+        begin("iron_ingot")
+        only(type)
+        until("the iron is there", 12000) { all(Material.IRON_INGOT) == 10 }
+        rests()
+        assertEquals(10, all(Material.RAW_IRON))
+        assertEquals(had - burnt.getValue(type), all(type) + inOvens(type), "$burnt")
+        assertEquals(setOf(type), burnt.keys)
+        assertTrue(burnt.getValue(type) <= fuel.piecesFor(10) + 2, "$burnt")
+        if (type == Material.LAVA_BUCKET) assertEquals(1, all(Material.BUCKET))
+    }
+
+    @Test
+    fun `when one kind runs out the next one goes on`() {
+        with(inventoryOf(house)) { put(Material.RAW_IRON, 20); put(Material.COAL, 1); put(Material.STICK, 5); put(Material.OAK_PLANKS, 20) }
+        asked = listOf(Material.IRON_INGOT to 16)
+        begin("iron_ingot")
+        only(Material.COAL, Material.STICK, Material.OAK_PLANKS)
+        until("the iron is there", 16000) { all(Material.IRON_INGOT) == 16 }
+        rests()
+        assertEquals(setOf(Material.COAL, Material.STICK, Material.OAK_PLANKS), burnt.keys)
+        assertEquals(4, all(Material.RAW_IRON))
+        for ((type, had) in mapOf(Material.COAL to 1, Material.STICK to 5, Material.OAK_PLANKS to 20)) assertEquals(had - burnt.getValue(type), all(type) + inOvens(type), "$type")
+    }
+
+    @Test
+    fun `when nothing may burn it says so and asks for nothing, and goes on when something may`() {
+        inventoryOf(house).put(Material.RAW_IRON, 8)
+        inventoryOf(house).put(Material.COAL, 1)
+        asked = listOf(Material.IRON_INGOT to 8)
+        begin("iron_ingot")
+        only()
+        ticks(1500)
+        assertTrue("nothing may burn" in state, state)
+        assertEquals(1, messages().count { "nothing may burn to make iron ingots. Choose what may burn at the sign of the Smeltery, under \"Fuel\"" in it })
+        assertEquals(emptyList<String>(), smeltery.requests(colony).map { it.item })
+        assertEquals(0, smeltery.keeps(forge, Material.COAL))
+        sets(Material.COAL, true)
+        until("the iron is there", 5000) { all(Material.IRON_INGOT) == 8 }
+    }
+
+    @Test
+    fun `it asks for charcoal when coal may not burn, and says what may`() {
+        inventoryOf(house).put(Material.RAW_IRON, 8)
+        inventoryOf(house).put(Material.COAL, 5)
+        asked = listOf(Material.IRON_INGOT to 8)
+        begin("iron_ingot")
+        sets(Material.COAL, false)
+        ticks(1500)
+        assertEquals(listOf("charcoal" to "the Smeltery, to burn charcoal"), smeltery.requests(colony).map { it.item to it.who })
+        assertTrue(messages().any { "Charcoal will do" in it })
+        assertEquals(5, all(Material.COAL))
+    }
+
+    @Test
+    fun `what burns when it is switched off burns on, and nothing more of it goes in`() {
+        inventoryOf(house).put(Material.RAW_IRON, 40)
+        inventoryOf(house).put(Material.COAL, 8)
+        asked = listOf(Material.IRON_INGOT to 16)
+        begin("iron_ingot")
+        until("it burns", 1200) { inOvens(Material.IRON_INGOT) == 2 }
+        only()
+        asked = listOf(Material.IRON_INGOT to 32)
+        ticks(8000)
+        adds(Material.RAW_IRON, 40, Material.IRON_INGOT, 16, 8, 2)
+        assertTrue("nothing may burn" in state, state)
+    }
+
+    @Test
+    fun `fuel in its hands goes home when it is switched off`() {
+        inventoryOf(house).put(Material.RAW_IRON, 8)
+        inventoryOf(house).put(Material.COAL, 1)
+        asked = listOf(Material.IRON_INGOT to 8)
+        begin("iron_ingot")
+        until("it has the coal", 1200) { all(Material.COAL) == 0 }
+        only()
+        ticks(1500)
+        adds(Material.RAW_IRON, 8, Material.IRON_INGOT, 0, 1, 0)
+    }
+
+    /** Charcoal burns for charcoal, and in the middle of it something happens. */
+    private fun midway(happens: () -> Unit, isTime: () -> Boolean) {
+        inventoryOf(house).put(Material.OAK_LOG, 64)
+        inventoryOf(house).put(Material.CHARCOAL, 20)
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:charcoal" to 36)
+        begin("charcoal")
+        noWood()
+        until("it is time", 3000, isTime)
+        happens()
+        rests()
+        addsCharcoal(64, 20)
+    }
+
+    private val hasFuel get() = all(Material.CHARCOAL) < 20 && all(Material.OAK_LOG) == 64
+
+    @Test
+    fun `after a stop with charcoal to burn in its hands all of it is there`() = midway({ ends(); runs() }) { hasFuel }
+
+    @Test
+    fun `after a stop while charcoal burns for charcoal all of it is there`() {
+        midway({ ends(); runs() }) { inOvens(Material.CHARCOAL) > 3 }
+        assertEquals(36, all(Material.CHARCOAL))
+    }
+
+    @Test
+    fun `when nobody wants the charcoal any more, what it has to burn goes home`() = midway({ storage.minimumStock.clear(); again() }) { hasFuel }
+
+    private fun again() {
+        ends()
+        service.close()
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger)
+        stores = Stores(service)
+        runs()
+    }
+
+    @Test
+    fun `when its chest is full charcoal that was made and charcoal to burn stay apart in its hands`() {
+        val full = { chestsOf(forge).forEach { chest -> repeat(chest.size) { chest.setItem(it, ItemStack.of(Material.DIRT, 64)) } } }
+        midway({
+            full()
+            ticks(6000)
+            chestsOf(forge).forEach { it.clear() }
+        }) { inOvens(Material.OAK_LOG) > 0 }
+        assertEquals(36, all(Material.CHARCOAL))
     }
 
     @Test
@@ -540,7 +767,7 @@ internal class SmelterTest {
     }
 
     @Test
-    fun `charcoal is made with coal only, and what it holds is not burnt`() {
+    fun `with coal there no charcoal burns for charcoal`() {
         inventoryOf(house).put(Material.OAK_LOG, 30)
         inventoryOf(house).put(Material.COAL, 3)
         asked = listOf(Material.CHARCOAL to 16)

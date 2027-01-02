@@ -36,6 +36,8 @@ internal fun recipesTitle(building: String) = titleWith(building, "recipes")
 
 internal fun materialTitle(building: String) = titleWith(building, "material")
 
+internal fun fuelTitle(building: String) = titleWith(building, "fuel")
+
 private fun titleWith(building: String, what: String): String = "$building: $what".takeIf { widthOf(it) <= TITLE_PIXELS } ?: "${shortened(building)}: $what"
 
 /** The arrow of a window with so many [pages], of which it shows the one with the index [page]: a click [turn]s to the next one, and behind the last to the first. */

@@ -118,14 +118,15 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
 
     private fun waits(reason: String, brief: String? = null): Nothing = throw Waits(reason, brief = brief).also { idle = it }
 
-    /** Fetches [each] of [type] for every time. When less of it is free now, it makes fewer. */
-    protected fun get(world: World, task: Task, type: Material, each: Int) {
+    /** Fetches [each] of [type] for every time. When less of it is free now, it makes fewer. So many [others] of it in its hands are for something else. */
+    protected fun get(world: World, task: Task, type: Material, each: Int, others: Int = 0) {
         doing = "the ${at.title} fetches ${type.many}"
         source?.let { if (!isAt(world, it)) return }
         // What is free there is worked out over all orders: once when it sets off, and once when it takes.
         if (!desk.isItsTurn()) return staysInLine()
         val chests = shared.goods.toUseUp(world, at.building, task.purpose)?.from ?: return
-        val left = each * task.times - hands.count(type)
+        val has = hands.count(type) - others
+        val left = each * task.times - has
         val place = chests.find { it.count(type.item) > 0 }
         // For the minimum stock a courier brings no more than may be used up for it, or he would take this below its own number.
         val toBring = if (task.purpose == Purpose.NEED) left else minOf(
@@ -137,7 +138,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         }
         val there = chests.sumOf { it.count(type.item) }
         if (there < left) {
-            task.times = (hands.count(type) + there) / each
+            task.times = (has + there) / each
             if (task.times == 0) task.isOver = true
             return
         }

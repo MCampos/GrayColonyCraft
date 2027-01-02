@@ -5,8 +5,9 @@ import graycolonycraft.building.Hands
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.colony.BlockPosition
-import graycolonycraft.cook.FIRE
+import graycolonycraft.cook.Oven
 import graycolonycraft.food.item
+import graycolonycraft.fuel.Fuel
 import org.bukkit.Material
 import org.bukkit.World
 import org.bukkit.inventory.ItemStack
@@ -14,12 +15,16 @@ import org.bukkit.inventory.ItemStack
 /** What goes on in an oven. [COLD]: something lies in it, and nothing burns or will burn. */
 internal enum class Fire { EMPTY, BURNS, DONE, COLD }
 
-/** An oven of the smelter at one moment: [count] of [product] are in it, done or in the making. With [mayLoad] something new may go in. [fuel] lies in it. */
+/** An oven of the smelter at one moment: [count] of [product] are in it, done or in the making. With [mayLoad] something new may go in. [fuel] lies in it, or an empty [hasBucket]. */
 internal class Seen(
     val place: BlockPosition, val fire: Fire, val product: Material?, val count: Int, val isBlast: Boolean, val mayLoad: Boolean, private val fuel: ItemStack?,
+    val hasBucket: Boolean,
 ) {
-    /** How much of its fuel may burn to make [what]: charcoal not for charcoal. */
-    fun fuelTo(what: Material): Int = fuel?.takeIf { it.type in FIRE && it.type != what }?.amount ?: 0
+    /** How many things its fuel smelts, when that is one of those that [may] burn. */
+    fun makes(may: List<Fuel>): Int = fuel?.let { there -> may.find { it.type == there.type }?.makes(there.amount) } ?: 0
+
+    /** What of [may] lies in it and is enough for one thing at least. */
+    fun fuelOf(may: List<Fuel>): Fuel? = fuel?.let { there -> may.find { it.type == there.type && it.makes(there.amount) > 0 } }
 }
 
 /** All ovens of the hut at one moment. [others] are in use by somebody else. [gone] is what somebody has taken out of them since the last look. */
@@ -32,8 +37,36 @@ internal class Kitchen(val ovens: List<Seen>, val others: Int, val gone: Map<Mat
  * The ovens of one Smeltery, and the only place where its worker puts something into them or takes it out. Each call looks at the block anew, moves real items
  * between the oven and the [hands] in one go, and does nothing when the oven is not as it should be. What is in an oven is saved with it and marked there, so
  * it is found again after a stop. Only what somebody has taken out is known by memory. Loads no chunk. Server thread only.
+ *
+ * What burns can be of the same kind as what is made, as charcoal is, or as what goes in, as logs are. So it is counted apart from that: [toBurn] is what of the
+ * hands was fetched to burn, and only that burns. After a stop nobody knows that any more, and need not: then all goes home that is in the hands.
  */
-internal class Ovens(private val hands: Hands, private val hut: () -> Building, private val now: () -> Int) {
+internal class Ovens(
+    private val hands: Hands,
+    private val hut: () -> Building,
+    private val now: () -> Int,
+    /** What may burn to make something, the first before the others. */
+    private val mayBurn: (Material) -> List<Fuel>,
+) {
+    private val forFire = HashMap<Material, Int>()
+
+    /** How much of [type] in the hands is there to be burnt. */
+    fun toBurn(type: Material): Int = minOf(forFire[type] ?: 0, hands.count(type))
+
+    /** So many more of [type] have come into the hands to be burnt, or fewer when some have gone. */
+    fun hasToBurn(type: Material, more: Int) {
+        forFire[type] = toBurn(type) + more
+    }
+
+    /** The hands are empty. */
+    fun hasNothingToBurn() = forFire.clear()
+
+    /** How many things that smelts which is in the hands to be burnt, for what [may] burn. */
+    fun makes(may: List<Fuel>): Int = may.sumOf { it.makes(toBurn(it.type)) }
+
+    /** What of [may] is in the hands to be burnt and is enough for one thing at least. */
+    fun fuelOf(may: List<Fuel>): Fuel? = may.find { it.makes(toBurn(it.type)) > 0 }
+
     /** What should be in each. */
     private val inThem = HashMap<BlockPosition, Things>()
 
@@ -73,54 +106,54 @@ internal class Ovens(private val hands: Hands, private val hut: () -> Building, 
                 oven.burns || oven.fuel != null -> Fire.BURNS
                 else -> Fire.COLD
             }
-            Seen(place, fire, product, count, world.blockAt(place).type == Material.BLAST_FURNACE, fire == Fire.EMPTY && place !in leftAlone, oven.fuel)
+            Seen(place, fire, product, count, world.blockAt(place).type == Material.BLAST_FURNACE, fire == Fire.EMPTY && place !in leftAlone, oven.fuel, oven.bucket != null)
         }
         return Kitchen(seen, others, gone)
     }
 
     /**
-     * Puts [count] of [raw] out of the hands into the empty oven at [place], with the coal for it. Fewer when the coal or the things in the hands are not enough:
-     * nothing is to lie in a cold oven. The answer is how many. What is made does not burn for more of it: charcoal left in there comes into the hands.
+     * Puts [count] of [raw] out of the hands into the empty oven at [place], with the fuel for it. Fewer when the fuel or the things in the hands are not enough:
+     * nothing is to lie in a cold oven. The answer is how many. Fuel that lies there is used first. When it may not burn or is too little, it comes into the hands.
      */
     fun load(world: World, place: BlockPosition, raw: Material, count: Int): Int {
         val oven = ovenAt(world, place)?.takeIf { it.isFree && place !in leftAlone } ?: return 0
         if (raw !in SMELTS.makes || raw !in IN_BLAST && world.blockAt(place).type == Material.BLAST_FURNACE) return 0
         val product = SMELTS.makes.getValue(raw)
-        val fire = FIRE - product
-        // In an empty oven that is its own, the fuel is its own too.
-        oven.fuel?.takeIf { it.type == product && fire.any { type -> hands.count(type) > 0 } }?.let {
-            oven.inventory.fuel = null
-            hands.addKnown(it.type, it.amount)
-        }
-        val there = oven.inventory.fuel?.takeUnless { it.isEmpty }
-        if (there?.type == product) return 0
-        val fuel = if (there == null) fire.find { hands.count(it) > 0 } else there.type.takeIf { it in FIRE }
-        val inOven = if (there != null && fuel != null) there.amount else 0
-        val most = minOf(count, hands.count(raw), raw.maxStackSize)
-        // What else somebody has put in to burn is taken as it is: when it is not enough, the oven is cold later.
-        val some = if (fuel == null) (if (there == null) 0 else most) else minOf(most, (inOven + hands.count(fuel)) * A_COAL)
+        val may = mayBurn(product)
+        val there = oven.fuel
+        fun most(fuel: Fuel) = minOf(fuel.type.maxStackSize, toBurn(fuel.type) + if (there?.type == fuel.type) there.amount else 0)
+        val fuel = (may.filter { it.type == there?.type } + may).find { it.makes(most(it)) > 0 } ?: return 0
+        // What is there to be burnt does not go in to be smelted.
+        val some = listOf(count, hands.count(raw) - toBurn(raw), raw.maxStackSize, fuel.makes(most(fuel))).min()
         if (some <= 0) return 0
-        val more = if (fuel == null) 0 else maxOf(0, fuelFor(some) - inOven)
-        check(hands.take(raw, some) && (more == 0 || hands.take(fuel!!, more)))
+        check(hands.take(raw, some))
         // The mark first: without it the things would be somebody else's.
         oven.holds = raw.item
         oven.inventory.smelting = ItemStack.of(raw, some)
-        if (more > 0) oven.inventory.fuel = ItemStack.of(fuel!!, inOven + more)
+        val pieces = fuel.piecesFor(some)
+        if (there?.type != fuel.type || there.amount < pieces) putFuel(oven, fuel, pieces)
         remember(place, product, some)
         return some
     }
 
-    /** Puts coal out of the hands into the cold oven at [place]. False: it is not cold any more, or there is none in the hands. */
+    private fun putFuel(oven: Oven, fuel: Fuel, pieces: Int) {
+        val there = oven.inventory.fuel?.takeUnless { it.isEmpty }
+        val before = forFire.keys.associateWith(::toBurn)
+        check(oven.putFuel(hands, fuel.type, pieces))
+        forFire.putAll(before)
+        there?.let { forFire.merge(it.type, it.amount, Int::plus) }
+        forFire.merge(fuel.type, -pieces, Int::plus)
+    }
+
+    /** Puts fuel out of the hands into the cold oven at [place]. False: it is not cold any more, or there is none in the hands. */
     fun light(world: World, place: BlockPosition): Boolean {
         val oven = ovenAt(world, place)?.takeIf { it.raw != null && it.fuel == null && !it.burns } ?: return false
-        val fuel = (FIRE - SMELTS.makes[oven.raw!!.type]).find { it != null && hands.count(it) > 0 } ?: return false
-        val some = minOf(hands.count(fuel), fuelFor(oven.raw.amount))
-        check(hands.take(fuel, some))
-        oven.inventory.fuel = ItemStack.of(fuel, some)
+        val fuel = fuelOf(mayBurn(SMELTS.makes.getValue(oven.raw!!.type))) ?: return false
+        putFuel(oven, fuel, minOf(toBurn(fuel.type), fuel.type.maxStackSize, fuel.piecesFor(oven.raw.amount)))
         return true
     }
 
-    /** Takes what is done into the hands, and [alsoRaw] what is not, when nothing burns under it. The answer is how many pieces were done. */
+    /** Takes what is done into the hands, with an empty bucket, and [alsoRaw] what is not, when nothing burns under it. The answer is how many pieces were done. */
     fun empty(world: World, place: BlockPosition, alsoRaw: Boolean = false): Int {
         val oven = ovenAt(world, place) ?: return 0
         val raw = oven.raw
@@ -128,6 +161,7 @@ internal class Ovens(private val hands: Hands, private val hut: () -> Building, 
         val done = oven.done
         if (done != null) oven.inventory.result = null
         if (takesRaw) oven.inventory.smelting = null
+        oven.takeBucket(hands)
         // The colony has had both before, as raw things.
         done?.let { hands.addKnown(it.type, it.amount) }
         if (takesRaw) hands.addKnown(raw.type, raw.amount)
@@ -145,14 +179,8 @@ internal class Ovens(private val hands: Hands, private val hut: () -> Building, 
     private fun ovenAt(world: World, place: BlockPosition) = if (place in placesIn(world)) SMELTS.ovenAt(world, place) else null
 
     companion object {
-        /** So many things one coal smelts, in every oven. */
-        const val A_COAL = 8
-
         /** In ticks. */
         const val LEFT_FOR = 10 * 60 * 20
         private val KINDS = setOf(Material.FURNACE, Material.BLAST_FURNACE)
-
-        /** How many coal it takes for [count] things. */
-        fun fuelFor(count: Int): Int = (count + A_COAL - 1) / A_COAL
     }
 }
