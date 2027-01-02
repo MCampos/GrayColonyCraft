@@ -167,13 +167,13 @@ internal class OverlandSearch(
     }
 }
 
-private fun between(x: Int, z: Int): Double = max(abs(x), abs(z)) + (sqrt(2.0) - 1) * min(abs(x), abs(z))
+internal fun between(x: Int, z: Int): Double = max(abs(x), abs(z)) + (sqrt(2.0) - 1) * min(abs(x), abs(z))
 
 private fun around(place: Location, range: Int) =
     (-range..range).flatMap { x -> (-range..range).map { z -> Column(place.blockX + x, place.blockZ + z) } }
 
 /** Nobody opens a door or a gate on the way, but one that stands open is a way. */
-private fun Block.letsThrough(): Boolean {
+internal fun Block.letsThrough(): Boolean {
     val type = type
     if (type.isAir) return true
     if (type == Material.WATER || type == Material.LAVA || Tag.FIRE.isTagged(type)) return false
@@ -182,10 +182,10 @@ private fun Block.letsThrough(): Boolean {
     return (Tag.DOORS.isTagged(type) || Tag.FENCE_GATES.isTagged(type)) && (blockData as? Openable)?.isOpen == true
 }
 
-private fun Material.carriesWalkers() =
+internal fun Material.carriesWalkers() =
     this != Material.MAGMA_BLOCK && (isOccluding || this == Material.DIRT_PATH || this == Material.FARMLAND || Tag.SLABS.isTagged(this) || Tag.STAIRS.isTagged(this))
 
-private val DIRECTIONS = (-1..1).flatMap { x -> (-1..1).map { z -> x to z } }.filter { it != 0 to 0 }
+internal val DIRECTIONS = (-1..1).flatMap { x -> (-1..1).map { z -> x to z } }.filter { it != 0 to 0 }
 
 /** So many places are looked at for one way at most. */
 private const val MOST_LOOKS = 6000

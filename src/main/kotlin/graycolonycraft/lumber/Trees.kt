@@ -5,6 +5,7 @@ import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.Tag
 import org.bukkit.World
+import org.bukkit.block.Beehive
 import org.bukkit.block.Block
 import org.bukkit.block.data.type.Leaves
 import org.bukkit.entity.Hanging
@@ -131,9 +132,10 @@ internal fun World.isLoadedAround(x: Int, z: Int, margin: Int): Boolean {
 
 /**
  * Judges the tree that the log [start] belongs to. Others may stand so close that their logs touch its own, see [Grove]. [belongs] says to whom a
- * single log belongs that must stay, or null. Everything [JUDGED] blocks around must be loaded.
+ * single log belongs that must stay, or null. With [cutsNests] a bee nest that grew there is no reason to stay. Everything [JUDGED] blocks around must be
+ * loaded.
  */
-internal fun judge(start: Block, belongs: (Block) -> String?): Judgement {
+internal fun judge(start: Block, cutsNests: Boolean = false, belongs: (Block) -> String?): Judgement {
     val kind = TreeKind.of(start.type) ?: return Judgement(setOf(start), null, "not a log of a tree")
     val grove = Grove(start)
     val trunk = grove.trunkOf(start) ?: return Judgement(setOf(start), null, NO_TRUNK)
@@ -145,7 +147,9 @@ internal fun judge(start: Block, belongs: (Block) -> String?): Judgement {
     if (!limbs.isKnown || grove.isTooLarge) return stays(TOO_LARGE)
     val floor = trunk.floor
     val trees = limbs.beside.flatMapTo(HashSet()) { grove.limbsOf(it).logs }
-    limbs.around.find { it !in trees && isForeign(it, floor) }?.let { return stays("${it.type.key.key} touches it") }
+    val (nests, others) = limbs.around.filter { it !in trees }.partition { cutsNests && it.type == Material.BEE_NEST }
+    nests.firstNotNullOfOrNull(belongs)?.let { return stays(it) }
+    others.find { isForeign(it, floor) }?.let { return stays("${it.type.key.key} touches it") }
     if (!trunk.isWhole) return stays(NO_TRUNK)
     if (!trunk.isAllThatStandsOf(logs)) return stays("it stands on the ground in more than one place")
     if (!kind.lie && !logs.all(Block::isUpright)) return stays("a log lies")
@@ -163,6 +167,7 @@ internal const val AT_LOGS = "it touches logs that may be part of a building"
 internal const val OUTSIDE = "it is not wholly inside the claim"
 internal const val TOO_CLOSE = "it is too close to the"
 internal const val PROTECTED = "something does not let it be felled"
+internal const val SHUT_NEST = "the bees cannot get out of its nest"
 internal const val NO_WAY = "there is no place to stand beside it"
 
 /** Why trees stay, for the owner: for one of them and for several. */
@@ -170,6 +175,7 @@ internal fun inPlainWords(why: String): Pair<String, String> = when {
     why == OUTSIDE -> "stands outside your border" to "stand outside your border"
     why.startsWith(TOO_CLOSE) -> "stands too close to a building" to "stand too close to a building"
     why.startsWith("bee_nest") -> "has a bee nest" to "have a bee nest"
+    why == SHUT_NEST -> "has a bee nest that is blocked" to "have a bee nest that is blocked"
     why == TOO_LARGE -> "is too large" to "are too large"
     why == PROTECTED -> "is in a protected place" to "are in a protected place"
     why == NO_WAY -> "cannot be reached" to "cannot be reached"
@@ -177,9 +183,25 @@ internal fun inPlainWords(why: String): Pair<String, String> = when {
     else -> "has something attached that somebody may have built" to "have something attached that somebody may have built"
 }
 
-/** Whether something is at [log] now that did not grow there, while the tree of this [kind] that begins at [floor] is felled. */
-internal fun isTouched(log: Block, kind: TreeKind, floor: Int): Boolean =
-    touching.map(log::beside).any { it.type != kind.log && (TreeKind.of(it.type) == null || it in PlacedLogs) && isForeign(it, floor) }
+/** Whether something is at [log] now that did not grow there, while the tree of this [kind] that begins at [floor] is felled. [cutsNests] as in [judge]. */
+internal fun isTouched(log: Block, kind: TreeKind, floor: Int, cutsNests: Boolean = false): Boolean =
+    touching.map(log::beside).filterNot { cutsNests && isGrownNest(it) }.any { it.type != kind.log && (TreeKind.of(it.type) == null || it in PlacedLogs) && isForeign(it, floor) }
+
+/** Whether [block] is a bee nest that nobody has put there. A beehive is never one. */
+internal fun isGrownNest(block: Block) = block.type == Material.BEE_NEST && block !in PlacedLogs
+
+/**
+ * Lets the bees out of the nest or hive at [block], and they are angry at nobody. False: some cannot get out, for example because something is right
+ * before it.
+ */
+internal fun letBeesOut(block: Block): Boolean {
+    val nest = block.getState(false) as? Beehive ?: return true
+    for (bee in nest.releaseEntities()) {
+        bee.anger = 0
+        bee.target = null
+    }
+    return (block.getState(false) as? Beehive)?.entityCount.let { it == null || it == 0 }
+}
 
 /** Whether [block], which touches a log of a tree that begins at [floor], is something that does not grow there. */
 internal fun isForeign(block: Block, floor: Int): Boolean {
