@@ -11,7 +11,7 @@ import org.bukkit.Particle
 import org.bukkit.Sound
 import java.util.UUID
 
-/** Whoever is near sees and hears that a colonist has a new level. The owner reads only of each tenth one, at most once a minute. */
+/** Whoever is near sees and hears that a colonist has a new level. The owner reads only of each tenth one of a grown one, at most once a minute. */
 internal class NewLevels(private val shared: Shared) {
     private class News(val who: Colonist, val skill: Skill, val level: Int)
 
@@ -24,13 +24,15 @@ internal class NewLevels(private val shared: Shared) {
 
     fun learnt(who: Colonist, before: Skills, after: Skills) {
         var isNew = false
+        // What a child has learnt its owner reads once, when it grows up.
+        val isChild = shared.colonies.lifeOf(who).childSince != null
         for (skill in Skill.entries) {
             val level = after.levelOf(skill)
             val last = maxOf(before.levelOf(skill), shown[who.id to skill] ?: 0)
             if (level <= last) continue
             isNew = true
             shown[who.id to skill] = level
-            if (level / TENTH == last / TENTH) continue
+            if (isChild || level / TENTH == last / TENTH) continue
             val news = waiting.getOrPut(who.colony, ::mutableListOf)
             news.removeAll { it.who.id == who.id && it.skill == skill }
             news += News(who, skill, level / TENTH * TENTH)

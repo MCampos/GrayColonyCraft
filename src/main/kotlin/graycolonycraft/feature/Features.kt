@@ -32,6 +32,7 @@ import graycolonycraft.placing.StyleFeature
 import graycolonycraft.postbox.PostboxFeature
 import graycolonycraft.repair.RepairFeature
 import graycolonycraft.request.RequestFeature
+import graycolonycraft.school.SchoolFeature
 import graycolonycraft.skill.SkillFeature
 import graycolonycraft.smelt.SmeltFeature
 import graycolonycraft.smith.SmithFeature
@@ -45,7 +46,7 @@ internal object Features {
         BuilderFeature, LumberFeature, WarehouseFeature, HomeFeature, FarmFeature, FoodFeature, MineFeature, UpgradeFeature, RequestFeature,
         GrowthFeature, LifeFeature, ShelterFeature, StyleFeature,
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
-        RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, ComposterFeature, HerdFeature, WorkFeature,
+        RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, ComposterFeature, SchoolFeature, HerdFeature, WorkFeature,
         SkillFeature,
         HutSignFeature, FriendsFeature, LandNewsFeature, MoveFeature, PostboxFeature,
     )

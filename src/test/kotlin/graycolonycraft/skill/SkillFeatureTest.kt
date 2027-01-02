@@ -318,6 +318,26 @@ internal class SkillFeatureTest {
     private fun PlayerMock.read() = generateSequence { nextComponentMessage() }.map(PlainTextComponentSerializer.plainText()::serialize).toList()
 
     @Test
+    fun `the owner reads nothing of the tenth levels of a child`() {
+        val who = worker("miner", building("mine", 0))
+        val home = building("residence", -20).also { storage.buildings[storage.buildings.indexOf(it)] = it.copy(level = 5) }
+        storage.lives[who.id] = storage.lives.getValue(who.id).copy(home = home.id)
+        begin()
+        ticks(5)
+        val owner = server.getPlayer(colony.owner) as PlayerMock
+        fun learnsPast20() {
+            service.skills.set(who, levels(Skill.INTELLIGENCE to 19))
+            service.skills.teach(who, Skill.INTELLIGENCE, pointsAt(20) - pointsAt(19), 5)
+            assertTrue(levelOf(who, Skill.INTELLIGENCE) >= 20)
+            ticks(1300)
+        }
+        service.change(who) { it.copy(job = null, workplace = null, childSince = Instant.now()) }
+        owner.read()
+        learnsPast20()
+        assertTrue(owner.read().none { "has reached level" in it })
+    }
+
+    @Test
     fun `only each tenth level is told, in one line and once a minute, and what has waited comes then`() {
         val mine = building("mine", 0)
         val lodge = building("lumberjacks_hut", 20)

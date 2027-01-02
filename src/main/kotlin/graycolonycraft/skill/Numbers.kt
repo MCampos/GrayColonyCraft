@@ -66,6 +66,9 @@ enum class Act(val points: Double, val most: Double? = null) {
     ANIMAL_SLAUGHTERED(1.0),
     ANIMAL_SHORN(0.2),
 
+    /** A teacher has taught for a third of a minute, however many children were there. */
+    LESSON_GIVEN(0.67, most = 3.0),
+
     /** A blow of a guard that has hurt a foe. There are many in a fight, and none on most days. A spawner of monsters is no school. */
     BLOW(0.5, most = 4.0),
 

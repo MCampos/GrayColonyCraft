@@ -13,7 +13,7 @@ This is an early version. Back up your world before you try it.
 - **Buildings are built, not given.** A builder puts them up block by block, out of material that you or your colony bring. Most can be
   upgraded, up to level 5, and come in three styles.
 - **People have jobs:** builder, lumberjack, farmer, miner, courier, fisher, cook, guard, sawyer, stonemason, smelter, blacksmith, grinder,
-  gardener and herders. They need a bed and food, and the colony grows.
+  gardener, teacher and herders. They need a bed and food, and the colony grows.
 - **Goods move by themselves.** Couriers carry what is needed between the Warehouses and the huts, and craftspeople make what somebody
   asks for, once you have taught them how.
 - **A Crusher** makes gravel out of cobblestone, sand out of gravel and clay out of sand, one out of two each time, and clay balls out of clay
@@ -21,6 +21,9 @@ This is an early version. Back up your world before you try it.
   sign you can let it use up what the colony has too much of, and say how much stays.
 - **A Composter** makes bone meal at real composters, out of the seeds, saplings, leaves and plants that are over, and never out of food. You choose the
   kinds. At the signs of a farm and of a Lumberjack's Hut you can let the workers use bone meal on their crops and on the saplings that they have planted.
+- **A School** has places for two to ten children. By day they go there by themselves, and a teacher raises their Intelligence, so that they learn
+  everything else faster when they are grown up. They write on paper when some is left over, and learn faster with it. The sign of the School says who
+  goes there and why nobody learns just now.
 - **More than one of a kind:** up to four Warehouses, which all workers use as one store, and several of most other buildings. Two of a
   kind get a number, as in "Sawmill #2".
 - **Chest menus and signs** show what goes on, who is hungry and what is missing. Every building where somebody works has a sign of its own
