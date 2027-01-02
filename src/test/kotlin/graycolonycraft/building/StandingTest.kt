@@ -164,6 +164,22 @@ class StandingTest {
         assertFalse(site.isBeside(hut, 0.5, 7.2, 0.3))
     }
 
+    /** A dirt path is a little lower than a block: who stands on it is in the way of what comes in its place. */
+    @Test
+    fun `at a road nobody stands on the block that is laid or taken, but beside it on the road`() {
+        val world = plain()
+        val cells = (0..2).flatMap { x -> (0..7).map { z -> Cell(x, 0, z) } }
+        val road = Blueprint("road", OwnPlan(cells, emptyList(), 3, 1, 8), "Road")
+        val site = Site(BlockPosition("w", -1, 69, 0), Look.SOUTH)
+        val blocks = cells.map(site::at)
+        for (block in blocks) world.getBlockAt(block.x, block.y, block.z).type = Material.DIRT_PATH
+        for (block in blocks) {
+            val place = world.placeFor(block, site, road, block.copy(y = 70))!!
+            assertEquals(70, place.y)
+            assertEquals(1, abs(place.x - block.x) + abs(place.z - block.z), "$block from $place")
+        }
+    }
+
     private fun plain(): WorldMock {
         val world = MockBukkit.mock().addSimpleWorld("w")
         for (x in -6..6) for (z in -2..10) {
