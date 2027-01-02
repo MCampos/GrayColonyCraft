@@ -68,7 +68,7 @@ internal abstract class HutsWorld {
     protected lateinit var colony: Colony
     protected lateinit var hut: Building
     protected lateinit var house: Building
-    protected val storage = MemoryStorage()
+    protected open val storage: MemoryStorage = MemoryStorage()
     protected var page: ClickMenu? = null
 
     /** What somebody at the Builder's Hut asks for, less what lies there. */

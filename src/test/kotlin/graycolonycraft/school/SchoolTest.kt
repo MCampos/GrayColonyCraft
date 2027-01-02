@@ -10,6 +10,8 @@ import graycolonycraft.building.designs.schoolSeats
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Life
+import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.PassingStorageException
 import graycolonycraft.colony.Settings
 import graycolonycraft.composter.HutsWorld
 import graycolonycraft.feature.Running
@@ -30,11 +32,29 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Children, a teacher and one School or more. It is always noon, unless a test says otherwise. */
 internal class SchoolTest : HutsWorld() {
     private lateinit var school: Building
     private var clock = 6000L
+
+    /** In this building nothing can be stored. */
+    @Volatile
+    private var refuses: UUID? = null
+
+    /** Nothing is stored in a building before this is open. */
+    @Volatile
+    private var gate = CountDownLatch(0)
+
+    override val storage = object : MemoryStorage() {
+        override fun setInBuilding(building: UUID, name: String, value: Int?) {
+            gate.await(20, TimeUnit.SECONDS)
+            if (building == refuses && value != null) throw PassingStorageException(RuntimeException("planned"))
+            super.setInBuilding(building, name, value)
+        }
+    }
 
     override val stands = SCHOOL_LEVELS.flatMap { it.parts.values }.map { it.block }.toSet()
 
@@ -262,6 +282,50 @@ internal class SchoolTest : HutsWorld() {
         passes(800)
         assertFalse(goesTo(school, who))
         assertEquals(7, pupilsIn(other).getValue(who.id.toString()) % 100)
+    }
+
+    private fun losesItsTeacher(of: Building) = service.change(service.workerOf(of)!!) { it.copy(job = null, workplace = null, childSince = Instant.now()) }
+
+    @Test
+    fun `when the new place cannot be stored a pupil keeps the old one with what it came with, and goes later`() {
+        school = newSchool()
+        val other = newSchool(30, level = 2)
+        val who = child(intelligence = 7)
+        starts()
+        passes(100)
+        assertTrue(goesTo(school, who))
+        refuses = other.id
+        losesItsTeacher(school)
+        passes(3000)
+        assertEquals(7, pupilsIn(school).getValue(who.id.toString()) % 100)
+        assertFalse(goesTo(other, who))
+        refuses = null
+        passes(200)
+        until("it has gone to the other School") { goesTo(other, who) && !goesTo(school, who) }
+        assertEquals(7, pupilsIn(other).getValue(who.id.toString()) % 100)
+    }
+
+    @Test
+    fun `while the new places are still being stored no old one goes, and no seat is given out twice`() {
+        school = newSchool()
+        val other = newSchool(30, level = 3)
+        val children = listOf(child(intelligence = 7), child(intelligence = 8))
+        starts()
+        passes(100)
+        assertTrue(children.all { goesTo(school, it) })
+        gate = CountDownLatch(1)
+        losesItsTeacher(school)
+        passes(1400)
+        assertTrue(children.all { goesTo(school, it) && goesTo(other, it) })
+        passes(200)
+        assertTrue(children.all { goesTo(school, it) && goesTo(other, it) })
+        gate.countDown()
+        until("both have gone") { children.all { goesTo(other, it) && !goesTo(school, it) } }
+        passes(200)
+        val places = children.map { pupilsIn(other).getValue(it.id.toString()) }
+        assertEquals(listOf(7, 8), places.map { it % 100 })
+        val seats = pupilsIn(other).values.map { it / 100 }
+        assertEquals(seats.distinct(), seats)
     }
 
     // ---- Paper
