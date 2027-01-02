@@ -17,6 +17,7 @@ import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.World
 import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.Display
 import org.bukkit.entity.Player
@@ -28,12 +29,31 @@ import org.bukkit.util.Transformation
 import org.joml.Quaternionf
 import org.joml.Vector3f
 
+/** The switch for the outlines of unfinished buildings, here and on the page of the Builder's Hut. */
+internal val OUTLINE_ICON = Material.GLASS
+
+internal fun outlineTitle(isOn: Boolean) = "Outline of unfinished buildings: ${if (isOn) "on" else "off"}"
+
 /** The blocks are shown smaller than real ones, so that nobody takes them for real. */
 private const val SIZE = 0.75f
 
+/** The block [data] at this place as a small picture that only [player] sees: a display entity, which has no body and is never saved. */
+internal fun World.show(plugin: Plugin, player: Player, at: BlockPosition, data: String): BlockDisplay {
+    val display = spawn(Location(this, at.x.toDouble(), at.y.toDouble(), at.z.toDouble()), BlockDisplay::class.java) {
+        // Before it is in the world, so that nobody else ever sees it and it is never saved.
+        it.isVisibleByDefault = false
+        it.isPersistent = false
+        it.block = plugin.server.createBlockData(data)
+        val margin = (1 - SIZE) / 2
+        it.transformation = Transformation(Vector3f(margin), Quaternionf(), Vector3f(SIZE), Quaternionf())
+        it.brightness = Display.Brightness(15, 15)
+    }
+    player.showEntity(plugin, display)
+    return display
+}
+
 /**
  * Where [player] thinks of building [blueprint]: a picture of it that only this player sees, and the menu to go with it.
- * The picture is made of display entities. They have no body and are never saved.
  */
 internal class Outline(
     private val plugin: Plugin,
@@ -62,6 +82,9 @@ internal class Outline(
     /** What the builder does to the ground first, as the menu has last shown it. */
     var ground: Groundwork? = null
         private set
+
+    /** Whether it stays after the yes until the building is done, see [Ghosts]. */
+    var stays = true
 
     /** A click waits for the next tick. Until then no other one counts. */
     var clicked = false
@@ -98,19 +121,7 @@ internal class Outline(
         if (!world.hasLoaded(site, blueprint)) return
         for ((cell, part) in blueprint.parts) {
             val at = site.at(cell)
-            val corner = Location(world, at.x.toDouble(), at.y.toDouble(), at.z.toDouble())
-            val display = world.spawn(corner, BlockDisplay::class.java) {
-                // Before it is in the world, so that nobody else ever sees it and it is never saved.
-                it.isVisibleByDefault = false
-                it.isPersistent = false
-                it.block = plugin.server.createBlockData(site.blockString(part))
-                val margin = (1 - SIZE) / 2
-                it.transformation =
-                    Transformation(Vector3f(margin), Quaternionf(), Vector3f(SIZE), Quaternionf())
-                it.brightness = Display.Brightness(15, 15)
-            }
-            shown += display
-            player.showEntity(plugin, display)
+            shown += world.show(plugin, player, at, site.blockString(part))
         }
     }
 
@@ -151,6 +162,10 @@ internal class Outline(
             },
         )
         menu.setItem(CANCEL, button(Material.RED_CONCRETE, "Cancel", if (moves == null) "The outline goes away, and you keep the block." else "The outline goes away, and the building stays where it is."))
+        val after = if (stays) "After your yes you go on seeing what is still to be built. Each block of the outline goes when the real one is there."
+        else "After your yes the outline goes away."
+        val click = line(if (stays) "Click to turn it off" else "Click to turn it on", NamedTextColor.YELLOW)
+        menu.setItem(SWITCH, picture(OUTLINE_ICON, outlineTitle(stays), after.inLines() + click))
         Styles.of(blueprint.name).take(NEEDS - STYLES).forEachIndexed { i, style -> menu.setItem(STYLES + i, picture(style, default)) }
         val world = player.world
         val needs = if (world.hasLoaded(site, blueprint)) withDirt(world.needs(site, blueprint, null), ground?.dirtNeeded ?: 0, null) else emptyList()
@@ -176,6 +191,9 @@ internal class Outline(
     companion object {
         const val TURN_LEFT = 1
         const val TURN_RIGHT = 2
+
+        /** Whether the outline stays. */
+        const val SWITCH = 3
         const val CONFIRM = 5
         const val CANCEL = 7
 
