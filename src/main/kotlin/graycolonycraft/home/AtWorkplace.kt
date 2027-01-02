@@ -102,7 +102,7 @@ internal class AtWorkplace(private val shared: Shared) : Pastime {
                 if (sight != null && !isThere(world, sight)) return@repeat
                 val places = shared.entrances.quietPlacesAt(world, sight, building, body, inOpen).filter { it !in taken.values }
                 // The best ones are before it, and the others far to the side.
-                val place = (if (sight == null) places else places.take(BEST)).randomOrNull() ?: return@repeat
+                val place = (if (sight == null) places.firstOrNull() else places.take(BEST).toList().randomOrNull()) ?: return@repeat
                 taken.keys.removeIf { it.location == null }
                 taken[body] = place
                 val middle = Location(world, place.x + 0.5, place.y.toDouble(), place.z + 0.5)

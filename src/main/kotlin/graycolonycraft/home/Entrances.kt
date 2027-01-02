@@ -427,13 +427,13 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
 
     /**
      * Where in or beside [building] somebody can stand who looks at [sight], or only stands about inside when that is null, without being in the way: not where
-     * others go in and out or work, in no yard, and with [inOpen] only where he gets without a door and a ladder. The best first. Empty also while somebody builds
-     * there.
+     * others go in and out or work, in no yard, and with [inOpen] only where he gets without a door and a ladder. The best first, or in any order without a [sight].
+     * Each is looked at only when it is asked for. Empty also while somebody builds there.
      */
-    fun quietPlacesAt(world: World, sight: Cell?, building: Building, who: Body, inOpen: Boolean = false): List<BlockPosition> {
-        val now = all().find { it.id == building.id } ?: return emptyList()
-        if (!isWhole(now) || !now.isAtPlaceOf(building) || !world.hasLoaded(now.site, now.design ?: return emptyList())) return emptyList()
-        val it = knownOf(now) ?: return emptyList()
+    fun quietPlacesAt(world: World, sight: Cell?, building: Building, who: Body, inOpen: Boolean = false): Sequence<BlockPosition> {
+        val now = all().find { it.id == building.id } ?: return emptySequence()
+        if (!isWhole(now) || !now.isAtPlaceOf(building) || !world.hasLoaded(now.site, now.design ?: return emptySequence())) return emptySequence()
+        val it = knownOf(now) ?: return emptySequence()
         val mayEnter = !inOpen && !isShut(now) && canPass(world, it)
         val block = sight?.let(it::at)
         fun isReached(place: BlockPosition): Boolean {
@@ -441,7 +441,7 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
             return mayEnter && it.leadsTo(world, 0, floor)
         }
         fun isFine(place: BlockPosition) = if (block != null) isGood(world, place, block) else world.isRoom(place) && world.harmBeside(place) == null
-        return (if (sight == null) it.rooms.behindDoor.toList() else it.rooms.placesAt(sight)).filterNot(it.rooms::isWay).map(it::at)
+        return (if (sight == null) it.rooms.behindDoor.shuffled() else it.rooms.placesAt(sight)).asSequence().filterNot(it.rooms::isWay).map(it::at)
             .filter { place -> !it.isInYard(place) && !isTaken(place, who) && isReached(place) && isFine(place) }
     }
 
