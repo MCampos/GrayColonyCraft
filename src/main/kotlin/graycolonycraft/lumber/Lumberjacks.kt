@@ -152,7 +152,7 @@ internal class Lumberjacks(
         all.values.forEach { work -> worldOf(work.colony)?.let { work.load.keepOwed(it, work.hut.id) } }
     }
 
-    /** Of each colony that lacks leaves one lumberjack gets shears: the first near whose hut they grow, unless another one of those has some. */
+    /** Of each colony that lacks leaves one lumberjack at a time gets shears: the first near whose hut some grow that nobody with shears can cut. */
     private fun lookForLeaves() {
         val now = plugin.server.currentTick
         lacks.keys.retainAll(all.values.map { it.colony.id }.toSet())
@@ -161,9 +161,10 @@ internal class Lumberjacks(
             val colony = works.first().colony
             val world = worldOf(colony) ?: continue
             val kinds = (lacks[colony.id]?.takeIf { now - it.first < LACKS_TICKS } ?: (now to lacking(colony)).also { lacks[colony.id] = it }).second.keys
-            val able = if (kinds.isEmpty()) emptyList() else works.filter { work -> personOf(work.hut) != null && work.lumberjack.leavesNear(world).any(kinds::contains) }
-            able.mapTo(cutters) { it.hut.id }
-            val asks = if (able.any { it.lumberjack.hasShears(world) }) null else able.firstOrNull()
+            val near = if (kinds.isEmpty()) emptyMap() else works.filter { personOf(it.hut) != null }.associateWith { it.lumberjack.leavesNear(world) intersect kinds }.filterValues { it.isNotEmpty() }
+            near.keys.mapTo(cutters) { it.hut.id }
+            val cut = near.filterKeys { it.lumberjack.hasShears(world) }.values.flatten().toSet()
+            val asks = near.entries.find { (_, some) -> !cut.containsAll(some) }?.key
             works.forEach { it.lumberjack.asksForShears(world, it === asks) }
         }
     }

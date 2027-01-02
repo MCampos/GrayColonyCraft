@@ -68,7 +68,7 @@ internal class CutLeavesTest {
     private lateinit var home: Colony
     private lateinit var hut: Building
     private val storage = MemoryStorage()
-    private var person: Person? = null
+    private val people = HashMap<UUID, Person>()
     private val bodies = mutableListOf<FakeBody>()
     private var onBreak: (BlockBreakEvent) -> Unit = {}
     private val cut = mutableListOf<Block>()
@@ -129,8 +129,10 @@ internal class CutLeavesTest {
     private fun begin() {
         val stores = Stores(service)
         stores.instead = { _, own -> others?.let { Several(own.name, own, { own.from + stores.containersOf(world, it) }, { own.into }) } ?: own }
-        person = Person { FakeBody(it).also(bodies::add) }
-        lumberjacks = Lumberjacks(plugin, service, stores, lacking = { needs.mapValues { (kind, count) -> count - chest.count(kind) }.filterValues { it > 0 } }) { person }
+        people.clear()
+        lumberjacks = Lumberjacks(plugin, service, stores, lacking = { needs.mapValues { (kind, count) -> count - chest.count(kind) }.filterValues { it > 0 } }) { at ->
+            people.getOrPut(at.id) { Person { FakeBody(it).also(bodies::add) } }
+        }
         lumberjacks.start()
     }
 
@@ -138,7 +140,7 @@ internal class CutLeavesTest {
     private fun again(stops: Boolean) {
         if (stops) lumberjacks.close()
         server.scheduler.cancelTasks(plugin)
-        person?.vanish()
+        people.values.forEach { it.vanish() }
         begin()
     }
 
@@ -326,6 +328,25 @@ internal class CutLeavesTest {
         grow(-14, 20)
         until("the leaves are home") { chest.count(Material.OAK_LEAVES) == 2 }
         assertEquals(listOf(9), chest.shears().map { it.used() })
+    }
+
+    @Test
+    fun `a second hut gets shears only for leaves that the first one cannot cut`() {
+        val second = building(Blueprints.LUMBERJACKS_HUT.name, -45, 0)
+        world.getBlockAt(-46, 70, 0).type = Material.CHEST
+        lumberjacks.close()
+        server.scheduler.cancelTasks(plugin)
+        service.close()
+        service = ColonyService(storage, { server.scheduler.runTask(plugin, it) }, plugin.logger).also { it.skills.chance = NoLuck }
+        begin()
+        chest.addItem(shears())
+        grow()
+        grow(-62, 3, TreeKind.SPRUCE)
+        needs = mapOf(Material.OAK_LEAVES to 100)
+        repeat(3) { server.scheduler.performTicks(20) }
+        assertEquals(emptyList<Request>(), asked())
+        needs = mapOf(Material.OAK_LEAVES to 100, Material.SPRUCE_LEAVES to 2)
+        until("the second one asks") { asked().map { it.to!!.id } == listOf(second.id) }
     }
 
     @Test
