@@ -92,7 +92,9 @@ class RepairsTest : UpgradeTest() {
         assertNull(builds.cancel(colony))
         waitUntil { drain().any { it.endsWith("It stays at level $level.") } }
         assertEquals(hut, building("builders_hut").copy(orderedAt = hut.orderedAt))
-        assertEquals(people, colonies.colonistsOf(colony).map { it to colonies.lifeOf(it) })
+        // The storage needs its time, and a minute of the colony may end meanwhile: then everybody is a minute older, and hungrier by that and no more.
+        val minutes = colonies.lifeOf(people[0].first).lived - people[0].second.lived
+        assertEquals(people.map { (who, life) -> who to life.copy(food = life.food - minutes * 0.5, lived = life.lived + minutes) }, colonies.colonistsOf(colony).map { it to colonies.lifeOf(it) })
         assertEquals(blocks, blocksOf(hut))
         assertTrue(hutChest().contains(Material.DIAMOND, 7))
         tick(STEP * 4)
@@ -476,8 +478,7 @@ class RepairsTest : UpgradeTest() {
         tick(20)
         assertEquals(BuildingState.FINISHED, depot.state)
         click("Depot")
-        val answer = next(player)
-        assertTrue(answer.startsWith("The Depot will be repaired: 3 steps"), answer)
+        answerWith("The Depot will be repaired: 3 steps")
         assertEquals(BuildingState.UNDER_REPAIR, depot.state)
         open()
         click("Repairs")
