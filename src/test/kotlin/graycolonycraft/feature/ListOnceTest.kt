@@ -467,4 +467,26 @@ internal class ListOnceTest {
         shared.goods.isCarried = { true }
         assertEquals(few, readsFor(kinds, 4))
     }
+
+    @Test
+    fun `an empty list of what is kept in store costs no look, and 27 kinds cost the same as one`() {
+        fun readsFor(list: Map<String, Int>): Int {
+            storage.minimumStock[home.id] = list
+            again()
+            boxes = all.flatMap(::placesOf).toSet()
+            shared.wanted.toMake(home)
+            reads = 0
+            shared.wanted.toMake(home)
+            return reads.also { boxes = emptySet() }
+        }
+        val kinds = Material.entries.filter { !it.isLegacy && it.isItem && it.maxDurability <= 0 && !it.isAir }.take(27)
+        asked = listOf(Request("coal", 5, "somebody", pots))
+        val none = readsFor(emptyMap())
+        val one = readsFor(mapOf(kinds.first().key.toString() to 64))
+        val most = readsFor(kinds.associate { it.key.toString() to 64 })
+        println("looks at blocks for a list of wants: $none without a minimum stock, $one with one kind, $most with ${kinds.size} kinds")
+        assertEquals(27, shared.wanted.toMake(home).count { it.isForStore })
+        assertEquals(one, most)
+        assertTrue(one <= none + 5 * all.sumOf { placesOf(it).size }, "$none, $one")
+    }
 }

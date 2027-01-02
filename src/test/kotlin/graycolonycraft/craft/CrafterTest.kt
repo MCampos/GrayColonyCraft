@@ -27,6 +27,7 @@ import graycolonycraft.feature.Call
 import graycolonycraft.feature.Features
 import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.MenuEntry
+import graycolonycraft.feature.Purpose
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
@@ -1152,5 +1153,208 @@ internal class CrafterTest {
         rests()
         assertEquals(4, all(Material.STICK))
         learnt.assertIs(2 * Act.PIECE_MADE.points)
+    }
+
+    // ---- What is kept in store
+
+    private fun keep(vararg list: Pair<Material, Int>) {
+        storage.minimumStock[colony.id] = list.associate { (type, number) -> "minecraft:${type.item}" to number }
+    }
+
+    private fun keepNow(type: Material, number: Int) {
+        service.keepInStore(colony, "minecraft:${type.item}", number) {}
+    }
+
+    /** All wood in sticks: nothing is lost or doubled. */
+    private fun sticks() = 8 * all(Material.OAK_LOG) + 2 * all(Material.OAK_PLANKS) + all(Material.STICK)
+
+    @Test
+    fun `what is kept in store is made, and nothing else goes below its own number for it, all down to the logs`() {
+        keep(Material.STICK to 16, Material.OAK_PLANKS to 20, Material.OAK_LOG to 8)
+        begin("oak_planks", "stick")
+        with(inventoryOf(house)) { put(Material.OAK_PLANKS, 24); put(Material.OAK_LOG, 10) }
+        rests()
+        assertEquals(listOf(16, 20, 9), listOf(Material.STICK, Material.OAK_PLANKS, Material.OAK_LOG).map(::all))
+        // It stays like that.
+        val before = atChests
+        ticks(3000)
+        assertEquals(before, atChests)
+        // A few sticks less, and there are logs for some of them only.
+        inventoryOf(house).removeItem(ItemStack.of(Material.STICK, 16))
+        inventoryOf(mill).removeItem(ItemStack.of(Material.STICK, 16))
+        rests()
+        assertEquals(listOf(8, 20, 8), listOf(Material.STICK, Material.OAK_PLANKS, Material.OAK_LOG).map(::all))
+        assertEquals(listOf("stick" to 8), shared.wanted.toMake(colony).filter { it.to?.id == house.id }.map { it.item to it.count })
+    }
+
+    @Test
+    fun `what the store lacks calls nobody, and stands on the list behind all else`() {
+        keep(Material.STICK to 16, Material.LADDER to 3)
+        begin("ladder")
+        asked = listOf(Material.OAK_FENCE to 2)
+        ticks(600)
+        assertEquals(listOf("oak_fence", "stick", "stick", "ladder"), shared.wanted.toMake(colony).map { it.item })
+        assertEquals(listOf(false, true, true, true), shared.wanted.toMake(colony).map { it.isForStore })
+        assertTrue(messages().none { "stick" in it })
+        assertTrue(sawmill.callsOf(mill).none { "stick" in it.words })
+        assertEquals(emptyList<String>(), shared.wanted.lackingIn(colony, house, 0).map { it.request.item })
+        // Who looks at the list reads what he can do all the same.
+        assertNotNull(shared.wanted.toMake(colony).first { it.item == "stick" }.let { sawmill.hintFor(colony, it) })
+    }
+
+    @Test
+    fun `who needs something comes first, and may take what is kept in store`() {
+        keep(Material.OAK_PLANKS to 64, Material.STICK to 64, Material.OAK_SLAB to 12)
+        begin("oak_planks", "stick", "oak_stairs", "oak_slab")
+        inventoryOf(house).put(Material.OAK_PLANKS, 13)
+        ticks(400)
+        assertEquals(13 to 0, all(Material.OAK_PLANKS) to all(Material.STICK))
+        asked = listOf(Material.OAK_STAIRS to 8)
+        rests()
+        assertEquals(listOf(8, 1, 0, 0), listOf(Material.OAK_STAIRS, Material.OAK_PLANKS, Material.STICK, Material.OAK_SLAB).map(::all))
+        // With more wood both are done, the stairs before the rest.
+        asked = listOf(Material.OAK_STAIRS to 24)
+        inventoryOf(house).put(Material.OAK_LOG, 64)
+        until("the stairs are made") { all(Material.OAK_STAIRS) >= 24 }
+        assertEquals(0 to 0, all(Material.STICK) to all(Material.OAK_SLAB))
+        rests()
+        assertEquals(listOf(24, 64, 12), listOf(Material.OAK_STAIRS, Material.STICK, Material.OAK_SLAB).map(::all))
+        assertTrue(all(Material.OAK_PLANKS) in 64..67, "${all(Material.OAK_PLANKS)}")
+    }
+
+    @Test
+    fun `an order of the builder comes before the store, and what he needs is not used up for it`() {
+        keep(Material.STICK to 64)
+        building("residence", 0, -30, BuildingState.UNDER_CONSTRUCTION)
+        begin("stick", "oak_planks")
+        val planks = shared.wanted.missing(colony).requests.filter { it.item == "oak_planks" && !it.isOfFeature }.sumOf { it.count }
+        assertTrue(planks > 4)
+        // The building is made of logs too, and these stay for it.
+        val logs = shared.wanted.missing(colony).requests.filter { it.item == "oak_log" }.sumOf { it.count }
+        inventoryOf(house).put(Material.OAK_LOG, logs + planks / 4)
+        ticks(4000)
+        assertEquals(0, all(Material.STICK))
+        assertEquals(planks / 4 * 4, all(Material.OAK_PLANKS))
+        inventoryOf(house).put(Material.OAK_LOG, 20)
+        rests()
+        assertEquals(64, all(Material.STICK))
+        assertTrue(all(Material.OAK_PLANKS) >= planks)
+    }
+
+    @Test
+    fun `the list can change while something is being made, and nothing is lost`() {
+        keep(Material.STICK to 64)
+        begin("stick")
+        inventoryOf(house).put(Material.OAK_PLANKS, 40)
+        until("it makes some") { all(Material.OAK_PLANKS) < 40 }
+        ticks(200)
+        keepNow(Material.STICK, 0)
+        rests()
+        val made = all(Material.STICK)
+        assertTrue(made in 1..60, "$made")
+        assertEquals(80, sticks())
+        // Planks stay on the list now, so that no more sticks can be made.
+        keepNow(Material.OAK_PLANKS, all(Material.OAK_PLANKS))
+        keepNow(Material.STICK, 64)
+        rests()
+        assertEquals(made, all(Material.STICK))
+        keepNow(Material.OAK_PLANKS, 0)
+        rests()
+        assertEquals(64, all(Material.STICK))
+        assertEquals(80, sticks())
+    }
+
+    @Test
+    fun `after a restart it goes on where it was`() {
+        keep(Material.STICK to 32)
+        begin("stick")
+        inventoryOf(house).put(Material.OAK_PLANKS, 40)
+        until("some are made") { all(Material.STICK) > 0 }
+        rests()
+        assertEquals(32, all(Material.STICK))
+        ends()
+        service.close()
+        begin("stick")
+        assertEquals(mapOf("minecraft:stick" to 32), service.minimumStockOf(colony))
+        ticks(2000)
+        assertEquals(32, all(Material.STICK))
+        assertEquals(80, sticks())
+    }
+
+    @Test
+    fun `a full Warehouse asks for nothing that finds no room, and one that is not loaded for nothing at all`() {
+        keep(Material.STICK to 32, Material.OAK_PLANKS to 64)
+        begin("stick")
+        fun wanted() = shared.wanted.toMake(colony).filter { it.to?.id == house.id }.map { it.item to it.count }
+        assertEquals(listOf("stick" to 32, "oak_planks" to 64), wanted())
+        chestsOf(house).forEach { chest -> (0 until chest.size).forEach { chest.setItem(it, ItemStack.of(Material.STONE, 64)) } }
+        assertEquals(emptyList<Pair<String, Int>>(), wanted())
+        chestsOf(house).first().setItem(0, ItemStack.of(Material.OAK_PLANKS, 5))
+        assertEquals(listOf("oak_planks" to 59), wanted())
+        chestsOf(house).first().setItem(0, null)
+        assertEquals(2, wanted().size)
+        world.unloadChunk(house.corner.x shr 4, house.corner.z shr 4)
+        assertEquals(emptyList<Pair<String, Int>>(), wanted())
+    }
+
+    @Test
+    fun `two Warehouses count together, and an item that the game does not know is left out`() {
+        val second = building(WAREHOUSE, -40, -20)
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:no_such_thing" to 5, "minecraft:stick" to 30, "minecraft:iron_axe" to 2)
+        begin("stick")
+        inventoryOf(house).put(Material.STICK, 10)
+        inventoryOf(second).put(Material.STICK, 12)
+        fun wanted() = shared.wanted.toMake(colony).map { it.item to it.count }
+        assertEquals(listOf("stick" to 8), wanted())
+        // What lies ready in a hut comes there, but not what the builder needs first.
+        inventoryOf(mill).put(Material.STICK, 3)
+        assertEquals(listOf("stick" to 5), wanted())
+        inventoryOf(hut).put(Material.STICK, 5)
+        assertEquals(emptyList<Pair<String, Int>>(), wanted())
+    }
+
+    @Test
+    fun `what is over is beyond the minimum stock and all that anybody waits for`() {
+        keep(Material.OAK_PLANKS to 20)
+        begin()
+        inventoryOf(house).put(Material.OAK_PLANKS, 50)
+        fun over() = shared.goods.over(world, mill, Material.OAK_PLANKS)
+        fun given() = shared.goods.toUseUp(world, mill, Purpose.SURPLUS)!!.count("oak_planks")
+        assertEquals(30 to 30, over() to given())
+        inventoryOf(mill).put(Material.OAK_PLANKS, 4)
+        assertEquals(34 to 34, over() to given())
+        asked = listOf(Material.OAK_PLANKS to 11)
+        // Who needs something for his work waits no longer than two minutes for who asked before him. This one always does.
+        fun free() = shared.goods.free(world, mill, Material.OAK_PLANKS)
+        assertEquals(43, free())
+        repeat(30) {
+            ticks(100)
+            free()
+        }
+        assertEquals(54, free())
+        assertEquals(23 to 23, over() to given())
+    }
+
+    @Test
+    fun `nobody makes two things out of each other in a circle`() {
+        others = listOf(object : TradeFeature(
+            Trade(otherDesigns[2].first().name, otherJobs[2], "smithing_table", listOf(Recipe(Material.OAK_PLANKS, 1, listOf(Need(2, listOf(Material.STICK)))))), otherDesigns[2], Material.DIAMOND,
+        ) {})
+        val table = otherDesigns[2].first().parts.entries.first { it.value.block == "smithing_table" }
+        val other = building(others[0].trade.type, 40, -40)
+        world.getBlockAt(place(other.site.at(table.key))).type = Material.SMITHING_TABLE
+        storage.lives[storage.colonists[1].id] = Life(otherJobs[2].id, other.id)
+        storage.taught[other.id] = setOf("minecraft:oak_planks")
+        keep(Material.OAK_PLANKS to 30, Material.STICK to 60)
+        begin("stick")
+        inventoryOf(house).put(Material.OAK_PLANKS, 40)
+        rests()
+        ticks(2000)
+        val wood = { 2 * (all(Material.OAK_PLANKS) + chestsOf(other).sumOf { it.count(Material.OAK_PLANKS) }) + all(Material.STICK) + chestsOf(other).sumOf { it.count(Material.STICK) } }
+        assertEquals(listOf(30, 20), listOf(Material.OAK_PLANKS, Material.STICK).map(::all))
+        val before = atChests
+        ticks(4000)
+        assertEquals(before, atChests)
+        assertEquals(80, wood())
     }
 }

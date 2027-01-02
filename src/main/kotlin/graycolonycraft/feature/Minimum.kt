@@ -1,8 +1,10 @@
 package graycolonycraft.feature
 
 import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Building
 import graycolonycraft.building.Counts
 import graycolonycraft.building.Looks
+import graycolonycraft.building.Stock
 import graycolonycraft.building.Together
 import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
@@ -35,12 +37,15 @@ internal class Minimum(private val shared: Shared) {
     }
 
     /** What lies in all Warehouses together. Null: there is none in use, or not all that lies there can be seen now. */
-    fun inStore(world: World, colony: Colony): Counts? {
+    fun inStore(world: World, colony: Colony): Counts? = chestsOf(world, colony)?.let { countsIn(it.values) }
+
+    /** The containers of each Warehouse. Null as [inStore]. */
+    private fun chestsOf(world: World, colony: Colony): Map<Building, List<Stock>>? {
         val houses = shared.colonies.warehousesOf(colony)
-        if (houses.isEmpty() || !houses.all(world::hasWhole)) return null
-        val looks = Looks()
-        return Together(houses.flatMap { shared.stores.containersOf(world, it) }.map { it.counted(looks) })
+        return if (houses.isEmpty() || !houses.all(world::hasWhole)) null else houses.associateWith { shared.stores.containersOf(world, it) }
     }
+
+    private fun countsIn(chests: Collection<List<Stock>>): Counts = Looks().let { looks -> Together(chests.flatten().map { it.counted(looks) }) }
 
     /**
      * What the Warehouses hold less of than they should, whether or not it lies ready elsewhere, see [Goods.ready]. Nothing while a part of the colony is not
@@ -48,11 +53,11 @@ internal class Minimum(private val shared: Shared) {
      */
     fun requests(world: World, colony: Colony): List<Request> {
         val list = of(colony).ifEmpty { return emptyList() }
-        val there = inStore(world, colony) ?: return emptyList()
+        val chests = chestsOf(world, colony)?.filterValues { it.isNotEmpty() } ?: return emptyList()
+        val to = chests.keys.firstOrNull() ?: return emptyList()
         val huts = shared.goods.huts(colony) + shared.colonies.buildingsOf(colony).filter { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }
         if (huts.any { hut -> hut.design?.let { world.hasLoaded(hut.site, it) } == false }) return emptyList()
-        val chests = shared.colonies.warehousesOf(colony).associateWith { shared.stores.containersOf(world, it) }.filterValues { it.isNotEmpty() }
-        val to = chests.keys.firstOrNull() ?: return emptyList()
+        val there = countsIn(chests.values)
         val isRoom by lazy(LazyThreadSafetyMode.NONE) { chests.values.any { all -> all.any { it.hasRoom() } } }
         val partlyFull by lazy(LazyThreadSafetyMode.NONE) { chests.values.flatten().flatMapTo(HashSet()) { it.partlyFull() } }
         return list.mapNotNull { (type, number) ->

@@ -30,6 +30,7 @@ import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.cook.COOKHOUSE
 import graycolonycraft.cook.CookFeature
+import graycolonycraft.craft.SawmillFeature
 import graycolonycraft.feature.Activity
 import graycolonycraft.feature.Crew
 import graycolonycraft.feature.Feature
@@ -209,6 +210,9 @@ internal class CouriersTest {
     /** Who builds, when somebody does. */
     private var builder: Builder = InstantBuilder
 
+    /** Who makes things here. Then the sum of each kind does not stay as it is. */
+    private var more: List<Feature> = emptyList()
+
     /** This one alone does not. */
     private var stuck: FakeBody? = null
 
@@ -298,7 +302,7 @@ internal class CouriersTest {
         val stores = Stores(service)
         stores.brought = { _, type, count -> brought += "$type $count" }
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> builder }, stores, people, { running }) { _, _ -> }
-        running = listOf(Sheds, SmallHut, GuardFeature, FisherFeature, CookFeature, Features.all.single { it is WarehouseWith }).map { it.start(shared)!! }
+        running = listOf(Sheds, SmallHut, GuardFeature, FisherFeature, CookFeature, Features.all.single { it is WarehouseWith }).plus(more).map { it.start(shared)!! }
         stores.instead = { building, own -> running.fold(own) { store, one -> one.storeFor(building, store) } }
         people.start()
     }
@@ -357,7 +361,7 @@ internal class CouriersTest {
             visits += (who.singleOrNull()?.name ?: "several") to place
         }
         before = now
-        assertEquals(total, all())
+        if (more.isEmpty()) assertEquals(total, all())
     }
 
     private fun ticks(count: Int) = repeat(count) {
@@ -1907,5 +1911,107 @@ internal class CouriersTest {
         assertEquals(1, couriers.hasCome(Errand(warehouse, forge, mutableMapOf(log to 64)), log, 64))
         server.scheduler.performTicks(24000)
         assertEquals(1, couriers.hasCome(Errand(warehouse, mill, mutableMapOf(log to 64)), log, 64))
+    }
+
+    // ---- What is kept in store
+
+    private fun sawmill() = building("sawmill", 0, -40).also { new ->
+        new.blueprint!!.parts.filterValues { it.block == "crafting_table" }.keys.forEach { world.blockAt(new.site.at(it)).type = Material.CRAFTING_TABLE }
+    }
+
+    @Test
+    fun `what the store lacks is made and carried there, round after round, and then everybody rests`() {
+        val saws = sawmill()
+        val numbers = mapOf(Material.OAK_PLANKS to 40, Material.STICK to 32, Material.OAK_FENCE to 6, Material.OAK_LOG to 20)
+        storage.minimumStock[colony.id] = numbers.entries.associate { (type, number) -> type.key.toString() to number }
+        storage.taught[saws.id] = setOf("minecraft:oak_planks", "minecraft:stick", "minecraft:oak_fence")
+        more = listOf(SawmillFeature)
+        begin(warehouse, hut, saws, forge)
+        give(warehouse, Material.OAK_LOG, 190)
+        counted()
+        fun there(type: Material) = counts(warehouse, type)
+        fun everywhere(type: Material) = listOf(warehouse, hut, saws, forge).sumOf { counts(it, type) }
+        // A fence is two thirds of a plank and two of the sticks: counted in thirds of a stick.
+        fun wood() = 24 * everywhere(Material.OAK_LOG) + 6 * everywhere(Material.OAK_PLANKS) + 3 * everywhere(Material.STICK) + 10 * everywhere(Material.OAK_FENCE)
+        fun rests() {
+            var still = 0
+            var last = visits.size
+            until("all rest", seconds = 1500) {
+                if (visits.size == last) still++ else still = 0
+                last = visits.size
+                still > 2500
+            }
+        }
+        rests()
+        for (round in 1..4) {
+            for ((type, number) in numbers) assertTrue(there(type) >= number, "round $round: ${numbers.keys.associateWith(::there)}")
+            // No more than one load too many. What the courier has brought to the Sawmill stays there for a day, and is not in store.
+            for ((type, number) in numbers - Material.OAK_LOG) assertTrue(there(type) <= number + 8 && everywhere(type) <= number + 24, "round $round: $type ${there(type)} ${everywhere(type)}")
+            val before = wood()
+            val visited = visits.size
+            val had = numbers.keys.associateWith(::everywhere)
+            ticks(1500)
+            assertEquals(visited, visits.size)
+            assertEquals(had, numbers.keys.associateWith(::everywhere))
+            // Somebody takes some of it.
+            boxes(warehouse)[0].let { box -> box.removeItem(ItemStack.of(Material.STICK, 5 * round), ItemStack.of(Material.OAK_PLANKS, 7), ItemStack.of(Material.OAK_FENCE, 2)) }
+            counted()
+            val after = wood()
+            assertTrue(after <= before)
+            rests()
+            assertEquals(after, wood(), "round $round")
+        }
+        // A day later what was left there has come to the Warehouse too, and nothing is made or carried for it again.
+        val last = numbers.keys.associateWith(::everywhere)
+        ticks(26000)
+        rests()
+        assertEquals(last, numbers.keys.associateWith(::there))
+        val visited = visits.size
+        ticks(3000)
+        assertEquals(visited, visits.size)
+        assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `what a hut has used up does not hold back what is made there for the store`() {
+        val saws = sawmill()
+        storage.minimumStock[colony.id] = mapOf("minecraft:oak_planks" to 30)
+        more = listOf(SawmillFeature)
+        begin(warehouse, hut, saws)
+        // Three loads come and are used up, as for what somebody needs.
+        for (load in 1..3) {
+            give(warehouse, Material.OAK_PLANKS, 40)
+            counted()
+            until("load $load is there") {
+                shared.stores.carrier.brings(saws, "oak_planks", 40)
+                counts(saws, Material.OAK_PLANKS) >= 40
+            }
+            boxes(saws).forEach { it.clear() }
+            boxes(warehouse).forEach { it.clear() }
+            counted()
+            ticks(200)
+        }
+        give(saws, Material.OAK_PLANKS, 30)
+        counted()
+        until("they come to the Warehouse") { counts(warehouse, Material.OAK_PLANKS) == 30 }
+    }
+
+    @Test
+    fun `with two Warehouses nothing is carried from one to the other for the store`() {
+        val other = building(WAREHOUSE, 30, -30)
+        storage.minimumStock[colony.id] = mapOf("minecraft:oak_log" to 50)
+        begin(mill, warehouse, other, hut)
+        give(warehouse, Material.OAK_LOG, 20)
+        give(other, Material.OAK_LOG, 15)
+        counted()
+        ticks(2000)
+        assertEquals(20 to 15, counts(warehouse, Material.OAK_LOG) to counts(other, Material.OAK_LOG))
+        assertEquals(emptyList<Any>(), visits)
+        give(mill, Material.OAK_LOG, 15)
+        counted()
+        until("it is in store") { counts(mill, Material.OAK_LOG) == 0 && handsOf(hut).isEmpty }
+        ticks(1000)
+        assertEquals(2, visits.size)
+        assertEquals(emptyList<String>(), shared.wanted.toMake(colony).map { it.item })
     }
 }

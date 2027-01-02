@@ -717,4 +717,23 @@ internal class SmelterTest {
         until("the iron is there", 4000) { all(Material.IRON_INGOT) == 10 }
         learnt.assertIs(10 * Act.PIECE_SMELTED.points)
     }
+
+    @Test
+    fun `what is kept in store is smelted after what somebody needs, and the coal keeps its number`() {
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:glass" to 8, "minecraft:coal" to 5)
+        with(inventoryOf(house)) { put(Material.SAND, 20); put(Material.RAW_IRON, 8); put(Material.COAL, 5) }
+        begin("glass", "iron_ingot")
+        ticks(3000)
+        assertEquals(0 to 5, all(Material.GLASS) to all(Material.COAL))
+        // Nobody is asked for coal, and nobody is told.
+        assertEquals(emptyList<String>(), smeltery.requests(colony).map { it.item })
+        assertEquals(emptyList<String>(), messages())
+        asked = listOf(Material.IRON_INGOT to 8)
+        until("the iron is there", 4000) { all(Material.IRON_INGOT) == 8 }
+        assertEquals(0 to 4, all(Material.GLASS) to all(Material.COAL))
+        inventoryOf(house).put(Material.COAL, 2)
+        until("the glass is there", 6000) { all(Material.GLASS) == 8 }
+        rests()
+        assertEquals(listOf(8, 12, 5), listOf(Material.GLASS, Material.SAND, Material.COAL).map(::all))
+    }
 }

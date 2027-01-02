@@ -89,7 +89,7 @@ internal class Couriers(private val shared: Shared) : Carrier {
     /** Not older than [atMost]. However many ask, there is one for all. */
     private fun survey(colony: Colony, world: World, atMost: Int = AGAIN): Survey? {
         surveys[colony.id]?.takeIf { now - it.at < atMost }?.let { return it }
-        return shared.colonies.warehousesOf(colony).ifEmpty { null }?.let { Survey(shared, world, colony, it, now) }?.also { surveys[colony.id] = it }
+        return shared.colonies.warehousesOf(colony).ifEmpty { null }?.let { Survey(shared, world, colony, it, now) }?.also { surveys[colony.id] = it; forgetUsedUp(colony, it) }
     }
 
     // ---- What somebody lacks
@@ -195,6 +195,19 @@ internal class Couriers(private val shared: Shared) : Carrier {
         if (errand.to.type == WAREHOUSE || isBuilders(errand.to)) return
         brought.values.removeIf { it.until <= now }
         brought[errand.to.id to type] = Brought(count + keptOf(errand.to, type), now + DAY)
+    }
+
+    /**
+     * What is used up in a hut no longer stays there. Else what its worker makes of the same kind for the minimum stock would lie there too, and with each load
+     * that comes more of it. Only of what is kept in store: nobody fetches that himself.
+     */
+    private fun forgetUsedUp(colony: Colony, survey: Survey) {
+        val kinds = shared.minimum.of(colony).keys.ifEmpty { return }
+        for (place in survey.huts) for (type in kinds) {
+            val all = brought[place.building.id to type] ?: continue
+            val there = place.count(type)
+            if (there < all.count) brought[place.building.id to type] = Brought(there, all.until)
+        }
     }
 
     fun keptOf(hut: Building, type: Material) = brought[hut.id to type]?.takeIf { it.until > now }?.count ?: 0

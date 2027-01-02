@@ -276,7 +276,7 @@ internal class Placing(
         event.isCancelled = true
         if (event.click != ClickType.LEFT && event.click != ClickType.RIGHT) return
         if (holder is Clickable) return clicked(event.whoClicked as Player, holder) {
-            if (event.rawSlot < event.view.topInventory.size) holder.at(event.rawSlot) else event.currentItem?.takeUnless { it.isEmpty }?.let { holder.atOwn(it.clone()) }
+            if (event.rawSlot < event.view.topInventory.size) holder.at(event.rawSlot) else event.clickedInventory?.getItem(event.slot)?.takeUnless { it.isEmpty }?.let { holder.atOwn(it.clone()) }
         }
         val outline = holder as? Outline ?: return
         if (outline.clicked) return
