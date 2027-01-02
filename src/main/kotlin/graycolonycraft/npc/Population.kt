@@ -33,6 +33,7 @@ import java.time.Instant
 import java.util.UUID
 import java.util.logging.Level
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -74,6 +75,22 @@ class Population internal constructor(
         var misses = 0
         var pause = 0
 
+        /** How many walks in a row have ended elsewhere, whatever that says about where it is. */
+        var astray = 0
+
+        /** Where it spends its free time, if not near the centre: where it is or goes there, for how many more looks it is seen at work, and its tool. */
+        var haunt: Haunt? = null
+        var spot: Spot? = null
+        var acts = 0
+        var isClose = false
+        var showsTool = false
+
+        /**
+         * A walk to somewhere near says nothing when it ends a bit early. But after a miss a place far away was looked for: when the goal is near all the same,
+         * there is none, and then such a walk counts too. At a building the goals are often near, so there it takes more of them.
+         */
+        val isNearAll get() = astray > 0 && (spot == null || astray >= MISSES)
+
         /** Where it was when the first of these [misses] set off. */
         var missesFrom: Location? = null
 
@@ -91,8 +108,29 @@ class Population internal constructor(
             goal = null
             walked = 0
             misses = 0
+            astray = 0
             back = null
+            leaveSpot()
             this.pause = pause
+        }
+
+        fun leaveSpot() {
+            person.body?.let { haunt?.leaves(it) }
+            spot = null
+            acts = 0
+            isClose = false
+        }
+
+        /** From [haunt] to something else. Whoever works with it already has given it what it holds now. */
+        fun leaveHaunt() {
+            if (haunt == null) return
+            leaveSpot()
+            haunt = null
+            if (showsTool && !person.atWork) {
+                person.body?.hold(null)
+                person.body?.lookAhead()
+            }
+            showsTool = false
         }
     }
 
@@ -101,7 +139,7 @@ class Population internal constructor(
     }
 
     /** The colony as it is at one look. */
-    private inner class Surroundings(val world: World, private val centre: BlockPosition, colony: Colony) {
+    private inner class Surroundings(val world: World, private val centre: BlockPosition, val colony: Colony) {
         private val buildings = colonies.buildingsOf(colony)
             .mapNotNull { building -> building.design?.let { building.state to Place(building.site, it) } }
         /** Where the builder is at work, or will be: who has nothing to do there makes room. */
@@ -114,22 +152,29 @@ class Population internal constructor(
 
         fun isInTheWay(here: Location) = goingUp.any { it.holds(here.x, here.z) }
 
-        fun isFar(here: Location) = max(abs(here.x - centre.x), abs(here.z - centre.z)) > RADIUS + 2
+        val area = Area(centre.x - RADIUS..centre.x + RADIUS, centre.y, centre.z - RADIUS..centre.z + RADIUS)
 
         /**
-         * Somewhere near the centre, outside of every building and if possible not beside what hurts. Null when a few tries find none. The centre is
+         * Somewhere near the centre, or in another [area], outside of every building and if possible not beside what hurts. Null when a few tries find none. The centre is
          * where somebody stood: that may have been in the air, and the ground may be gone. So when nothing is about as high, the surface will do.
          */
-        fun freePlace(): BlockPosition? {
-            val asHigh = { _: Int, _: Int -> (0..UNEVEN).asSequence().flatMap { sequenceOf(centre.y + it, centre.y - it) } }
-            return freePlace(asHigh) { world.harmBeside(it) == null } ?: freePlace(asHigh)
-                ?: freePlace({ x, z -> sequenceOf(world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1) })
+        fun freePlace(area: Area = this.area): BlockPosition? {
+            val asHigh = { _: Int, _: Int -> (0..UNEVEN).asSequence().flatMap { sequenceOf(area.y + it, area.y - it) } }
+            return freePlace(area, asHigh) { world.harmBeside(it) == null } ?: freePlace(area, asHigh)
+                ?: freePlace(area, { x, z -> sequenceOf(world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1) })
         }
 
-        private fun freePlace(heights: (Int, Int) -> Sequence<Int>, isGood: (BlockPosition) -> Boolean = { true }): BlockPosition? {
+        /** The same for a walk that is to show whether somebody gets away from [from]: if possible far enough from there to say so. */
+        fun freePlace(area: Area, from: Location?): BlockPosition? {
+            val first = freePlace(area) ?: return null
+            if (from == null || from.world != world) return first
+            return generateSequence(first) { freePlace(area) }.take(FAR_TRIES).find { from.isFarFrom(it) } ?: first
+        }
+
+        private fun freePlace(area: Area, heights: (Int, Int) -> Sequence<Int>, isGood: (BlockPosition) -> Boolean = { true }): BlockPosition? {
             repeat(PLACE_TRIES) {
-                val x = centre.x + Random.nextInt(-RADIUS, RADIUS + 1)
-                val z = centre.z + Random.nextInt(-RADIUS, RADIUS + 1)
+                val x = area.xs.random()
+                val z = area.zs.random()
                 if (!world.isChunkLoaded(x shr 4, z shr 4) || buildings.any { it.second.holds(x + 0.5, z + 0.5) }) return@repeat
                 heights(x, z).map { BlockPosition(centre.world, x, it, z) }.find { world.canStandAt(it) && isGood(it) }?.let { return it }
             }
@@ -139,6 +184,9 @@ class Population internal constructor(
 
     /** See [graycolonycraft.feature.Running.onDuty]. */
     internal var onDuty: (Colonist) -> Boolean = { false }
+
+    /** Where who has nothing to do goes: the first that knows something for him. When none does, he strolls near the centre. */
+    internal val pastimes = mutableListOf<Pastime>()
 
     /** By the id of the colonist. */
     private val residents = HashMap<UUID, Resident>()
@@ -306,13 +354,17 @@ class Population internal constructor(
         }
         val body = bodyIn(resident, around.world)
         body?.resize(if (resident.job == Job.CHILD) CHILD_SIZE else 1.0)
+        if (resident.wanted != null) resident.leaveHaunt()
         if (resident.leftAlone == 0 && isBusy(resident, around.world)) {
             resident.forgetWalk(0)
             // Nobody is seen doing it. As soon as there is a body, it goes on with that.
             if (body == null) bringBack(resident, around) else resident.missing = 0
             return
         }
-        if (!resident.person.isFree()) return resident.forgetWalk(0)
+        if (!resident.person.isFree()) {
+            resident.leaveHaunt()
+            return resident.forgetWalk(0)
+        }
         if (resident.leftAlone > 0) {
             resident.leftAlone--
             return
@@ -323,8 +375,22 @@ class Population internal constructor(
         resident.tries = 0
         if (around.isInTheWay(here)) return sendAway(resident, body, around)
         resident.inTheWay = 0
-        if (around.isWatched || around.isWatched(here.x, here.z)) walkAbout(resident, body, here, around)
+        val isNear = around.isWatched(here.x, here.z)
+        if (!isNear && !around.isWatched) return
+        // Who is on his way or stands a while is not asked about before he wants to go on.
+        val haunt = resident.haunt?.takeIf { resident.goal != null || resident.pause > 0 }
+            ?: pastimes.firstNotNullOfOrNull { it.hauntOf(resident.colonist, around.colony, around.world) }
+        if (haunt !== resident.haunt) {
+            resident.leaveHaunt()
+            // Who is there already stands a while first: often there is work again in a moment.
+            resident.forgetWalk(if (haunt == null || haunt.area.isFar(here)) 0 else STAY.random())
+            resident.haunt = haunt
+        }
+        // Who goes elsewhere than near the centre stays where he is while nobody is near him.
+        if (haunt == null || isNear) walkAbout(resident, body, here, around)
     }
+
+    private fun areaOf(resident: Resident, around: Surroundings) = resident.haunt?.area ?: around.area
 
     private fun bringBack(resident: Resident, around: Surroundings) {
         if (!around.isWatched) return
@@ -348,34 +414,42 @@ class Population internal constructor(
     private fun sendAway(resident: Resident, body: Body, around: Surroundings) {
         resident.forgetWalk(0)
         when (resident.inTheWay++) {
-            AWAY_LOOKS -> around.freePlace()?.let { put(body, it.middle(around.world)) }
+            AWAY_LOOKS -> around.freePlace(areaOf(resident, around))?.let { put(body, it.middle(around.world)) }
             GONE_LOOKS -> {
                 resident.inTheWay = 0
                 resident.person.vanish()
             }
             // Also again: a walk can end a bit too early, at the edge of the building.
-            else -> if (resident.inTheWay == 1 || !body.walking) around.freePlace()?.let { body.walkTo(it.middle(around.world)) }
+            else -> if (resident.inTheWay == 1 || !body.walking) around.freePlace(areaOf(resident, around))?.let { body.walkTo(it.middle(around.world)) }
         }
     }
 
     private fun walkAbout(resident: Resident, body: Body, here: Location, around: Surroundings) {
-        if (around.isFar(here)) return comeBack(resident, body, here, around)
+        val area = areaOf(resident, around)
+        if (area.isFar(here)) return comeBack(resident, body, here, around)
         resident.back = null
         if (body.walking && ++resident.walked < WALK_LOOKS) return
         resident.walked = 0
         resident.goal?.let {
+            if (stepsUp(resident, body, here)) return
             resident.goal = null
             val there = max(abs(here.x - it.x - 0.5), abs(here.z - it.z - 0.5)) < 2 && abs(here.y - it.y) < 2
             // Who has got away from where it was is not shut in, and tries another place.
             val from = resident.missesFrom
-            resident.misses = if (there || from == null || from.world != here.world || from.distance(here) > SHUT_IN) 0 else resident.misses + 1
-            resident.pause = pause()
+            if (there || from == null || from.world != here.world || from.distance(here) > SHUT_IN) resident.misses = 0
+            else if (from.isFarFrom(it) || resident.isNearAll) resident.misses++
+            resident.astray = if (there) 0 else resident.astray + 1
+            resident.pause = if (resident.haunt == null) pause() else STAY.random()
+            if (there) arrives(resident, body) else resident.leaveSpot()
         }
         if (resident.pause > 0) {
             resident.pause--
-            return
+            return amuses(resident, body)
         }
-        val place = around.freePlace()
+        resident.leaveSpot()
+        val spot = if (resident.misses >= MISSES) null else resident.haunt?.next(body, around.world, inOpen = resident.astray >= ASTRAY)
+        val place = spot?.place?.run { BlockPosition(world.key.toString(), blockX, blockY, blockZ) }
+            ?: around.freePlace(area, resident.missesFrom?.takeIf { resident.astray > 0 })
         if (place == null) {
             resident.pause = NO_PLACE_LOOKS
         } else if (resident.misses >= MISSES) {
@@ -384,9 +458,43 @@ class Population internal constructor(
             put(body, place.middle(around.world))
         } else {
             resident.goal = place
+            resident.spot = spot
+            resident.haunt?.takeUnless { resident.showsTool }?.let { haunt ->
+                body.hold(haunt.toolOf(resident.colonist))
+                resident.showsTool = true
+            }
             if (resident.misses == 0) resident.missesFrom = here
             body.walkTo(place.middle(around.world), slowly = true)
         }
+    }
+
+    /** A stroll ends up to a block early. Who wants to stand at a [Spot] makes one more step. True: now. */
+    private fun stepsUp(resident: Resident, body: Body, here: Location): Boolean {
+        val place = resident.spot?.place ?: return false
+        if (resident.isClose || body.walking || here.world != place.world || here.distance(place) !in STEP) return false
+        resident.isClose = true
+        body.walkTo(place)
+        return true
+    }
+
+    private fun arrives(resident: Resident, body: Body) {
+        val sight = resident.spot?.sight ?: return
+        body.lookAt(sight)
+        if (resident.spot?.act != null && Random.nextBoolean()) resident.acts = ACTS.random()
+    }
+
+    /** What it does at its [Spot] while it stands there. It makes room for who works there. */
+    private fun amuses(resident: Resident, body: Body) {
+        val spot = resident.spot ?: return
+        if (resident.haunt?.isNeeded(spot, body) == true) {
+            resident.pause = 0
+            return
+        }
+        val sight = spot.sight ?: return
+        if (resident.acts == 0 || body.walking) return
+        resident.acts--
+        body.workAt(sight)
+        if (resident.acts % 2 == 0) spot.act?.seen?.invoke(sight)
     }
 
     /** However far it is, on foot if there is a way. */
@@ -396,7 +504,7 @@ class Population internal constructor(
             resident.pause--
             return
         }
-        val back = resident.back ?: around.freePlace()?.let { Trip(it.middle(around.world)) }?.also { resident.back = it }
+        val back = resident.back ?: around.freePlace(areaOf(resident, around))?.let { Trip(it.middle(around.world)) }?.also { resident.back = it }
         if (back == null) {
             resident.pause = NO_PLACE_LOOKS
         } else if (!back.goesOn(body, here, LOOK_TICKS.toInt())) {
@@ -458,6 +566,9 @@ class Population internal constructor(
 
         // From here on in looks, so in seconds.
         val PAUSE = 10..30
+
+        /** The same at a [Haunt]: the walks there are shorter, and longer stays make up for that. */
+        val STAY = 15..36
         const val WALK_LOOKS = 60
         const val NO_PLACE_LOOKS = 10
         const val ERROR_LOOKS = 60
@@ -471,5 +582,21 @@ class Population internal constructor(
 
         /** In blocks: who gets so far from a place is not shut in there. */
         const val SHUT_IN = 4.0
+
+        /** So many blocks before its goal a walk may end although nothing is in the way. */
+        const val EARLY = 3.0
+        const val FAR_TRIES = 4
+
+        /** Whether who walks from here to [place] gets farther than [SHUT_IN], also when the walk ends a bit early. */
+        fun Location.isFarFrom(place: BlockPosition) = hypot(x - place.x - 0.5, z - place.z - 0.5) > SHUT_IN + EARLY
+
+        /** After so many walks that have ended elsewhere it stays in the open, until one has not. */
+        const val ASTRAY = 2
+
+        /** In looks: so long it is seen at work. */
+        val ACTS = 3..8
+
+        /** In blocks: so far from its [Spot] one step is enough. */
+        val STEP = 0.4..1.9
     }
 }

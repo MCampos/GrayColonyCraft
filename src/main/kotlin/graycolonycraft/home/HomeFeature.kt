@@ -24,7 +24,10 @@ internal object HomeFeature : Feature {
 
     override fun recipes() = designs.take(1).map { CoreRecipe(it, RecipeChoice.MaterialChoice(Tag.WOOL)) }
 
-    override fun start(shared: Shared) = Homes(shared.plugin, shared.colonies, doors = shared.doors)
+    override fun start(shared: Shared): Homes {
+        shared.people.pastimes += AtWorkplace(shared)
+        return Homes(shared.plugin, shared.colonies, doors = shared.doors)
+    }
 }
 
 /** [all] are in residences that are in use. Who has no home gets one of them within a second, so [free] is what is left after that. */

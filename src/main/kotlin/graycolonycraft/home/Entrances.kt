@@ -425,6 +425,32 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         return if (isShut(building)) emptyList() else open
     }
 
+    /**
+     * Where in or beside [building] somebody can stand who looks at [sight], or only stands about inside when that is null, without being in the way: not where
+     * others go in and out or work, in no yard, and with [inOpen] only where he gets without a door and a ladder. The best first, or in any order without a [sight].
+     * Each is looked at only when it is asked for. Empty also while somebody builds there.
+     */
+    fun quietPlacesAt(world: World, sight: Cell?, building: Building, who: Body, inOpen: Boolean = false): Sequence<BlockPosition> {
+        val now = all().find { it.id == building.id } ?: return emptySequence()
+        if (!isWhole(now) || !now.isAtPlaceOf(building) || !world.hasLoaded(now.site, now.design ?: return emptySequence())) return emptySequence()
+        val it = knownOf(now) ?: return emptySequence()
+        val mayEnter = !inOpen && !isShut(now) && canPass(world, it)
+        val block = sight?.let(it::at)
+        fun isReached(place: BlockPosition): Boolean {
+            val floor = it.upstairs[place] ?: return mayEnter || !it.isInside(place)
+            return mayEnter && it.leadsTo(world, 0, floor)
+        }
+        fun isFine(place: BlockPosition) = if (block != null) isGood(world, place, block) else world.isRoom(place) && world.harmBeside(place) == null
+        return (if (sight == null) it.rooms.behindDoor.shuffled() else it.rooms.placesAt(sight)).asSequence().filterNot(it.rooms::isWay).map(it::at)
+            .filter { place -> !it.isInYard(place) && !isTaken(place, who) && isReached(place) && isFine(place) }
+    }
+
+    /** Whether somebody else has chosen [place] to work there. */
+    private fun isTaken(place: BlockPosition, who: Body) = taken.any { (body, it) -> body !== who && it.place == place && now - it.since <= KEPT_TICKS }
+
+    fun isTaken(place: Location, who: Body): Boolean =
+        taken.isNotEmpty() && isTaken(BlockPosition(place.world.key.toString(), place.blockX, place.blockY, place.blockZ), who)
+
     /** Finished, and nobody mends it, makes it better or moves it. */
     private fun isWhole(building: Building) =
         building.state == BuildingState.FINISHED && building.replaces == null && all().none { it.replaces == building.id }
@@ -501,6 +527,9 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
 
         /** So long a place is kept for who is on the way to it. */
         const val TAKEN_TICKS = 400
+
+        /** So long it is left alone by who has nothing to do. Who works there longer than that chooses it again meanwhile. */
+        const val KEPT_TICKS = 1200
 
         /** In blocks. No building is larger. */
         const val LARGEST = 32
@@ -673,3 +702,9 @@ internal fun World.isRoom(place: BlockPosition): Boolean {
 }
 
 private fun Block.isBetween() = type.isSolid && !Tag.ALL_SIGNS.isTagged(type)
+
+/** Whether others go through [cell]: at the door, at the gate of the yard, and where a ladder begins or ends. */
+internal fun Rooms.isWay(cell: Cell): Boolean {
+    fun isBeside(way: Cell?) = way != null && abs(cell.x - way.x) + abs(cell.z - way.z) <= 1 && abs(cell.y - way.y) <= 1
+    return isBeside(door) || isBeside(yard?.gate) || ladders.any { ladder -> ladder.holds(cell) || ladder.landings.any { it.cell == cell } }
+}
