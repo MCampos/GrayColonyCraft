@@ -144,6 +144,9 @@ internal interface Running {
     /** The plugin stops. */
     fun close() = Unit
 
+    /** What the owner reads when [building], which nobody has to build, was put down. Null: it is not one of this feature. */
+    fun welcome(building: Building): String? = null
+
     /** What the owner should know before [blueprint] is built at [site]. It refuses nothing. */
     fun warning(world: World, site: Site, blueprint: Blueprint, colony: Colony): String? = null
 }
@@ -210,7 +213,12 @@ internal class Request(
     val level: Int = TOP_LEVEL,
     /** It is for the [Minimum] stock, or for who makes something for that. It comes after all else, and the owner need not see to it. */
     val isForStore: Boolean = false,
+    /** The owner has ordered it for himself. It comes after all that the colony needs, but before the minimum stock, and nobody has to see to it. */
+    val isWish: Boolean = false,
 ) {
+    /** Somebody in the colony needs it. */
+    val isNeeded: Boolean get() = !isForStore && !isWish
+
     /** What two requests have alike that one and the same thing can fulfil. */
     val what: String get() = when {
         // Who makes something for the store has to leave more to others, so the two are never one task.
@@ -220,7 +228,7 @@ internal class Request(
         else -> kind.name
     }
 
-    fun with(count: Int) = if (count == this.count) this else Request(item, count, who, to, kind, usesUp, isOfFeature, isFirst, level, isForStore)
+    fun with(count: Int) = if (count == this.count) this else Request(item, count, who, to, kind, usesUp, isOfFeature, isFirst, level, isForStore, isWish)
 }
 
 /** Why nobody makes what is missing although somebody could, in a whole sentence for the owner. [click] is what a click on it does. */

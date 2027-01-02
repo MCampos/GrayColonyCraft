@@ -1,5 +1,9 @@
 package graycolonycraft.building
 
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.feature.Features
+
 /** A direction as seen by the player who stands in front of the building and looks at it. In clockwise order. */
 enum class Side(val dx: Int, val dz: Int) { AWAY(0, 1), RIGHT(1, 0), TOWARDS(0, -1), LEFT(-1, 0) }
 
@@ -51,6 +55,11 @@ class Blueprint(
     val level: Int = 1,
     /** The id of one of the [Styles]. The database holds it, as the [name]. */
     val style: String = STYLE,
+    /**
+     * It is no more than its [core], so it is there as soon as that is put down, and its owner can break it. What lies in it is his alone: whoever goes through the
+     * chests of a colony leaves it out, see [commonBuildingsOf]. It is not repaired, has no other level and does not move.
+     */
+    val isOwnersBox: Boolean = false,
 ) {
     val width = layers.first().first().length
     val height = layers.size
@@ -103,6 +112,7 @@ class Blueprint(
         steps = planSteps(name, pieces)
         parts = steps.flatMap { it.parts.entries }.associate { it.key to it.value }
         this.core = core?.let { key -> steps.single { layers[it.cell.y][it.cell.z][it.cell.x] == key } }
+        require(!isOwnersBox || steps.singleOrNull() != null && steps.single() === this.core) { "$name is more than a box" }
     }
 
     companion object {
@@ -113,3 +123,9 @@ class Blueprint(
         private val KEPT = Regex("chest|barrel|furnace|blast_furnace|smoker|.*_bed")
     }
 }
+
+/** What lies in it belongs to its owner alone, see [Blueprint.isOwnersBox]. */
+internal val Building.isOwnersBox: Boolean get() = Features.designs[type]?.first()?.isOwnersBox == true
+
+/** The buildings of [colony] whose things are for all who live there, without what is its owner's alone. Ask here before you look into the chests of all. */
+internal fun ColonyService.commonBuildingsOf(colony: Colony): List<Building> = buildingsOf(colony).filterNot { it.isOwnersBox }

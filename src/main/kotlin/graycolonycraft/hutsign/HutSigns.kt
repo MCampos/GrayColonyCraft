@@ -15,6 +15,7 @@ import graycolonycraft.building.Part
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isOf
+import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.manyOf
 import graycolonycraft.building.shortened
 import graycolonycraft.building.withoutNumbers
@@ -76,7 +77,15 @@ internal object HutSignFeature : Feature {
 }
 
 /** Whether [building] gets a sign. Of one that moves only the place that is in use has it. */
-internal fun hasSign(building: Building): Boolean = building.replaces == null && (building.type in Features.workplaces || building.type == WAREHOUSE)
+internal fun hasSign(building: Building): Boolean = building.replaces == null && (building.type in Features.workplaces || building.type == WAREHOUSE || building.isOwnersBox)
+
+/** Who has a page of its own for a building in which nobody works, and words for its sign. */
+internal interface HasOwnPage {
+    /** Two lines for the sign. Null: [building] is none of these. */
+    fun signOf(building: Building): List<Entry>?
+
+    fun open(player: Player, colony: Colony, building: Building)
+}
 
 /** Who writes something into the news of a building. */
 internal interface KeepsNews {
@@ -167,7 +176,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
         if (after != before) after.writeTo(chunk, building.id)
         // It may hang in the chunk beside that of the building.
         val sign = track.sign?.takeIf { it.isLoaded(world) } ?: return@guarded
-        val lines = if (building.type == WAREHOUSE) roomText(building, matters.orEmpty()) else textOf(colony, building, workers, matters)
+        val lines = if (building.type == WAREHOUSE) roomText(building, matters.orEmpty()) else if (building.isOwnersBox) boxText(building) else textOf(colony, building, workers, matters)
         if (lines != null) write(world.blockAt(sign), lines)
     }
 
@@ -373,10 +382,16 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
     }
 
     private fun linesOf(building: Building, mood: Mood, vararg entries: Entry): List<Component> {
-        val title = titleForms(shared.builds.title(building), building.level).first(::fits)
+        // What has no other level need not say so.
+        val title = shared.builds.title(building).let { if (building.isOwnersBox) listOf(it, shortened(it)) else titleForms(it, building.level) }.first(::fits)
         val lines = entries.map { text(it.within(1).first(), NamedTextColor.WHITE) as Component }
         return (listOf(text(title, mood.colour) as Component) + lines + text(CLICK, NamedTextColor.GRAY)).also { check(it.size == LINES + 1) }
     }
+
+    private fun ownPage(): HasOwnPage? = shared.running.firstNotNullOfOrNull { it as? HasOwnPage }
+
+    /** It never calls for its owner. */
+    private fun boxText(building: Building): List<Component>? = ownPage()?.signOf(building)?.let { linesOf(building, Mood.WELL, *it.toTypedArray()) }
 
     /** How full a Warehouse is, whether its owner is there or not. Null: not all of it is loaded, and the sign goes on saying what it said. */
     private fun roomText(building: Building, matters: List<Call>): List<Component>? {
@@ -427,7 +442,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
 
     // ---- For the owner
 
-    private fun withoutPlace(colony: Colony) = colonies.buildingsOf(colony).filter { tracks[it.id]?.hasNoPlace == true }.map(shared.builds::title)
+    private fun withoutPlace(colony: Colony) = colonies.buildingsOf(colony).filter { tracks[it.id]?.hasNoPlace == true && !it.isOwnersBox }.map(shared.builds::title)
 
     private fun noPlace(colony: Colony): String? = withoutPlace(colony).ifEmpty { return null }
         .let { "No room for a sign outside: ${it.joinToString()}. Clear some space beside the door, and the sign will appear by itself." }
@@ -450,7 +465,9 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
         if (event.useInteractedBlock() == Event.Result.DENY) return
         val building = at(block) ?: return
         event.isCancelled = true
-        if (event.hand == EquipmentSlot.HAND) page.open(player, colonyOf(building)!!, building)
+        if (event.hand != EquipmentSlot.HAND) return
+        val colony = colonyOf(building)!!
+        if (building.isOwnersBox) ownPage()?.open(player, colony, building) else page.open(player, colony, building)
     }
 
     /** A stranger cannot even begin to break it: the guard of the land refuses his first blow. So he reads why at that one, and not again at each. */

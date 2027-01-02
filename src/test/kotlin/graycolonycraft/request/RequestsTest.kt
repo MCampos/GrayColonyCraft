@@ -248,4 +248,29 @@ internal class RequestsTest : HallTest() {
         val book = player.openInventory.topInventory.contents.filterNotNull().single { it.type == Material.WRITABLE_BOOK }
         assertEquals("Nothing is missing Click to see what the store lacks", plain(book).joinToString(" "))
     }
+
+    @Test
+    fun `what the owner has ordered stands between what is missing and what is kept in store, and is not missing`() {
+        found()
+        finishHut()
+        finishWarehouse()
+        confirm()
+        assertTrue(answer().startsWith("The Town Hall is being built"))
+        HALL_MATERIAL.forEach { (type, count) -> assertTrue(barrel().addItem(ItemStack.of(type, count)).isEmpty()) }
+        tick(STEP * (HALL_STEPS + 1))
+        assertEquals("Your Town Hall is finished.", drain().last())
+        val colony = colonies.all().single()
+        colonies.keepInStore(colony, "minecraft:oak_log", 20) {}
+        val house = colonies.buildingsOf(colony).single { it.type == warehouse.name }
+        val wish = Request("glass", 4, "the Postbox", house, isWish = true)
+        asked = listOf(wish, Request("bread", 3, "Anna"))
+        val ordered = "Glass You ordered it Still to get: 4 For the Postbox"
+        val store = "Oak log Kept in store Still to get: 20"
+        assertEquals(listOf("Bread Missing: 3 For Anna", ordered, store), page())
+        asked = listOf(wish)
+        assertEquals(listOf(ordered, store), page())
+        use(spot)
+        val book = player.openInventory.topInventory.contents.filterNotNull().single { it.type == Material.WRITABLE_BOOK }
+        assertEquals("Nothing is missing Click to see what you have ordered", plain(book).joinToString(" "))
+    }
 }
