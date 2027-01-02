@@ -21,18 +21,19 @@ import graycolonycraft.food.PER_POINT
 import graycolonycraft.food.contentsOf
 import graycolonycraft.food.foodIn
 import graycolonycraft.food.item
+import graycolonycraft.fuel.FIRE
+import graycolonycraft.fuel.Fuel
+import graycolonycraft.fuel.FuelPage
+import graycolonycraft.fuel.Fuels
+import graycolonycraft.fuel.inWords
 import graycolonycraft.skill.Act
 import graycolonycraft.warehouse.WAREHOUSE
 import org.bukkit.Material
-import org.bukkit.Tag
 import org.bukkit.World
 import org.bukkit.block.Furnace
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import kotlin.math.ceil
-
-/** What burns before any wood does. */
-internal val FIRE = listOf(Material.COAL, Material.CHARCOAL)
 
 /**
  * The cook of one Cookhouse. How many meals there are it counts over all Cookhouses of the colony, with what the [others] cook just now.
@@ -40,7 +41,7 @@ internal val FIRE = listOf(Material.COAL, Material.CHARCOAL)
  * has cooked there into its hut. What comes next follows from what is there and in its hands: after a stop it brings home what it had in them and
  * begins anew. An oven remembers what the cook has put in; one with other things in it is left alone. Server thread only.
  */
-internal class Cook(at: Workshop, private val shared: Shared, private val others: () -> Collection<Cook> = { emptyList() }) : Labourer(at) {
+internal class Cook(at: Workshop, private val shared: Shared, private val fuels: Fuels, private val others: () -> Collection<Cook> = { emptyList() }) : Labourer(at) {
     /** Something that it fetches [takes] for, and [ends] at the [place] with them in its hands. */
     private class Errand(
         val doing: String,
@@ -167,12 +168,21 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         fun isRoomFor(product: Material) = own.any { it.hasRoom(product) } &&
             (product.maxStackSize > 1 || own.sumOf { it.count(product.item) } < SOUPS)
 
-        /** How much of the fuel [type] nobody else needs, when there are so many in [all]. */
-        fun spareOf(type: Material, all: Int): Int = if (type in FIRE) all else all - WOOD - neededToBuild(type)
+        /** What may burn here, the first before the others. */
+        val burns: List<Fuel> = fuels.of(at.building)
+
+        /** How much of [fuel] nobody else needs, when there are so many in [all] and [held] of them in its hands. */
+        fun spareOf(fuel: Fuel, all: Int, held: Int = 0): Int {
+            if (fuel.type in FIRE) return all
+            val most = if (fuel.isWood) all - WOOD - neededToBuild(fuel.type) else all
+            return if (most <= 0) 0 else minOf(most, Fuels.spare(tally, at.building, fuel.type) + held)
+        }
 
         fun isStillRight(errand: Errand, all: Store): Boolean = isStillWanted(errand) &&
             (!errand.isForStore || errand.takes.all { (type, count) -> count <= hands.count(type) || mayUseForStore(type) >= count - hands.count(type) }) &&
-            errand.fuel.let { it == null || spareOf(it, all.count(it.item) + hands.count(it)) >= errand.takes.getValue(it) }
+            errand.fuel.let { type ->
+                type == null || burns.find { it.type == type }.let { it != null && spareOf(it, all.count(type.item) + hands.count(type), hands.count(type)) >= errand.takes.getValue(type) }
+            }
 
         /** Without the fuel: a courier who brings it may have it in his hands. */
         fun isStillWanted(errand: Errand): Boolean {
@@ -228,7 +238,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
 
     private fun next(world: World, design: Blueprint, own: List<Store>, rules: Rules): Errand {
         val ovens = rules.ovens
-        ovens.find { it.done != null && (it.raw == null || it.done.amount == it.done.maxStackSize) }?.let { return takeOut(world, it.place) }
+        ovens.find { it.done != null && (it.raw == null || it.done.amount == it.done.maxStackSize) || it.bucket != null && it.raw == null }?.let { return takeOut(world, it.place) }
         val there = contentsOf(store(world).from)
         val kept = rules.kept
         val cooking = rules.cooking
@@ -242,7 +252,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
             if (!rules.mayMake(product, listOf(raw.type))) return takeOut(world, oven.place)
             val fuel = fuelFor(raw.amount, there, rules) ?: continue
             return Errand("lights a fire", mapOf(fuel), oven.place, product, fuel.first, raw.type) {
-                ovenAt(world, oven.place)?.takeIf { it.raw?.type == raw.type }?.let { addFuel(it, fuel) }
+                ovenAt(world, oven.place)?.takeIf { it.raw?.type == raw.type }?.takeIf { it.fuel == null }?.putFuel(hands, fuel.first, fuel.second)
             }
         }
         if (rules.areEnough) {
@@ -273,8 +283,14 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         if (ovens.isEmpty() && stand > 0 && there.keys.any { it in Dish.ofRaw }) {
             throw Waits("somebody else is using the ovens", told = true, ticks = AGAIN, advice = ". Cooking starts again as soon as one is empty", brief = "ovens in use", todo = "Empty an oven")
         }
-        if (lacksFuel && FIRE.any { at.stores.carrier.brings(at.building, it.item, 1) }) throw awaits("coal")
-        if (lacksFuel) throw Waits("there is nothing to burn", told = true, ticks = AGAIN, advice = ". Coal, charcoal, or more than $WOOD planks or logs of one kind will do", brief = "nothing to burn", todo = "Put coal into $house")
+        if (lacksFuel && rules.burns.isEmpty()) throw Waits(
+            "nothing may burn in $house", told = true, ticks = AGAIN, advice = ". Choose what may burn at its sign, under \"${FuelPage.TITLE}\"", brief = "no fuel is chosen", todo = "Choose a fuel at its sign",
+        )
+        if (lacksFuel) rules.burns.find { it.type in FIRE && at.stores.carrier.brings(at.building, it.type.item, 1) }?.let { throw awaits(manyOf(it.type.item)) }
+        if (lacksFuel) throw Waits(
+            "there is nothing to burn", told = true, ticks = AGAIN, advice = ". ${rules.burns.inWords(wood = "more than $WOOD planks or logs of one kind").replaceFirstChar(Char::uppercase)} will do",
+            brief = "nothing to burn", todo = "Put ${manyOf(rules.burns.first().type.item)} into $house",
+        )
         // The others may bring some.
         throw Waits(
             "there is nothing to cook", told = true, ticks = AGAIN, advice = ". The cook can use raw meat, raw fish, potatoes, kelp, wheat and more",
@@ -295,8 +311,8 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
             if (times <= 0 || !rules.mayMake(product, things.keys)) continue
             if (!dish.inOven) return make(design, dish, times, things, isForStore = true)
             // Only coal: without any to spare it does not ask for some, as it does for the colonists.
-            val fires = FIRE.associateWith(rules::mayUseForStore).filterValues { it > 0 }
-            if (free!!.fuel == null && fires.isEmpty()) continue
+            val fires = rules.burns.map { it.type }.filter { it in FIRE }.associateWith(rules::mayUseForStore).filterValues { it > 0 }
+            if (fuelIn(free!!, rules) == null && fires.isEmpty()) continue
             cook(world, free, dish, things, fires, rules, isForStore = true)?.let { return it }
         }
         return null
@@ -327,6 +343,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
     /** What is done, or what is raw when no fire burns and it is not to be cooked any more. */
     private fun takeOut(world: World, place: BlockPosition) = Errand("takes the food out of the oven", emptyMap(), place) { rules ->
         ovenAt(world, place)?.let { oven ->
+            if (oven.raw == null) oven.takeBucket(hands)
             val food = oven.done ?: oven.raw?.takeIf { !oven.burns && !rules.mayMake(Dish.ofRaw.getValue(it.type).product, listOf(it.type)) } ?: return@let
             if (oven.done != null) oven.inventory.result = null else oven.inventory.smelting = null
             hands.add(food.type, food.amount)
@@ -344,32 +361,31 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         rules: Rules,
         isForStore: Boolean = false,
     ): Errand? {
-        val (raw, count) = things.entries.single()
-        val fuel = if (oven.fuel == null) fuelFor(count, there, rules) ?: return null else null
-        return Errand("cooks ${manyOf(dish.product.item)}", things + listOfNotNull(fuel), oven.place, dish.product, fuel?.first, makes = count, isForStore = isForStore) {
+        val (raw, all) = things.entries.single()
+        // What lies in the oven is used first, if it may burn and is enough for one thing at least. Else it makes room.
+        val left = fuelIn(oven, rules)
+        val fuel = if (left == null) fuelFor(all, there, rules) ?: return null else null
+        // No more goes in than there is a fire for.
+        val count = minOf(all, left ?: rules.burns.first { it.type == fuel!!.first }.makes(fuel!!.second))
+        return Errand("cooks ${manyOf(dish.product.item)}", listOfNotNull(raw to count, fuel).toMap(), oven.place, dish.product, fuel?.first, makes = count, isForStore = isForStore) {
             val now = ovenAt(world, oven.place)
             if (now?.isFree == true && hands.take(raw, count)) {
                 now.holds = raw.item
                 now.inventory.smelting = ItemStack.of(raw, count)
-                fuel?.let { addFuel(now, it) }
+                fuel?.let { (type, pieces) -> now.putFuel(hands, type, pieces) }
             }
         }
     }
 
-    private fun addFuel(oven: Oven, fuel: Pair<Material, Int>) {
-        val (type, count) = fuel
-        if (oven.fuel == null && hands.take(type, count)) oven.inventory.fuel = ItemStack.of(type, count)
-    }
+    /** How many things the fuel that is left in a free [oven] cooks. Null: there is none that may burn. */
+    private fun fuelIn(oven: Oven, rules: Rules): Int? = oven.fuel?.let { there -> rules.burns.find { it.type == there.type }?.makes(there.amount) }?.takeIf { it > 0 }
 
     /** What burns for [count] pieces, or for fewer when there is not enough of it. */
     private fun fuelFor(count: Int, there: Map<Material, Int>, rules: Rules): Pair<Material, Int>? {
-        FIRE.find { (there[it] ?: 0) > 0 }?.let { return it to minOf(there.getValue(it), ceil(count / A_COAL.toDouble()).toInt()) }
-        for (woods in listOf(Tag.ITEMS_PLANKS, Tag.ITEMS_LOGS_THAT_BURN)) {
-            for ((type, all) in there) {
-                if (!woods.isTagged(type) || !type.isFuel) continue
-                val spare = rules.spareOf(type, all)
-                if (spare > 0) return type to minOf(spare, ceil(count / A_WOOD).toInt())
-            }
+        for (fuel in rules.burns) {
+            val all = there[fuel.type] ?: continue
+            val pieces = minOf(rules.spareOf(fuel, all), fuel.piecesFor(count), fuel.type.maxStackSize)
+            if (pieces > 0 && fuel.makes(pieces) > 0) return fuel.type to pieces
         }
         lacksFuel = true
         return null
@@ -383,9 +399,8 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         /** For so many days it cooks ahead, for everybody. */
         const val DAYS = 3
 
-        /** So many pieces one of them cooks, in a furnace and in a smoker: that one is twice as fast in both. */
+        /** A fire is for so many pieces, when there is enough: that is what a coal cooks. */
         const val A_COAL = 8
-        const val A_WOOD = 1.5
 
         /** So many of each kind of wood stay for others. */
         const val WOOD = 64

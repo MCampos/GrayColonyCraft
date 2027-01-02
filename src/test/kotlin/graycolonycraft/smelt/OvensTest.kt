@@ -11,6 +11,7 @@ import graycolonycraft.cook.COOKS
 import graycolonycraft.cook.CookTest
 import graycolonycraft.cook.OvenMarks
 import graycolonycraft.feature.Request
+import graycolonycraft.fuel.Fuel
 import org.bukkit.Material
 import org.bukkit.block.Furnace
 import org.bukkit.event.inventory.InventoryMoveItemEvent
@@ -52,13 +53,23 @@ internal class OvensTest {
         for ((cell, part) in parts) block(hut.site.at(cell)).type = Material.matchMaterial(part.block)!!
         places = parts.entries.sortedBy { it.value.block == "blast_furnace" }.map { hut.site.at(it.key) }
         assertEquals(listOf(Material.FURNACE, Material.FURNACE, Material.BLAST_FURNACE), places.map { block(it).type })
-        ovens = Ovens(hands, { hut }, { now })
+        ovens = newOvens()
     }
 
     @AfterEach
     fun stop() {
         OvenMarks.trades -= SMELTS
         MockBukkit.unmock()
+    }
+
+    /** What may burn, and for charcoal the same unless a test says something else. */
+    private var may = listOf(Material.COAL, Material.CHARCOAL)
+    private fun newOvens() = Ovens(hands, { hut }, { now }) { Fuel.all.filter { it.type in may } }
+
+    /** So much is fetched to be burnt. */
+    private fun fuel(type: Material, count: Int) {
+        hands.add(type, count)
+        ovens.hasToBurn(type, count)
     }
 
     private fun block(at: BlockPosition) = world.getBlockAt(at.x, at.y, at.z)
@@ -77,7 +88,7 @@ internal class OvensTest {
     @Test
     fun `raw iron and its coal go in, the ingots come out, and nothing is lost or doubled`() {
         hands.add(Material.RAW_IRON, 20)
-        hands.add(Material.COAL, 5)
+        fuel(Material.COAL, 5)
         assertEquals(Fire.EMPTY, seen(blast)!!.fire)
         assertEquals(17, ovens.load(world, blast, Material.RAW_IRON, 17))
         assertEquals(mapOf(Material.RAW_IRON to 3, Material.COAL to 2), hands.contents)
@@ -101,7 +112,7 @@ internal class OvensTest {
     fun `no more goes in than there is coal for, and no coal means nothing`() {
         hands.add(Material.SAND, 30)
         assertEquals(0, ovens.load(world, furnace, Material.SAND, 30))
-        hands.add(Material.CHARCOAL, 2)
+        fuel(Material.CHARCOAL, 2)
         assertEquals(16, ovens.load(world, furnace, Material.SAND, 30))
         assertEquals(mapOf(Material.SAND to 14), hands.contents)
         assertEquals(Material.CHARCOAL, inside(furnace).fuel!!.type)
@@ -110,7 +121,7 @@ internal class OvensTest {
     /** An empty oven of the smelter in which charcoal is left. */
     private fun leavesCharcoal() {
         hands.add(Material.SAND, 8)
-        hands.add(Material.CHARCOAL, 1)
+        fuel(Material.CHARCOAL, 1)
         ovens.load(world, furnace, Material.SAND, 8)
         burn(furnace, 8)
         inside(furnace).fuel = ItemStack.of(Material.CHARCOAL, 2)
@@ -122,11 +133,11 @@ internal class OvensTest {
     fun `charcoal that is left in an oven does not burn for more charcoal, nor what has just been made`() {
         leavesCharcoal()
         hands.add(Material.OAK_LOG, 16)
-        hands.add(Material.CHARCOAL, 5)
+        fuel(Material.CHARCOAL, 5)
         assertEquals(0, ovens.load(world, furnace, Material.OAK_LOG, 16), "without coal nothing goes in")
         assertEquals(2 to 5, inside(furnace).fuel.count() to hands.count(Material.CHARCOAL))
         assertEquals(0, ovens.load(world, places[1], Material.OAK_LOG, 16), "nor into one without anything")
-        hands.add(Material.COAL, 2)
+        fuel(Material.COAL, 2)
         assertEquals(16, ovens.load(world, furnace, Material.OAK_LOG, 16))
         assertEquals(ItemStack.of(Material.COAL, 2), inside(furnace).fuel)
         assertEquals(mapOf(Material.CHARCOAL to 7), hands.contents)
@@ -147,7 +158,7 @@ internal class OvensTest {
     @Test
     fun `coal that is left in an oven counts`() {
         hands.add(Material.RAW_IRON, 24)
-        hands.add(Material.COAL, 4)
+        fuel(Material.COAL, 4)
         ovens.load(world, furnace, Material.RAW_IRON, 8)
         burn(furnace, 8)
         inside(furnace).fuel = ItemStack.of(Material.COAL, 1)
@@ -159,7 +170,7 @@ internal class OvensTest {
     @Test
     fun `a blast furnace gets iron only, and iron goes there first`() {
         hands.add(Material.SAND, 8)
-        hands.add(Material.COAL, 8)
+        fuel(Material.COAL, 8)
         assertEquals(0, ovens.load(world, blast, Material.SAND, 8))
         val all = ovens.look(world)
         assertEquals(blast, all.freeFor(Material.RAW_IRON).first().place)
@@ -173,12 +184,12 @@ internal class OvensTest {
     @Test
     fun `a cold oven gets coal again, or gives back what is raw`() {
         hands.add(Material.COBBLESTONE, 16)
-        hands.add(Material.COAL, 2)
+        fuel(Material.COAL, 2)
         ovens.load(world, furnace, Material.COBBLESTONE, 16)
         burn(furnace, 6)
         assertEquals(Fire.COLD to 16, seen(furnace)!!.run { fire to count })
         assertFalse(ovens.light(world, furnace), "there is none in the hands")
-        hands.add(Material.COAL, 5)
+        fuel(Material.COAL, 5)
         assertTrue(ovens.light(world, furnace))
         assertEquals(2 to 3, inside(furnace).fuel.count() to hands.count(Material.COAL))
         assertFalse(ovens.light(world, furnace), "it is not cold any more")
@@ -191,7 +202,7 @@ internal class OvensTest {
     @Test
     fun `when somebody takes things out nothing new goes in for ten minutes, but the rest is the smelter's`() {
         hands.add(Material.RAW_IRON, 16)
-        hands.add(Material.COAL, 4)
+        fuel(Material.COAL, 4)
         ovens.load(world, furnace, Material.RAW_IRON, 8)
         ovens.look(world)
         burn(furnace, 8)
@@ -211,7 +222,7 @@ internal class OvensTest {
     @Test
     fun `what a hopper or the owner adds makes the oven his, and nothing of it is touched`() {
         hands.add(Material.RAW_IRON, 16)
-        hands.add(Material.COAL, 2)
+        fuel(Material.COAL, 2)
         ovens.load(world, furnace, Material.RAW_IRON, 8)
         server.pluginManager.callEvent(InventoryMoveItemEvent(server.createInventory(null, 9), ItemStack.of(Material.RAW_IRON), inside(furnace), true))
         burn(furnace, 8)
@@ -232,9 +243,9 @@ internal class OvensTest {
     @Test
     fun `after a stop what is in the ovens is found again, and it is not the cook's`() {
         hands.add(Material.RAW_IRON, 8)
-        hands.add(Material.COAL, 1)
+        fuel(Material.COAL, 1)
         ovens.load(world, furnace, Material.RAW_IRON, 8)
-        ovens = Ovens(hands, { hut }, { now })
+        ovens = newOvens()
         assertEquals(listOf(Fire.BURNS, Material.IRON_INGOT, 8), seen(furnace)!!.run { listOf(fire, product, count) })
         assertNull(COOKS.ovenAt(world, furnace))
         burn(furnace, 8)
@@ -245,7 +256,7 @@ internal class OvensTest {
     @Test
     fun `an oven that is gone or not loaded is left out, and what was in it is not looked for`() {
         hands.add(Material.RAW_IRON, 16)
-        hands.add(Material.COAL, 4)
+        fuel(Material.COAL, 4)
         ovens.load(world, furnace, Material.RAW_IRON, 8)
         block(furnace).type = Material.AIR
         val all = ovens.look(world)
@@ -267,7 +278,7 @@ internal class OvensTest {
         val beside = blast.copy(y = blast.y + 9)
         block(beside).type = Material.FURNACE
         hands.add(Material.RAW_IRON, 8)
-        hands.add(Material.COAL, 1)
+        fuel(Material.COAL, 1)
         assertEquals(0, ovens.load(world, beside, Material.RAW_IRON, 8))
     }
 

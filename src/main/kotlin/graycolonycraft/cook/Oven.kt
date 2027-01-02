@@ -1,5 +1,6 @@
 package graycolonycraft.cook
 
+import graycolonycraft.building.Hands
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.plain
 import graycolonycraft.colony.BlockPosition
@@ -23,6 +24,9 @@ internal class OvenTrade(val mark: NamespacedKey, val makes: Map<Material, Mater
         (world.blockAt(place).getState(false) as? Furnace)?.takeIf { it.type in uses }?.let { Oven(place, it, this) }?.takeIf { it.isIts }
 }
 
+/** In the data of an oven into which a worker has put a bucket of lava: the bucket is the colony's. Worlds have it: never change it. */
+internal val LAVA = NamespacedKey("graycolonycraft", "lava_bucket")
+
 /** One oven as [trade] sees it, at one moment. */
 internal class Oven(val place: BlockPosition, state: Furnace, private val trade: OvenTrade) {
     private val data = state.persistentDataContainer
@@ -30,7 +34,11 @@ internal class Oven(val place: BlockPosition, state: Furnace, private val trade:
     val burns = state.burnTime > 0
     val raw: ItemStack? = inventory.smelting?.takeUnless { it.isEmpty }
     val done: ItemStack? = inventory.result?.takeUnless { it.isEmpty }
-    val fuel: ItemStack? = inventory.fuel?.takeUnless { it.isEmpty }
+    private val inFuel: ItemStack? = inventory.fuel?.takeUnless { it.isEmpty }
+
+    /** What is left of the lava that its worker has burnt. It goes home. */
+    val bucket: ItemStack? = inFuel?.takeIf { it.type == Material.BUCKET && it.isPlain && data.has(LAVA, PersistentDataType.BYTE) }
+    val fuel: ItemStack? = inFuel.takeIf { bucket == null }
 
     val isFree get() = raw == null && done == null
 
@@ -42,9 +50,9 @@ internal class Oven(val place: BlockPosition, state: Furnace, private val trade:
     /** Whether nobody else has something in it. */
     val isIts: Boolean
         get() {
-            // An empty bucket, for example.
+            // An empty bucket of somebody else, for example.
             if (fuel?.type?.isFuel == false) return false
-            if (isFree) return fuel == null || holds != null
+            if (isFree) return fuel == null || holds != null && fuel.isPlain
             val (from, to) = trade.makes.entries.find { it.key.item == holds } ?: return false
             return (raw == null || raw.isPlain && raw.type == from) && (done == null || done.isPlain && done.type == to)
         }
@@ -52,6 +60,26 @@ internal class Oven(val place: BlockPosition, state: Furnace, private val trade:
     init {
         // Somebody has emptied it. What comes in next may be his.
         if (isFree && holds != null) holds = if (fuel == null) null else ""
+        if (inFuel?.type != Material.LAVA_BUCKET && inFuel?.type != Material.BUCKET) data.remove(LAVA)
+    }
+
+    /** From now on [count] of the fuel [type] lie in it, out of [hands]. What has lain there comes into them first. False, and nothing has changed: there are not so many. */
+    fun putFuel(hands: Hands, type: Material, count: Int): Boolean {
+        val there = inventory.fuel?.takeUnless { it.isEmpty }
+        if (count <= 0 || hands.count(type) + (there?.takeIf { it.type == type }?.amount ?: 0) < count) return false
+        there?.let { hands.addKnown(it.type, it.amount) }
+        check(hands.take(type, count))
+        inventory.fuel = ItemStack.of(type, count)
+        if (type == Material.LAVA_BUCKET) data.set(LAVA, PersistentDataType.BYTE, 1) else data.remove(LAVA)
+        return true
+    }
+
+    /** The [bucket] comes into [hands]. */
+    fun takeBucket(hands: Hands) {
+        if (bucket == null) return
+        inventory.fuel = null
+        data.remove(LAVA)
+        hands.addKnown(bucket.type, bucket.amount)
     }
 
     private val ItemStack.isPlain get() = plain(type.item).isSimilar(this)

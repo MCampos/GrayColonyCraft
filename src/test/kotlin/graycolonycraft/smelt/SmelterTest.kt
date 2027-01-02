@@ -100,6 +100,9 @@ internal class SmelterTest {
     /** How far each oven is with the thing that it smelts, in ticks. */
     private val done = HashMap<BlockPosition, Int>()
 
+    /** What the ovens have burnt. */
+    private val burnt = HashMap<Material, Int>()
+
     /** The most that burnt at the same time. */
     private var together = 0
 
@@ -185,8 +188,10 @@ internal class SmelterTest {
             val raw = oven.inventory.smelting?.takeUnless { it.isEmpty }
             val fuel = oven.inventory.fuel?.takeUnless { it.isEmpty }
             if (oven.burnTime <= 0 && raw != null && fuel != null) {
-                oven.burnTime = if (isBlast) 800 else 1600
-                oven.inventory.fuel = if (fuel.amount > 1) fuel.asQuantity(fuel.amount - 1) else null
+                val ticks = fuel.type.asItemType()!!.burnDuration
+                burnt.merge(fuel.type, 1, Int::plus)
+                oven.burnTime = (if (isBlast) ticks / 2 else ticks).toShort()
+                oven.inventory.fuel = if (fuel.type == Material.LAVA_BUCKET) ItemStack.of(Material.BUCKET) else if (fuel.amount > 1) fuel.asQuantity(fuel.amount - 1) else null
             }
             if (oven.burnTime <= 0) continue
             oven.burnTime = (oven.burnTime - 1).toShort()

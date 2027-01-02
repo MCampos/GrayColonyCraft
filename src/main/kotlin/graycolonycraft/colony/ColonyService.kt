@@ -547,7 +547,10 @@ class ColonyService(
     }
 
     /** What the owner has set in [building] under this [name], one of the [Settings]. Null: nothing, so it is as the caller has it at first. It stays at every level. */
-    fun settingIn(building: Building, name: String): Int? = buildingSettings.of(building.id)[name]
+    fun settingIn(building: Building, name: String): Int? = settingsIn(building)[name]
+
+    /** All that the owner has set in [building], by the names. */
+    fun settingsIn(building: Building): Map<String, Int> = buildingSettings.of(building.id)
 
     /** Null as [value]: as at first again. It counts at once, and no more when storing it fails. [answer] as in [create]. */
     fun setIn(building: Building, name: String, value: Int?, answer: (StoreResult) -> Unit) {

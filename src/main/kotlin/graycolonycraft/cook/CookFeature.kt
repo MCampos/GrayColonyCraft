@@ -9,11 +9,17 @@ import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Crew
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Hint
+import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.FOODS
 import graycolonycraft.food.item
+import graycolonycraft.fuel.Burns
+import graycolonycraft.fuel.FIRE
+import graycolonycraft.fuel.FuelPage
+import graycolonycraft.fuel.Fuels
+import graycolonycraft.fuel.inWords
 import org.bukkit.Material
 import org.bukkit.inventory.RecipeChoice
 import java.util.UUID
@@ -33,13 +39,17 @@ internal object CookFeature : Feature {
     override fun start(shared: Shared): Running {
         shared.plugin.server.pluginManager.registerEvents(OvenMarks, shared.plugin)
         val cooks = HashMap<UUID, Cook>()
-        val crew = Crew(shared, COOKHOUSE) { place -> Cook(place, shared, cooks::values).also { cooks[place.building.id] = it } }
+        val fuels = Fuels(shared.colonies, wood = Burns.EVERYTHING)
+        val page = FuelPage(shared, fuels)
+        val crew = Crew(shared, COOKHOUSE) { place -> Cook(place, shared, fuels, cooks::values).also { cooks[place.building.id] = it } }
         return object : Running by crew {
             /** What it cooks with, what it has cooked and all other food is for the people who come here. */
             override fun keeps(building: Building, item: Material): Int =
                 if (building.type != COOKHOUSE) 0
                 else if (item in Dish.products) cooks[building.id]?.keeps(item) ?: Int.MAX_VALUE
-                else if (item in FOODS || item in Dish.ingredients || item in FIRE) Int.MAX_VALUE else 0
+                else if (item in FOODS || item in Dish.ingredients || item in FIRE && fuels.of(building).any { it.type == item }) Int.MAX_VALUE else 0
+
+            override fun menuOf(building: Building): List<MenuEntry> = if (building.type == COOKHOUSE) listOf(page.entry(building)) else emptyList()
 
             override fun hintFor(colony: Colony, request: Request): Hint? {
                 if (!request.isForStore || Dish.products.none { it.item == request.item } || request.item in shared.colonies.keptFoodOf(colony)) return null
@@ -49,7 +59,11 @@ internal object CookFeature : Feature {
 
             override fun requests(colony: Colony): List<Request> = shared.colonies.buildingsOf(colony)
                 .filter { it.isInUse && cooks[it.id]?.lacksFuel == true && shared.colonies.workerOf(it) != null }
-                .map { Request("coal", 8, "the ${shared.builds.title(it)}, to cook with", it) }
+                .mapNotNull { kitchen ->
+                    // All else it burns only when nobody needs it, so it does not ask for that.
+                    val fire = fuels.of(kitchen).filter { it.type in FIRE }
+                    fire.firstOrNull()?.let { Request(it.type.item, 8, "the ${shared.builds.title(kitchen)}, to burn ${fire.inWords()}", kitchen) }
+                }
         }
     }
 }
