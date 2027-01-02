@@ -2,11 +2,12 @@ package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.worlddata.Journal
-import graycolonycraft.worlddata.LONGEST
 import graycolonycraft.worlddata.Lot
 import graycolonycraft.worlddata.NAMESPACE
 import graycolonycraft.worlddata.Piece
 import graycolonycraft.worlddata.itemOf
+import graycolonycraft.worlddata.read
+import graycolonycraft.worlddata.write
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.Tag
@@ -286,9 +287,17 @@ class Hands : Payer {
         }
     }
 
-    /** What is in them, into the data of [world], for [whose] building. It is still here. */
-    internal fun writeTo(world: World, whose: UUID) {
+    /** What is in them, into the data of [world], for [whose] building. It is still here. The answer is how long the text about the lots is. */
+    internal fun writeTo(world: World, whose: UUID): Int =
         write(world.persistentDataContainer, whose, items.keys.flatMap { lots.getValue(it) })
+
+    /** Where those came from that were here at the change [settled] already: by now they are nowhere else on the disk. */
+    internal fun forgetPlaces(settled: Long) {
+        for (all in lots.values) for ((i, lot) in all.withIndex()) {
+            if (lot.id > settled || lot.pieces.isEmpty() || lot.pieces.any { it.number > settled }) continue
+            if (!lot.isMade && lot.pieces.single().at == null) continue
+            all[i] = Lot(lot.id, lot.type, lot.count, lot.isMade, if (lot.isMade) emptyList() else lot.pieces.map { it.copy(at = null) })
+        }
     }
 
     /**
@@ -346,16 +355,17 @@ class Hands : Payer {
         }
 
         /** [lots] are what [whose] hands have in [data] then. */
-        internal fun write(data: PersistentDataContainer, whose: UUID, lots: List<Lot>) {
+        internal fun write(data: PersistentDataContainer, whose: UUID, lots: List<Lot>): Int {
             if (lots.isEmpty()) {
                 data.remove(keyOf(whose))
                 data.remove(lotsOf(whose))
-                return
+                return 0
             }
             val items = lots.groupBy { it.type }.entries.joinToString(" ") { (type, some) -> "$type=${some.sumOf { it.count }}" }
             data.set(keyOf(whose), PersistentDataType.STRING, items)
             val text = lots.joinToString(";") { it.write() }
-            if (text.length > LONGEST || lots.all { it.id == 0L }) data.remove(lotsOf(whose)) else data.set(lotsOf(whose), PersistentDataType.STRING, text)
+            if (lots.all { it.id == 0L }) data.remove(lotsOf(whose)) else data.write(lotsOf(whose), text)
+            return text.length
         }
 
         /** Whether the data of [world] have any items for [whose]. */
@@ -390,7 +400,7 @@ class Hands : Payer {
             val items = data.get(keyOf(whose), PersistentDataType.STRING)?.split(' ')?.map { it.split('=') }.orEmpty()
                 .mapNotNull { (type, count) -> itemOf(type)?.let { it to count.toInt() } }
             val lots = try {
-                data.get(lotsOf(whose), PersistentDataType.STRING)?.split(';').orEmpty().mapNotNull { Lot.read(it, world.key.toString()) }
+                data.read(lotsOf(whose))?.split(';').orEmpty().mapNotNull { Lot.read(it, world.key.toString()) }
             } catch (_: RuntimeException) {
                 emptyList()
             }

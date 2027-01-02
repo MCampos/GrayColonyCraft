@@ -79,7 +79,7 @@ class JournalTest {
     )
 
     private fun pageOf(i: Int) = chunk(i).persistentDataContainer.run {
-        Page(barrel(i).contents.map { it?.clone() }, get(NUMBER, PersistentDataType.LONG), get(LINES, PersistentDataType.STRING), ground[i], wall[i])
+        Page(barrel(i).contents.map { it?.clone() }, get(NUMBER, PersistentDataType.LONG), read(LINES), ground[i], wall[i])
     }
 
     private fun worldNow(): ByteArray = Entries.of(world.persistentDataContainer)
@@ -94,7 +94,7 @@ class JournalTest {
             wall[i] = page.wall
             chunk(i).persistentDataContainer.run {
                 if (page.number == null) remove(NUMBER) else set(NUMBER, PersistentDataType.LONG, page.number)
-                if (page.lines == null) remove(LINES) else set(LINES, PersistentDataType.STRING, page.lines)
+                if (page.lines == null) remove(LINES) else write(LINES, page.lines)
             }
         }
         return AfterCrash(plugin, world, listOf(Claim(world.key.toString(), 2, 0, 5))).run()
@@ -227,7 +227,7 @@ class JournalTest {
         val whose = UUID(1, 1)
         world.persistentDataContainer.set(key("hands_$whose"), PersistentDataType.STRING, "OAK_LOG=12 MOON_DUST=3 STONE=200")
         // Of a later version, before the older one was there again.
-        world.persistentDataContainer.set(key("lots_$whose"), PersistentDataType.STRING, "1,1,oak_log,5")
+        world.persistentDataContainer.write(key("lots_$whose"), "1,1,oak_log,5")
         startWith(worldNow(), barrels.indices.map(::pageOf))
         val hands = Hands.takeFrom(world, whose)!!
         assertEquals(mapOf(Material.OAK_LOG to 12, Material.STONE to 200), hands.contents.toMap())
@@ -242,21 +242,64 @@ class JournalTest {
         assertEquals(7, Hands.takeFrom(world, UUID(1, 2))!!.count(Material.OAK_LOG))
     }
 
-    /** The server cannot save a chunk with a longer text. */
+    /** Nothing of it is left out before the whole world is saved: one chunk may be from before all of it, and the other from after it. */
     @Test
-    fun `the lines stay short enough, and old ones go`() {
+    fun `what gets too long is kept until the whole world is saved, and nothing is there twice`() {
+        barrel(0).addItem(ItemStack.of(Material.OAK_LOG, 64))
         val who = hands(UUID(1, 1))
-        repeat(3000) {
-            who.add(Material.OAK_LOG, 1, place(0).at(), inOneGo = true)
-            who.take(Material.OAK_LOG, 1, place(0).at(), inOneGo = true)
-        }
-        fun lines() = chunk(0).persistentDataContainer.get(LINES, PersistentDataType.STRING)!!
-        assertTrue(lines().length in LONGEST / 2..LONGEST)
         journal.save()
-        assertTrue(world.persistentDataContainer.get(LINES, PersistentDataType.STRING)!!.length <= LONGEST)
+        val before = barrels.indices.map(::pageOf)
+        repeat(1500) {
+            who.takeOutOf(store(0), "oak_log", 1)
+            who.putInto(store(1), Material.OAK_LOG)
+            who.takeOutOf(store(1), "oak_log", 1)
+            who.putInto(store(0), Material.OAK_LOG)
+        }
+        who.takeOutOf(store(0), "oak_log", 64)
+        who.putInto(store(1), Material.OAK_LOG)
+        fun lines() = chunk(1).persistentDataContainer.read(LINES)!!
+        assertTrue(lines().length > LONGEST)
+        assertTrue(journal.isFull)
+        val data = worldNow()
+        val after = barrels.indices.map(::pageOf)
+        journal.save()
+        val later = worldNow()
+        // As soon as all is saved.
+        journal.wasSavedWhole()
+        assertFalse(journal.isFull)
+        server.scheduler.performTicks(201)
+        who.add(Material.DIRT, 1, place(1).at())
+        assertEquals(1, lines().split('\n').size)
+        journal.save()
+        assertFalse(world.persistentDataContainer.has(LINES))
+        for (one in listOf(data, later)) for (a in listOf(before, after)) for (b in listOf(before, after)) {
+            startWith(one, listOf(a[0], b[1], after[2]))
+            assertTrue(all() <= 64 * LOG, "${all()}")
+        }
+    }
+
+    /** Somebody has very many things out of a chest, one by one. */
+    @Test
+    fun `however much somebody carries, it is known where it comes from`() {
+        barrel(0).contents = Array(27) { ItemStack.of(Material.OAK_LOG, 64) }
+        val before = barrels.indices.map(::pageOf)
+        val who = hands(UUID(1, 1))
+        repeat(27 * 64) { who.takeOutOf(store(0), "oak_log", 1) }
+        journal.save()
+        assertTrue(journal.isFull)
+        val data = worldNow()
+        startWith(data, before)
+        assertEquals(27 * 64 * LOG, all())
+    }
+
+    @Test
+    fun `old lines go`() {
+        val who = hands(UUID(1, 1))
+        who.add(Material.OAK_LOG, 1, place(0).at(), inOneGo = true)
+        who.take(Material.OAK_LOG, 1, place(0).at(), inOneGo = true)
         server.scheduler.performTicks(12_001)
         who.add(Material.OAK_LOG, 1, place(0).at())
-        assertEquals(1, lines().split('\n').size)
+        assertEquals(1, chunk(0).persistentDataContainer.read(LINES)!!.split('\n').size)
         journal.save()
         assertFalse(world.persistentDataContainer.has(LINES))
     }
@@ -279,7 +322,7 @@ class JournalTest {
         val who = hands(UUID(1, 1))
         repeat(20) { who.add(Material.OAK_LOG, 1, beside(0)) }
         repeat(15) { who.pay("oak_log", 1, beside(0)) }
-        assertEquals(2, chunk(0).persistentDataContainer.get(LINES, PersistentDataType.STRING)!!.split('\n').size)
+        assertEquals(2, chunk(0).persistentDataContainer.read(LINES)!!.split('\n').size)
     }
 
     private companion object {

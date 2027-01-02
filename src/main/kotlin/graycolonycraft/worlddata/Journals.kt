@@ -9,9 +9,21 @@ import org.bukkit.event.world.WorldLoadEvent
 import org.bukkit.event.world.WorldSaveEvent
 import org.bukkit.plugin.Plugin
 
+private const val SECOND = 20L
+
 /** Begins a [Journal] for each world, after what a crash has left there is put in order. [autosave] is how many ticks lie between two saves. */
 internal class Journals(private val plugin: Plugin, private val colonies: ColonyService?, private val autosave: () -> Int) : Listener {
-    fun start() = plugin.server.worlds.forEach(::begin)
+    fun start() {
+        plugin.server.worlds.forEach(::begin)
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable(::saveWhatIsFull), SECOND, SECOND)
+    }
+
+    private fun saveWhatIsFull() {
+        for (world in plugin.server.worlds) Journal.of(world)?.takeIf { it.isFull }?.let {
+            world.save()
+            it.wasSavedWhole()
+        }
+    }
 
     private fun begin(world: World) {
         val claims = colonies?.all().orEmpty().map { it.claim }.filter { it.world == world.key.toString() }

@@ -18,8 +18,19 @@ internal val LINES = NamespacedKey(NAMESPACE, "carried_lines")
 /** In the data of a world that was saved after everybody had put down what he was doing: nothing in it has changed since. */
 internal val ENDED = NamespacedKey(NAMESPACE, "carried_ended")
 
-/** The server cannot write a longer text than 65535 bytes, and then the whole chunk would not be saved. */
+/** In bytes. Longer than this it gets only until the whole world is saved, see [Journal.isFull]. Nothing is left out before that. */
 internal const val LONGEST = 60_000
+
+/** In ticks. What the server was told to save is on the disk by then. */
+private const val WRITTEN_AFTER = 200
+
+/** In ticks. */
+private const val FULL_AGAIN = 1200
+
+/** As bytes: a longer text than 65535 the server could not write, and then the whole chunk would not be saved. */
+internal fun PersistentDataContainer.write(key: NamespacedKey, text: String) = set(key, PersistentDataType.BYTE_ARRAY, text.encodeToByteArray())
+
+internal fun PersistentDataContainer.read(key: NamespacedKey): String? = get(key, PersistentDataType.BYTE_ARRAY)?.decodeToString()
 
 /** In ticks. What the same one does in the same chunk within this time is one line. So much work at most is lost when the chunk is saved in between. */
 private const val TOGETHER = 200
@@ -129,7 +140,7 @@ private fun String.long() = toLong(36)
 
 /** The lines in [data], the oldest first. One that cannot be read is left out. */
 internal fun linesIn(data: PersistentDataContainer, world: String, since: Int): List<Line> =
-    data.get(LINES, PersistentDataType.STRING)?.split('\n').orEmpty().mapNotNull { text ->
+    data.read(LINES)?.split('\n').orEmpty().mapNotNull { text ->
         try {
             Line.read(text, world, since)
         } catch (_: RuntimeException) {
@@ -137,10 +148,11 @@ internal fun linesIn(data: PersistentDataContainer, world: String, since: Int): 
         }
     }
 
-internal fun write(lines: ArrayDeque<Line>, data: PersistentDataContainer) {
-    var length = lines.sumOf { it.write().length + 1 }
-    while (length > LONGEST) length -= lines.removeFirst().write().length + 1
-    if (lines.isEmpty()) data.remove(LINES) else data.set(LINES, PersistentDataType.STRING, lines.joinToString("\n") { it.write() })
+/** The answer is how long it is. */
+internal fun write(lines: Collection<Line>, data: PersistentDataContainer): Int {
+    val text = lines.joinToString("\n") { it.write() }
+    if (lines.isEmpty()) data.remove(LINES) else data.write(LINES, text)
+    return text.length
 }
 
 /**
@@ -177,7 +189,29 @@ internal class Journal(private val world: World, private val keeps: Int) {
     /** What is from before the last save may be in the data of the world on the disk, so it stays as it is. */
     private var lastSave = number
 
+    /** The last change, and the tick, of the last time when the whole world was saved because this [isFull]. */
+    private var wholeNumber = 0L
+    private var wholeTick = 0
+
+    /** Somewhere the text is longer than [LONGEST]. Save the world with all its chunks, and say so with [wasSavedWhole]. */
+    var isFull = false
+        private set
+
     private val now get() = Bukkit.getCurrentTick()
+
+    private fun hasLength(length: Int) {
+        if (length > LONGEST && (wholeNumber == 0L || now - wholeTick > FULL_AGAIN)) isFull = true
+    }
+
+    /** From then on nobody has to know what was before. */
+    fun wasSavedWhole() {
+        isFull = false
+        wholeNumber = number
+        wholeTick = now
+    }
+
+    /** All up to this change is on the disk, in the chunks as in the data of the world. */
+    private val settled get() = if (wholeNumber > 0 && now - wholeTick > WRITTEN_AFTER) wholeNumber else 0
 
     fun next(): Long = ++number
 
@@ -236,13 +270,14 @@ internal class Journal(private val world: World, private val keeps: Int) {
         val data = chunkAt(at).persistentDataContainer
         val page = pageAt(at)
         forgetOld(page)
-        write(page, data)
+        hasLength(write(page, data))
         data.set(NUMBER, PersistentDataType.LONG, number)
     }
 
     private fun forgetOld(lines: ArrayDeque<Line>): Boolean {
         val before = lines.size
-        while (lines.isNotEmpty() && now - lines.first().since > keeps) lines.removeFirst()
+        val settled = settled
+        while (lines.isNotEmpty() && (now - lines.first().since > keeps || lines.first().number <= settled)) lines.removeFirst()
         return lines.size < before
     }
 
@@ -250,12 +285,13 @@ internal class Journal(private val world: World, private val keeps: Int) {
     fun save() {
         for ((whose, carrier) in carriers) {
             if (carrier.hands.changes == carrier.written) continue
-            carrier.hands.writeTo(world, whose)
+            carrier.hands.forgetPlaces(settled)
+            hasLength(carrier.hands.writeTo(world, whose))
             carrier.beside()
             carrier.written = carrier.hands.changes
         }
         val data = world.persistentDataContainer
-        if (forgetOld(given) || hasGiven) write(given, data)
+        if (forgetOld(given) || hasGiven) hasLength(write(given, data))
         hasGiven = false
         // Without a change the world stays as it is, and the server need not write it.
         if (number != lastSave || !data.has(NUMBER)) data.set(NUMBER, PersistentDataType.LONG, number)

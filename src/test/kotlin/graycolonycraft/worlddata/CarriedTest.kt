@@ -180,7 +180,7 @@ internal class CarriedTest {
                     if (x == 0) corners.find { it.z shr 4 == z }?.let { chestAt(it.z) }?.contents.orEmpty().map { it?.clone() } else emptyList(),
                     (17 until 17 + DIRT).filter { it shr 4 == x && z == 0 && world.getBlockAt(it, 70, 0).type == Material.DIRT }.map { home.centre.copy(x = it) },
                     world.entities.filterIsInstance<Item>().filter { it.isValid && isHere(it.location) }.map { it.location to it.itemStack.clone() },
-                    own.get(NUMBER, PersistentDataType.LONG), own.get(LINES, PersistentDataType.STRING),
+                    own.get(NUMBER, PersistentDataType.LONG), own.read(LINES),
                 )
             }
         }
@@ -205,7 +205,7 @@ internal class CarriedTest {
                 part.lying.forEach { (at, item) -> world.dropItem(at, item.clone()) }
                 world.getChunkAt(x, z).persistentDataContainer.run {
                     if (part.number == null) remove(NUMBER) else set(NUMBER, PersistentDataType.LONG, part.number)
-                    if (part.lines == null) remove(LINES) else set(LINES, PersistentDataType.STRING, part.lines)
+                    if (part.lines == null) remove(LINES) else write(LINES, part.lines)
                 }
             }
             AfterCrash(plugin, world, storage.stored.map { it.claim }).run()
