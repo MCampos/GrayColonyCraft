@@ -489,6 +489,46 @@ internal class RoadworksTest {
     }
 
     @Test
+    fun `a building takes nothing that somebody has put in the place of a road`() {
+        give(Material.COBBLESTONE, 128)
+        give(Material.TORCH, 20)
+        finish(order(RoadKind.COBBLESTONE, 3, 0 to 3, 30 to 3))
+        fun owns(x: Int, z: Int) = works.owns(colony, world.getBlockAt(x, TOP, z))
+        assertTrue(owns(12, 3))
+        assertFalse(owns(12, 6))
+        for (type in listOf(Material.CHEST, Material.OAK_PLANKS, Material.DIAMOND_BLOCK)) {
+            world.getBlockAt(12, TOP, 3).type = type
+            assertFalse(owns(12, 3), "$type")
+        }
+    }
+
+    /** After a crash the world may be older than what is stored: then a part of the road does not lie there yet, and its blocks are in the chest. */
+    @Test
+    fun `a better kind and taking up go well when a part of the old road is not there after a crash`() {
+        give(Material.GRAVEL, 64)
+        give(Material.COBBLESTONE, 64)
+        give(Material.TORCH, 20)
+        give(Material.DIRT, 64)
+        val road = order(RoadKind.GRAVEL, 1, 0 to 0, 20 to 0)
+        finish(road)
+        fun goesBack(from: Int, type: Material) {
+            fill(from..20, TOP..TOP, 0..0, Material.GRASS_BLOCK)
+            give(type, 21 - from)
+        }
+        goesBack(9, Material.GRAVEL)
+        works.better(now(road)!!, RoadKind.COBBLESTONE, { throw AssertionError(it) }) {}
+        until("the better road") { now(road)!!.run { !isUnfinished && kind == RoadKind.COBBLESTONE } }
+        assertEquals(21, placed(road, Material.COBBLESTONE))
+        assertEquals(64 to 43, has(Material.GRAVEL) to has(Material.COBBLESTONE))
+        goesBack(9, Material.COBBLESTONE)
+        works.takeUp(now(road)!!, { throw AssertionError(it) }) {}
+        until("taking it up") { now(road) == null }
+        assertEquals(0, placed(road, Material.COBBLESTONE))
+        assertEquals(64 to 64, has(Material.GRAVEL) to has(Material.COBBLESTONE))
+        assertTrue((0..20).all { world.getBlockAt(it, TOP, 0).type in setOf(Material.DIRT, Material.GRASS_BLOCK) })
+    }
+
+    @Test
     fun `it can be canceled, and then its blocks stay`() {
         give(Material.COBBLESTONE, 128)
         give(Material.TORCH, 10)

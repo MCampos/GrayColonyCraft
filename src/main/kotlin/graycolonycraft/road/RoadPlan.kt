@@ -22,6 +22,9 @@ internal val TORCH = Part("torch")
 /** A road block of any kind: the item of a path is the earth that it was made of, and of every other one it is the block itself. */
 internal val ANY_SURFACE = Part("dirt_path", alsoFine = (RoadKind.entries - RoadKind.PATH).flatMapTo(HashSet()) { it.forms })
 
+/** What bridges are made of. */
+internal val ANY_BRIDGE = Part("oak_planks", alsoFine = PLANKS.alsoFine + FENCES + "oak_fence")
+
 /** Earth comes where a road was. What somebody has put there since stays, and so does a hole. */
 private val EARTH = Part("dirt", insteadOf = ANY_SURFACE.alsoFine + ANY_SURFACE.block)
 

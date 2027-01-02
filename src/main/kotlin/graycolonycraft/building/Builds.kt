@@ -13,7 +13,6 @@ import graycolonycraft.repair.damageOf
 import graycolonycraft.repair.stepsLeft
 import graycolonycraft.repair.wordsOfOthers
 import graycolonycraft.road.Roadworks
-import graycolonycraft.road.Spot
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -1052,7 +1051,7 @@ class Builds internal constructor(
         (moves?.let(::whyNotMove) ?: whyNoPlace(world, site, blueprint, colony, moves))?.let { return it to Groundwork() }
         if (blueprint.isOwnersBox) return (whyNotFree(world, site, blueprint) ?: whyNoBox(world, site, blueprint)) to Groundwork()
         if (blueprint.core == null) return whyNotFree(world, site, blueprint) to Groundwork()
-        val surveyor = Surveyor(world, site, blueprint, colonies.buildingsOf(colony), colony.claim) { roadworks.hasBlockAt(colony, site.world, Spot(it.x, it.y, it.z)) }
+        val surveyor = Surveyor(world, site, blueprint, colonies.buildingsOf(colony), colony.claim) { roadworks.owns(colony, it) }
         return surveyor.refusal() to surveyor.work
     }
 

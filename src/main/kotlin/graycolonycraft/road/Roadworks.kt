@@ -18,6 +18,7 @@ import graycolonycraft.colony.StoreResult
 import graycolonycraft.repair.stepsLeft
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.World
+import org.bukkit.block.Block
 import org.bukkit.plugin.Plugin
 import java.time.Instant
 import java.util.UUID
@@ -386,8 +387,11 @@ internal class Roadworks internal constructor(private val plugin: Plugin, privat
         return null
     }
 
-    /** Whether the block at this place may be one of a road: then a building that comes there can have it taken away. */
-    fun hasBlockAt(colony: Colony, world: String, at: Spot): Boolean = of(colony).any { it.world == world && it.shape.hasBlockAt(at) }
+    /** Whether [block] is one of a road: then a building that comes there can have it taken away. What somebody has put in its place is not. */
+    fun owns(colony: Colony, block: Block): Boolean {
+        val at = Spot(block.x, block.y, block.z)
+        return of(colony).any { it.world == block.world.key.toString() && it.shape.hasBlockAt(at) && block.isOf(if (at in it.shape.torches) TORCH else if (it.shape.isBridgeAt(at)) ANY_BRIDGE else ANY_SURFACE) }
+    }
 
     private companion object {
         const val FAR_AWAY = "Not all of this road is loaded. Please go to the middle of it and try again."
