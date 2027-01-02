@@ -7,6 +7,7 @@ its feature names a workplace. What a feature can add:
   Town Hall should use the same ones.
 - `Running.callsOf(building)`: what waits for the owner there, as damage. It is on the sign and the page. When it has been there for two looks the
   news tell of it, and when it is over they say so, with `Call.over` or with the matter itself.
+- What no look can find, such as an order to the guards, a feature writes itself, by `KeepsNews`.
 - `Running.workOf(colonist)`: what the worker does. Its `brief` is what the sign says when the whole state is too long.
 
 All else is found by comparing: levels, who works there, their skills, recipes. The last state and 20 news are in the data of the chunk in which the

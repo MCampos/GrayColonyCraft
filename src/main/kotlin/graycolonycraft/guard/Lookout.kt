@@ -12,12 +12,15 @@ import org.bukkit.entity.Mob
 import java.util.UUID
 
 /**
- * Which foe one guard goes for. It must be within the range of the tower and in the claim, under the sky and not in a cave, and it must be able to
+ * Which foe one guard goes for. It must be within the [Area] that he looks after and in the claim, under the sky and not in a cave, and it must be able to
  * come to him or be there already; so nobody jumps into a pit after it. What he does not see counts only at the door of a building. Server thread only.
  */
 internal class Lookout(private val shared: Shared) {
     private class GivenUp(val place: Location, val tick: Int)
     private class HasWay(val yes: Boolean, val tick: Int)
+
+    /** Within [range] blocks of [centre]. With [alsoBelow] foes in a cave count too, for who is in one himself. */
+    class Area(val centre: Location, val range: Double, val alsoBelow: Boolean = false)
 
     /** At the last look. Null: there is none. */
     var foe: Mob? = null
@@ -31,7 +34,7 @@ internal class Lookout(private val shared: Shared) {
     private val now get() = shared.plugin.server.currentTick
 
     /** Once a second. [being] is the guard; [shoots]: it has a bow and arrows. */
-    fun look(tower: Tower, colony: Colony, being: LivingEntity, shoots: Boolean) {
+    fun look(area: Area, colony: Colony, being: LivingEntity, shoots: Boolean) {
         val world = being.world
         givenUp.keys.removeIf { world.getEntity(it) == null }
         ways.values.removeIf { now - it.tick >= WAY_TICKS }
@@ -41,10 +44,9 @@ internal class Lookout(private val shared: Shared) {
             foe = null
         }
         val here = being.location
-        val centre = tower.middle(world)
         val doors = doorsOf(colony, here)
         fun isAtDoor(mob: Mob) = doors.any { it.distance(mob.location) <= AT_DOOR }
-        val next = world.getNearbyEntities(centre, tower.range, HEIGHT, tower.range) { it is Mob && isFoe(it) && mayBe(it, colony, centre, tower.range) }
+        val next = world.getNearbyEntities(area.centre, area.range, HEIGHT, area.range) { it is Mob && isFoe(it) && mayBe(it, colony, area) }
             .map { it as Mob }.sortedWith(compareBy({ !isAtDoor(it) }, { it != foe }, { it.location.distanceSquared(here) }))
             .find { counts(it, being, shoots, isAtDoor(it)) }
         if (next != null && next != foe) {
@@ -63,10 +65,10 @@ internal class Lookout(private val shared: Shared) {
         foe = null
     }
 
-    private fun mayBe(mob: Mob, colony: Colony, centre: Location, range: Double): Boolean {
+    private fun mayBe(mob: Mob, colony: Colony, area: Area): Boolean {
         val at = mob.location
-        if (at.toVector().setY(0).distance(centre.toVector().setY(0)) > range) return false
-        return isInClaim(mob, colony) && at.block.lightFromSky > 0
+        if (at.toVector().setY(0).distance(area.centre.toVector().setY(0)) > area.range) return false
+        return isInClaim(mob, colony) && (area.alsoBelow || at.block.lightFromSky > 0)
     }
 
     fun isInClaim(mob: Mob, colony: Colony): Boolean = mob.location.let { colony.claim.containsBlock(it.world.key.toString(), it.blockX, it.blockZ) }

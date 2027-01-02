@@ -78,6 +78,12 @@ internal object HutSignFeature : Feature {
 /** Whether [building] gets a sign. Of one that moves only the place that is in use has it. */
 internal fun hasSign(building: Building): Boolean = building.replaces == null && (building.type in Features.workplaces || building.type == WAREHOUSE)
 
+/** Who writes something into the news of a building. */
+internal interface KeepsNews {
+    /** Nothing happens while [building] is not loaded, or when it is one without a sign. */
+    fun note(building: Building, words: String)
+}
+
 /** What waits for the owner in [building]: the matters of the building itself first, then what its [workers] need. */
 internal fun Shared.mattersOf(building: Building, workers: List<Colonist>): List<Call> =
     running.flatMap { it.callsOf(building) } + workers.mapNotNull { workNow(it)?.needs }
@@ -88,7 +94,7 @@ internal fun Shared.workNow(who: Colonist): WorkNow? = running.firstNotNullOfOrN
  * Looks at each building every [LOOK_TICKS], at some of them in each step: it hangs up the sign where it is missing, writes it when it says something
  * else now, and notes what has happened there. While a building goes up or is mended its sign is gone. It loads no chunk. Server thread only.
  */
-internal class HutSigns(private val shared: Shared) : Running, Listener {
+internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNews {
     private val plugin = shared.plugin
     private val colonies = shared.colonies
     private val page = HutPage(shared)
@@ -206,6 +212,12 @@ internal class HutSigns(private val shared: Shared) : Running, Listener {
         val open = if (matters == null) now.matters else compare(track, now.matters, matters, news)
         val time = System.currentTimeMillis()
         return news.fold(before.copy(state = now.copy(matters = open))) { all, words -> all.with(words, time) }
+    }
+
+    override fun note(building: Building, words: String) {
+        if (!hasSign(building)) return
+        val chunk = worldOf(building)?.let { Notebook.chunkOf(it, building.corner) } ?: return
+        Notebook.of(chunk, building.id).with(words, System.currentTimeMillis()).writeTo(chunk, building.id)
     }
 
     private fun seen(who: Colonist): Seen {

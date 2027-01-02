@@ -15,6 +15,7 @@ import graycolonycraft.building.Tool
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.designs.GUARD_TOWER_LEVELS
 import graycolonycraft.building.hurts
+import graycolonycraft.building.isBeside
 import graycolonycraft.building.safePlace
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
@@ -37,13 +38,20 @@ import net.kyori.adventure.text.Component.text
 import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
+import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
 import org.bukkit.block.Chest
 import org.bukkit.block.data.type.Door
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Item
 import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Projectile
+import org.bukkit.event.Event
+import org.bukkit.event.block.Action
 import org.bukkit.event.entity.EntityDamageEvent
+import org.bukkit.event.player.PlayerChangedWorldEvent
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerToggleSneakEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
@@ -196,7 +204,13 @@ internal class GuardTest {
     private lateinit var guards: Running
     private lateinit var home: Colony
     private lateinit var tower: Building
-    private val storage = MemoryStorage()
+    private var storesHolds = true
+    private val storage = object : MemoryStorage() {
+        override fun hold(building: UUID, at: BlockPosition?) {
+            check(storesHolds)
+            super.hold(building, at)
+        }
+    }
     private val registry = BodyRegistry()
     private val bodies = mutableListOf<FakeBody>()
     private val hidden = mutableSetOf<Entity>()
@@ -1520,5 +1534,324 @@ internal class GuardTest {
         learnt.assertIs(Act.ARROW_HIT.points)
         repeat(20) { hits(other) }
         learnt.assertIs(Act.ARROW_HIT.most!!)
+    }
+
+    // ---- Its orders
+
+    private fun nameOf(item: ItemStack) = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(item.itemMeta.itemName())
+    private fun buttons() = guards.menuOf(tower).map { nameOf(it.picture) }.filter { name -> listOf("Patrol", "Hold", "Follow me").any(name::startsWith) }
+    private fun press(button: String, by: PlayerMock = player) {
+        by.openInventory(server.createInventory(null, 9))
+        guards.menuOf(tower).single { nameOf(it.picture).startsWith(button) }.click!!(by)
+    }
+
+    /** False: the click is none for the guards. */
+    private fun click(block: Block, action: Action = Action.RIGHT_CLICK_BLOCK): Boolean =
+        PlayerInteractEvent(player, action, null, block, BlockFace.UP, EquipmentSlot.HAND).also(server.pluginManager::callEvent).useInteractedBlock() == Event.Result.DENY
+
+    private fun ground(x: Int, z: Int) = world.getBlockAt(x, 69, z)
+
+    private fun hold(x: Int, z: Int) {
+        press("Hold")
+        assertTrue(click(ground(x, z)))
+        until("the order counts") { service.holdOf(tower) == at(x, z) }
+    }
+
+    private fun isAt(x: Int, z: Int, who: Colonist = guard) = bodyOf(who).at!!.distance(Location(world, x + 0.5, 70.0, z + 0.5)) < 1
+
+    private fun refusal(block: Block): String {
+        messages()
+        assertTrue(click(block))
+        seconds(5)
+        assertNull(service.holdOf(tower))
+        return messages().single()
+    }
+
+    @Test
+    fun `it holds the block that its owner clicks, and patrols again when he says so`() {
+        building("farm", 1, 25, 10)
+        begin()
+        assertEquals(listOf("Patrol (now)", "Hold", "Follow me"), buttons())
+        hold(15, -20)
+        assertEquals(listOf("Patrol", "Hold (now)", "Follow me"), buttons())
+        // Later clicks are his own again.
+        assertFalse(click(ground(3, -20)))
+        until("it is there") { state.startsWith("the guard holds its place") && isAt(15, -20) }
+        track.clear()
+        bodyOf().sent.clear()
+        seconds(120)
+        assertTrue(track.filter { it.first == guard }.all { (_, place) -> place.distance(Location(world, 15.5, 70.0, -19.5)) < 1 })
+        assertTrue(bodyOf().sent.isEmpty(), "${bodyOf().sent}")
+        press("Patrol")
+        until("it patrols") { state.startsWith("the guard patrols") && !isAt(15, -20) && service.holdOf(tower) == null }
+        assertEquals(listOf("Patrol (now)", "Hold", "Follow me"), buttons())
+    }
+
+    @Test
+    fun `it comes down from the platform for its order`() {
+        begin()
+        until("it keeps watch", 300) { walls.isOnPlatform(bodyOf().at!!) }
+        hold(15, -20)
+        until("it is there") { isAt(15, -20) }
+    }
+
+    @Test
+    fun `of two guards one stands beside the other`() {
+        begin(level = 3)
+        hold(15, -20)
+        val both = service.workersOf(tower)
+        until("both are there") { both.all { bodyOf(it).at!!.distance(Location(world, 15.5, 70.0, -19.5)) < 1.3 } && state.split("holds its place").size == 3 }
+        val (one, other) = both.map { bodyOf(it).at!!.block }
+        assertNotEquals(one, other)
+    }
+
+    @Test
+    fun `a block where they cannot stand is refused in plain words, and the next click counts`() {
+        building("residence", 1, 25, 10)
+        home = home.copy(centre = at(0, -60))
+        storage.stored[0] = home
+        begin()
+        press("Hold")
+        assertTrue("outside your land" in refusal(ground(3, 33)))
+        assertTrue("too far" in refusal(ground(60, -60)))
+        world.getBlockAt(20, 71, -20).type = Material.STONE
+        assertTrue("no room" in refusal(ground(20, -20)))
+        world.getBlockAt(20, 70, -25).type = Material.OAK_FENCE
+        assertTrue("no room" in refusal(world.getBlockAt(20, 70, -25)))
+        ground(11, -25).type = Material.MAGMA_BLOCK
+        assertTrue("hurts" in refusal(ground(10, -25)))
+        assertTrue("inside a building" in refusal(world.getBlockAt(walls.house.behindDoor(world)!!).getRelative(0, -1, 0)))
+        for (x in 9..11) for (z in -21..-19) if (x != 10 || z != -20) for (y in 70..72) world.getBlockAt(x, y, z).type = Material.STONE
+        assertTrue("on foot" in refusal(ground(10, -20)))
+        assertTrue(click(ground(15, -20)))
+        until("the order counts") { service.holdOf(tower) == at(15, -20) }
+    }
+
+    @Test
+    fun `he can think better of it, and has half a minute`() {
+        begin()
+        for (stop in listOf<() -> Unit>(
+            { assertTrue(click(ground(15, -20), Action.LEFT_CLICK_BLOCK)) },
+            { server.pluginManager.callEvent(PlayerToggleSneakEvent(player, true)) },
+            { seconds(31) },
+        )) {
+            press("Hold")
+            messages()
+            stop()
+            assertTrue("has not changed" in messages().single())
+            assertFalse(click(ground(15, -20)))
+        }
+        seconds(2)
+        assertNull(service.holdOf(tower))
+    }
+
+    @Test
+    fun `when the block is gone or built over they patrol again, and he reads it once`() {
+        begin()
+        for (spoil in listOf<() -> Unit>({ ground(15, -20).type = Material.AIR }, { world.getBlockAt(15, 70, -20).type = Material.STONE })) {
+            hold(15, -20)
+            until("it is there") { isAt(15, -20) }
+            messages()
+            spoil()
+            until("it has its old order", 20) { service.holdOf(tower) == null && " its place" !in state }
+            seconds(20)
+            assertEquals(1, messages().count { "can no longer stand at 15, 70, -20" in it })
+            ground(15, -20).type = Material.GRASS_BLOCK
+            world.getBlockAt(15, 70, -20).type = Material.AIR
+        }
+    }
+
+    @Test
+    fun `where a building goes up nobody holds a place, for the builder would wait`() {
+        begin()
+        hold(15, -20)
+        until("it is there") { isAt(15, -20) }
+        val site = Building(UUID.randomUUID(), home.id, "farm", 1, at(18, -22), Look.SOUTH, BuildingState.UNDER_CONSTRUCTION, Instant.now())
+        assertTrue(!site.site.isBeside(site.design!!, 15.5, -19.5, 0.3))
+        service.add(site) { }
+        until("it has its old order", 20) { service.holdOf(tower) == null && " its place" !in state }
+    }
+
+    @Test
+    fun `without a way to its place it is not put there, and gives up in the end`() {
+        begin()
+        hold(15, -20)
+        for (x in 13..17) for (z in -22..-18) if (x in listOf(13, 17) || z in listOf(-22, -18)) for (y in 70..72) world.getBlockAt(x, y, z).type = Material.STONE
+        messages()
+        until("it patrols", 600) { service.holdOf(tower) == null }
+        assertTrue(track.none { (who, place) -> who == guard && place.distance(Location(world, 15.5, 70.0, -19.5)) < 1 })
+        assertEquals(1, messages().count { "they find no way there" in it })
+    }
+
+    @Test
+    fun `when only one of two guards finds a way, that one holds the place and the order stays`() {
+        begin(level = 3)
+        hold(15, -20)
+        until("one is there") { service.workersOf(tower).any { isAt(15, -20, it) } }
+        val there = service.workersOf(tower).first { isAt(15, -20, it) }
+        val other = service.workersOf(tower).first { it != there }
+        bodyOf(other).at = walls.house.beforeDoor(world)!!
+        // The first one is inside of these walls, and the other one cannot get in.
+        for (x in 13..17) for (z in -22..-18) if (x in listOf(13, 17) || z in listOf(-22, -18)) for (y in 70..72) world.getBlockAt(x, y, z).type = Material.STONE
+        messages()
+        seconds(600)
+        assertEquals(at(15, -20), service.holdOf(tower))
+        assertTrue(isAt(15, -20, there), state)
+        assertTrue(messages().none { "can no longer stand" in it })
+        press("Patrol")
+        until("nobody holds it") { service.holdOf(tower) == null }
+    }
+
+    @Test
+    fun `an order that cannot be stored is told, and the one before goes on`() {
+        begin()
+        press("Hold")
+        messages()
+        storesHolds = false
+        assertTrue(click(ground(15, -20)))
+        until("he reads it") { messages().any { "could not be saved" in it } }
+        storesHolds = true
+        assertNull(service.holdOf(tower))
+        assertEquals("Patrol (now)", buttons().first())
+    }
+
+    @Test
+    fun `holding its place it fights what is near, leaves alone what is far, and comes back`() {
+        begin()
+        put(ItemStack.of(Material.IRON_SWORD))
+        until("it has its sword") { bodyOf().held?.type == Material.IRON_SWORD }
+        hold(15, -20)
+        until("it is there") { isAt(15, -20) }
+        val far = Foe(-15.5, -20.5)
+        seconds(20)
+        assertTrue(struck.isEmpty() && isAt(15, -20))
+        far.remove()
+        val near = Foe(25.5, -20.5)
+        until("it strikes") { struck.isNotEmpty() }
+        near.remove()
+        until("it is back") { state.startsWith("the guard holds its place") && isAt(15, -20) }
+    }
+
+    private fun awayFromPlayer(who: Colonist = guard) = bodyOf(who).at!!.distance(player.location)
+
+    /** As fast as a player walks. */
+    private fun walk(toX: Double, toZ: Double) {
+        while (true) {
+            val here = player.location
+            val way = Location(world, toX, 70.0, toZ, here.yaw, 0f).toVector().subtract(here.toVector())
+            if (way.length() < 0.3) return
+            player.location = here.add(way.normalize().multiply(0.4)).apply { direction = way.clone().setY(0) }
+            server.scheduler.performTicks(2)
+        }
+    }
+
+    @Test
+    fun `they come along 2 to 5 blocks behind, on foot, and stand when he stands`() {
+        begin(level = 3)
+        val both = service.workersOf(tower)
+        press("Follow me")
+        assertEquals(listOf("Patrol", "Hold", "Follow me (now)"), buttons())
+        until("they are there") { both.all { awayFromPlayer(it) in 1.9..5.1 } }
+        assertTrue("follows ${player.name}" in state, state)
+        both.forEach { bodyOf(it).sent.clear() }
+        seconds(30)
+        assertTrue(both.all { bodyOf(it).sent.size <= 2 }, "${both.map { bodyOf(it).sent }}")
+        both.forEach { bodyOf(it).sent.clear() }
+        track.clear()
+        val before = server.currentTick
+        walk(30.5, -40.5)
+        // Not a new way in each look.
+        assertTrue(both.all { bodyOf(it).sent.size <= (server.currentTick - before) / 10 + 3 }, "${both.map { bodyOf(it).sent.size }} in ${server.currentTick - before}")
+        seconds(10)
+        assertTrue(both.all { awayFromPlayer(it) in 1.9..5.1 }, "${both.map { awayFromPlayer(it) }}")
+        assertNotEquals(bodyOf(both[0]).at!!.block, bodyOf(both[1]).at!!.block)
+        // Nobody was put anywhere.
+        for (who in both) track.filter { it.first == who }.zipWithNext().forEach { (one, next) -> assertTrue(one.second.distance(next.second) < 1) }
+    }
+
+    @Test
+    fun `who stands right before his eyes steps behind him`() {
+        begin()
+        press("Follow me")
+        until("it is there") { awayFromPlayer() in 1.9..5.1 }
+        bodyOf().at = player.location.add(player.location.direction.setY(0).normalize().multiply(2))
+        seconds(8)
+        val to = bodyOf().at!!.toVector().subtract(player.location.toVector())
+        assertTrue(to.dot(player.location.direction) < 0.1, "$to")
+    }
+
+    @Test
+    fun `to follow ends when he leaves his land, logs off, dies or goes to another world, and then the last order goes on`() {
+        home = home.copy(centre = at(0, -60))
+        storage.stored[0] = home
+        begin()
+        hold(15, -20)
+        val start = player.location
+        val other = WorldMock(Material.GRASS_BLOCK, 69).also(server::addWorld)
+        for (end in listOf<() -> Unit>(
+            { player.location = Location(world, 0.5, 70.0, 34.5) },
+            { player.health = 0.0 },
+            { server.pluginManager.callEvent(PlayerChangedWorldEvent(player, other)) },
+            { player.disconnect() },
+        )) {
+            press("Follow me")
+            assertEquals("Follow me (now)", buttons().last())
+            until("it follows") { awayFromPlayer() < 5.1 }
+            end()
+            seconds(2)
+            if (player.isOnline && player.isDead) player.respawn()
+            if (player.isOnline) player.location = start
+            assertEquals(listOf("Patrol", "Hold (now)", "Follow me"), buttons())
+            if (player.isOnline) until("it is back") { isAt(15, -20) }
+        }
+    }
+
+    @Test
+    fun `nobody follows over the border, and not one who is beyond it`() {
+        home = home.copy(centre = at(0, -60))
+        storage.stored[0] = home
+        begin()
+        player.location = Location(world, 0.5, 70.0, 34.5)
+        press("Follow me")
+        assertEquals("Patrol (now)", buttons().first())
+        // He looks into his land: behind him is the border.
+        player.location = Location(world, 20.5, 70.0, 31.2, 180f, 0f)
+        press("Follow me")
+        until("it is there") { awayFromPlayer() in 1.0..5.1 }
+        seconds(20)
+        assertTrue(track.filter { it.first == guard }.all { (_, place) -> home.claim.containsBlock(world.key.toString(), place.blockX, place.blockZ) })
+    }
+
+    @Test
+    fun `who follows is awake all night, fights what is near and rests when it is badly hurt`() {
+        begin(level = 3)
+        put(ItemStack.of(Material.IRON_SWORD), ItemStack.of(Material.IRON_SWORD))
+        val both = service.workersOf(tower)
+        until("they have swords") { both.all { bodyOf(it).held != null } }
+        press("Follow me")
+        world.time = 14000
+        assertTrue(both.all(guards::onDuty))
+        walk(30.5, -40.5)
+        until("they are there") { both.all { awayFromPlayer(it) < 5.1 } }
+        val foe = Foe(38.5, -40.5)
+        until("they strike") { struck.isNotEmpty() }
+        foe.remove()
+        until("they are back") { both.all { awayFromPlayer(it) < 5.1 } && state.split("follows").size == 3 }
+        bodyOf(both[0]).entity.health = 5.0
+        until("it rests") { walls.isInRoom(bodyOf(both[0]).at!!) }
+        bodyOf(both[0]).entity.health = 20.0
+        until("it is back") { both.all { awayFromPlayer(it) < 5.1 } }
+        press("Patrol")
+        assertEquals(1, both.count(guards::onDuty))
+    }
+
+    @Test
+    fun `nobody else gives orders`() {
+        begin()
+        val other = server.addPlayer()
+        press("Hold", other)
+        press("Follow me", other)
+        assertEquals("Patrol (now)", buttons().first())
+        assertNull(other.nextMessage())
     }
 }

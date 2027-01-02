@@ -384,6 +384,9 @@ internal abstract class Labourer(protected val at: Workshop) {
      */
     protected open fun canWalkToChest(world: World, of: Building): Boolean = true
 
+    /** Whether it goes for a tool, or a better one, when there is one. Otherwise it goes on with what it has. */
+    protected open val seeksTool: Boolean get() = true
+
     /** Which tools of this [kind] who works here now may use. */
     protected fun limitFor(kind: Tool): ToolLimit = at.whoIs()?.let { at.colonies.skills.toolLimitOf(it, kind) } ?: ToolLimit.NONE
 
@@ -412,7 +415,7 @@ internal abstract class Labourer(protected val at: Workshop) {
      */
     private fun changesTool(world: World, owner: Player): Boolean {
         val kind = tool ?: return false
-        if (toolPause > 0 || !hasPerson()) return false
+        if (toolPause > 0 || !seeksTool || !hasPerson()) return false
         // Its work says so when it needs the chest.
         val store = storeOrNull(world) ?: return false
         val mine = hands.tool
