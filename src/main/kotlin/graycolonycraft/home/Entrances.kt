@@ -11,6 +11,7 @@ import graycolonycraft.building.harmBeside
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.hasSightOf
 import graycolonycraft.building.holdsLiquid
+import graycolonycraft.building.isSafe
 import graycolonycraft.building.livingAt
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.putSafely
@@ -24,6 +25,7 @@ import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Openable
+import org.bukkit.entity.Animals
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.block.Action
@@ -211,6 +213,7 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
             return First()
         }
         if (from != null && from.isInYard && !(to != null && to.isInYard && to.known === from.known)) return crosses(body, from.known, here.world, isIn = false)
+        if (from == null) gateAt(here)?.takeUnless { to?.isInYard == true && to.known === it }?.let { return crosses(body, it, here.world, isIn = false) }
         if (fromHouse != null && fromHouse !== to?.takeUnless { it.isInYard }?.known) {
             open(fromHouse, body, here.world, isIn = false)
             return First(fromHouse.house.beforeDoor(here.world))
@@ -259,12 +262,25 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         return Triple(gate, before, behind)
     }
 
+    /** In the gate of whose yard somebody at [here] stands. */
+    private fun gateAt(here: Location): Known? {
+        val at = BlockPosition(here.world.key.toString(), here.blockX, floor(here.y + SUNK).toInt(), here.blockZ)
+        return allOfThisTick().filter { it.corner.world == at.world && abs(it.corner.x - at.x) <= LARGEST && abs(it.corner.z - at.z) <= LARGEST }
+            .firstNotNullOfOrNull { building -> knownOf(building)?.takeIf { known -> known.rooms.yard?.let { known.at(it.gate) } == at } }
+    }
+
     private fun crosses(body: Body, known: Known, world: World, isIn: Boolean): First {
         val (gate, before, behind) = sidesOf(known, world) ?: return First()
         return First(crossing = if (isIn) crossing(body, gate, before, behind) { true } else crossing(body, gate, behind, before) { true })
     }
 
-    private fun crossing(body: Body, gate: Block, from: Location, to: Location, mayOpen: () -> Boolean) = Crossing(inner(body), body, doors, gate, from, to, mayOpen)
+    private fun crossing(body: Body, gate: Block, from: Location, to: Location, mayOpen: () -> Boolean) = Crossing(inner(body), body, doors, gate, from, to, mayOpen, sends)
+
+    /** An animal on its own feet to about a place, when nothing on the way harms it. The tests have animals without a mind. */
+    internal var sends: (Animals, Location) -> Unit = { animal, place ->
+        val path = animal.pathfinder.findPath(place)
+        if (path != null && place.world.isSafe(path.points.map { BlockPosition(it.world.key.toString(), it.blockX, it.blockY, it.blockZ) }, animal)) animal.pathfinder.moveTo(path, BRISK)
+    }
 
     /** For a while everybody finds another way. Animals before the gate are soon elsewhere. */
     internal fun isJammed(crossing: Crossing) {
@@ -275,6 +291,8 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
     /** Whether there is a gate between [here] and [place] through which somebody gets. */
     internal fun passesTo(here: Location, place: Location): Boolean {
         if (here.world != place.world) return false
+        // Who stands in it goes on.
+        if (gateAt(here) != null) return true
         val (from, to) = listOf(here, place).map { around(it)?.takeIf(Spot::isInYard)?.known }
         return from !== to && listOfNotNull(from, to).all { sidesOf(it, here.world) != null }
     }
@@ -496,6 +514,9 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         /** So long nobody tries a gate again. */
         const val JAM_TICKS = 600
         const val CROWD_TICKS = 200
+
+        /** How fast an animal goes that is sent away from a gate. */
+        const val BRISK = 1.25
 
         /** So near to the foot of a ladder somebody gets onto it. */
         const val AT_LADDER = 1.3

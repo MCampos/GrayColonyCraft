@@ -68,10 +68,15 @@ internal class GatewaysTest {
         override fun rename(name: String) = Unit
         override fun remove() = Unit
 
+        /** So much before its end a walk ends, in blocks. */
+        var short = 0.0
+
         /** A block in 4 ticks. Who finds something shut on the way stops there. */
         fun tick() {
             val next = steps.removeFirstOrNull() ?: return
-            if (isFree(next)) at = next else steps.clear()
+            if (!isFree(next)) return steps.clear()
+            val way = next.toVector().subtract(at.toVector())
+            at = if (steps.isEmpty() && way.length() > short) next.clone().subtract(way.normalize().multiply(short)) else next
         }
     }
 
@@ -180,10 +185,11 @@ internal class GatewaysTest {
         assertEquals(listOf("mine"), gated.filter { Rooms.of(it).yard == null }.map { it.name }.distinct())
     }
 
-    @Test
-    fun `he goes into the pen through the gate and out again, and it is shut behind him each time`() {
+    @ParameterizedTest
+    @ValueSource(doubles = [0.0, 0.15, 0.35])
+    fun `he goes into the pen through the gate and out again, and it is shut behind him each time`(short: Double) {
         begin()
-        val walker = walker()
+        val walker = walker().also { it.short = short }
         val body = entrances.guided(walker)
         var open = 0
         assertEquals(Arrival.THERE, ends(body, deepIn) { if (gate.open) open++ })
@@ -207,10 +213,19 @@ internal class GatewaysTest {
         val body = entrances.guided(walker)
         val cell = if (where == "inside") yard.behind else yard.before
         val cow = world.spawn(hut.site.at(cell).let(::middle), Cow::class.java)
+        val sent = mutableListOf<Location>()
+        entrances.sends = { who, to -> assertEquals(cow, who).also { _ -> sent += to } }
         body.walkTo(deepIn)
         repeat(60) {
             server.scheduler.performTicks(2)
             assertFalse(gate.open)
+        }
+        // Away from the gate, and never to the other side of it.
+        assertTrue(sent.isNotEmpty())
+        val middle = gate.location.clone().add(0.5, 0.0, 0.5)
+        for (to in sent) {
+            assertTrue(to.distance(middle) > 4, "$to")
+            assertTrue(to.distance(cow.location) < to.distance(middle), "$to")
         }
         cow.remove()
         assertEquals(Arrival.THERE, ends(body, deepIn))
@@ -231,6 +246,30 @@ internal class GatewaysTest {
         // Who stands in the gate by now goes on, and it is shut behind him.
         server.scheduler.performTicks(30)
         assertFalse(gate.open)
+    }
+
+    @Test
+    fun `who is asked again in the middle of the gate goes on, and does not turn back`() {
+        begin()
+        val walker = walker().also { it.at = deepIn }
+        val body = entrances.guided(walker)
+        body.walkTo(outside)
+        var ticks = 0
+        while (walker.at.block != gate && ticks++ < 400) server.scheduler.performTicks(1)
+        assertEquals(gate, walker.at.block)
+        assertTrue(body.passesTo(outside) && body.passesTo(deepIn))
+        // To another place out there.
+        val farther = outside.clone().add(0.0, 0.0, -2.0)
+        body.walkTo(farther)
+        ticks = 0
+        while (body.walking && ticks++ < 400) {
+            server.scheduler.performTicks(1)
+            assertFalse(isInPen(walker))
+        }
+        assertTrue(walker.at.distance(farther) < 0.8, "${walker.at}")
+        server.scheduler.performTicks(8)
+        assertFalse(gate.open)
+        assertEquals(0, walker.puts)
     }
 
     @ParameterizedTest

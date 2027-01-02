@@ -958,7 +958,7 @@ internal class HerderTest {
         }
         until("it is in the pen") { body?.at?.let(::isInPen) == true }
         if (what == "called") calls = true
-        else until("they are fed") { two.all { it.isLoveMode } }
+        else until("two are fed") { (two + listOfNotNull(third)).count { it.isLoveMode } == 2 }
         until("it is out again") { !isInPen(body!!.at!!) }
         until("the gate is shut") { !(gate.blockData as Gate).isOpen }
         assertEquals(third != null, jumps.isNotEmpty(), "$jumps")

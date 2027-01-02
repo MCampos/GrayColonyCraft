@@ -4,13 +4,14 @@ import graycolonycraft.building.Body
 import graycolonycraft.building.gateway
 import org.bukkit.Location
 import org.bukkit.block.Block
+import org.bukkit.entity.Animals
 import org.bukkit.entity.Mob
 import kotlin.math.abs
 import kotlin.math.max
 
 /**
  * [body] on its way through a [gate], or a door in the land: to the place [before] it, and when no animal could slip out, through it to the place
- * [behind]. It is open only for these few steps. [mayOpen] is asked once, right before. Call [goesOn] every [Climb.TICKS].
+ * [behind]. It is open only for these few steps. [mayOpen] is asked once, right before. An animal that does not go by itself he sends away by [send]. Call [goesOn] every [Climb.TICKS].
  */
 internal class Crossing(
     private val body: Body,
@@ -20,6 +21,7 @@ internal class Crossing(
     private val before: Location,
     private val behind: Location,
     private val mayOpen: () -> Boolean,
+    private val send: (Animals, Location) -> Unit,
 ) {
     enum class Step { ON, THROUGH, FAILED }
 
@@ -53,7 +55,10 @@ internal class Crossing(
         if (!isInGate(here) && !isNear(here, before)) return walksTo(before)
         waited += Climb.TICKS.toInt()
         if (waited > PATIENCE) return fails()
-        if (!isInGate(here) && isCrowded()) return Step.ON
+        if (!isInGate(here) && isCrowded()) {
+            if (waited >= ASKS && waited % ASKS < Climb.TICKS) sendsAway()
+            return Step.ON
+        }
         if (!isAllowed && !mayOpen()) return fails()
         isAllowed = true
         doors.open(gate, user)
@@ -76,7 +81,18 @@ internal class Crossing(
     }
 
     /** An animal or a monster so near that it could be through before the gate is shut. */
-    fun isCrowded() = gate.world.getNearbyEntities(gate.location.clone().add(0.5, 0.5, 0.5), CROWD, CROWD, CROWD) { it is Mob }.isNotEmpty()
+    fun isCrowded() = crowd().isNotEmpty()
+
+    private fun crowd() = gate.world.getNearbyEntities(gate.location.clone().add(0.5, 0.5, 0.5), CROWD, CROWD, CROWD) { it is Mob }
+
+    /** Straight away from the gate, each on its own side of it. */
+    private fun sendsAway() {
+        val out = behind.toVector().subtract(gate.location.clone().add(0.5, 0.0, 0.5).toVector()).setY(0)
+        for (animal in crowd().filterIsInstance<Animals>().filter { !it.isLeashed && it.isEmpty && !it.isInsideVehicle }) {
+            val side = if (alongFrom(animal.location) >= 0) 1.0 else -1.0
+            send(animal, animal.location.add(out.clone().multiply(side * AWAY)))
+        }
+    }
 
     private fun isInGate(here: Location) = here.blockX == gate.x && here.blockZ == gate.z
 
@@ -90,18 +106,26 @@ internal class Crossing(
         val (x, z) = behind.x - gate.x - 0.5 to behind.z - gate.z - 0.5
         val along = alongFrom(here)
         val beside = abs((here.x - gate.x - 0.5) * z) + abs((here.z - gate.z - 0.5) * x)
-        return along > CLEAR && beside < 1.0 && abs(here.y - behind.y) < HIGH || isNear(here, behind) && along > CLEAR
+        // A walk may end a little short of its end.
+        return along > CLEAR && beside < 1.0 && abs(here.y - behind.y) < HIGH || isNear(here, behind) && (along > CLEAR || !body.walking)
     }
 
     private companion object {
         // In blocks.
         const val THERE = 0.7
         const val HIGH = 1.3
-        const val CLEAR = 0.85
+        /** Half of the gate and half of the body. */
+        const val CLEAR = 0.8
         const val CROWD = 1.8
+
+        /** So far he sends them. */
+        const val AWAY = 4.0
 
         /** So long it waits before the gate, in ticks. */
         const val PATIENCE = 200
+
+        /** So often he sends animals away meanwhile. */
+        const val ASKS = 30
         const val WALKS = 3
     }
 }
