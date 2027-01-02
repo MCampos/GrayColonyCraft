@@ -19,6 +19,8 @@ import graycolonycraft.building.place
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.whyNotTakeAway
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.composter.BoneMeal
+import graycolonycraft.composter.Portions
 import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.Lately
 import graycolonycraft.feature.Waits
@@ -59,6 +61,7 @@ internal fun tendingsADay(level: Int, withHoe: Boolean): Int = (if (withHoe) 100
 internal class Farmer(
     at: Workshop,
     private val tendings: (Int, Boolean) -> Int = ::tendingsADay,
+    private val boneMeal: BoneMeal? = null,
     private val wheatFor: (Building) -> Int = { 0 },
 ) : Labourer(at) {
     override val tool = Tool.HOE
@@ -80,6 +83,13 @@ internal class Farmer(
     /** The crop that it tended last, and the tick from which on it tends the next one. */
     private var tended: BlockPosition? = null
     private var nextTending: Int? = null
+
+    private val portions = Portions { at.plugin.server.currentTick }
+
+    /** The crop that gets the next piece of bone meal, those that something has kept from it, with until when, and until when it does not look for any. */
+    private var fed: BlockPosition? = null
+    private val unfed = HashMap<BlockPosition, Int>()
+    private var noneUntil = 0
 
     /** It has begun to put its things away, and goes on until its hands are empty. */
     private var bringing = false
@@ -106,7 +116,8 @@ internal class Farmer(
         awaitsSeeds = false
 
         // What it cannot put anywhere does not keep it from work.
-        val load = hands.contents.filterKeys { !isStuck(world, barrel, it) }.values.sum()
+        val feeds = usesBoneMeal(growing)
+        val load = hands.contents.filterKeys { !isStuck(world, barrel, it) && !(feeds && it == BoneMeal.ITEM) }.values.sum()
         if (load >= FULL) return putAway(world, barrel, field.size * SOWINGS)
         val ice = waterOf(design).map(at.building.site::at).find { it !in leftAlone && world.blockAt(it).type == Material.ICE }
         if (ice != null) return workAt(world, design, ice) { thaw(world, owner, it) }
@@ -127,6 +138,7 @@ internal class Farmer(
             awaitsSeeds = awaitsSeeds || seeds.any { at.stores.carrier.brings(at.building, it, empty.size) }
             if (!awaitsSeeds) lacking = empty.size
         }
+        if (feeds && feed(world, design, growing)) return
         bringing = load > 0 && (bringing || isWorthTheWay(barrel, load))
         if (bringing) return putAway(world, barrel, field.size * SOWINGS)
         if (growing.isEmpty()) throw nothingToDo(field.any { cropAt(world, it) != null }, barrel, LOOK_AGAIN)
@@ -252,6 +264,51 @@ internal class Farmer(
         if (!goesOnAfter { at.plugin.server.pluginManager.callEvent(event) } || event.isCancelled || block.blockData != before) return
         block.blockData = event.newState.blockData
         if (block.blockData != before) learns(Act.CROP_TENDED)
+    }
+
+    /** The owner wants it, and it is time for a piece on one of those that are [growing]. */
+    private fun usesBoneMeal(growing: List<BlockPosition>): Boolean {
+        if (boneMeal?.isOn(at.building) != true) {
+            portions.end()
+            return false
+        }
+        return portions.ready > 0 && growing.isNotEmpty()
+    }
+
+    /** One step of it: get some, or use one piece on the youngest crop, where least of it is wasted. False: there is none. */
+    private fun feed(world: World, design: Blueprint, growing: List<BlockPosition>): Boolean {
+        val now = at.plugin.server.currentTick
+        unfed.values.removeIf { it <= now }
+        val open = growing.filter { it !in unfed }.ifEmpty { return false }
+        if (hands.count(BoneMeal.ITEM) == 0) {
+            if (now < noneUntil) return false
+            val place = boneMeal!!.placeFor(world, at.building)
+            if (place == null) {
+                noneUntil = now + LOOK_AGAIN
+                return false
+            }
+            doing = "the farmer fetches bone meal"
+            if (!isAt(world, place)) return true
+            swingAt(world, place.chest)
+            hands.takeOutOf(place, BoneMeal.ITEM.key.key, minOf(portions.ready, place.count(BoneMeal.ITEM.key.key)))
+            return true
+        }
+        // Beetroot gets less out of it than the others.
+        val next = fed?.takeIf { it in open }
+            ?: open.minWith(compareBy({ cropAt(world, it) == Crop.BEETROOT }, { (world.blockAt(it).blockData as? Ageable)?.age ?: 0 })).also { fed = it }
+        doing = "the farmer uses bone meal"
+        workAt(world, design, next) { place ->
+            pause(STEP)
+            swingAt(world, place)
+            fed = null
+            if (!hands.take(BoneMeal.ITEM, 1)) return@workAt
+            var done = false
+            if (!goesOnAfter { done = boneMeal!!.giveTo(world.blockAt(place)) }) return@workAt
+            if (done) return@workAt portions.isUsed()
+            hands.addKnown(BoneMeal.ITEM, 1)
+            unfed[place] = now + LEFT_ALONE
+        }
+        return true
     }
 
     private fun put(world: World, owner: Player, place: BlockPosition, block: Material, item: String, payer: Payer?) {

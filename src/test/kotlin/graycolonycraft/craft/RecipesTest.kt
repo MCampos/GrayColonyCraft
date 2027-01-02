@@ -5,6 +5,9 @@ import graycolonycraft.building.designs.BLACKSMITHS_HUT_LEVELS
 import graycolonycraft.building.designs.SAWMILL_LEVELS
 import graycolonycraft.building.designs.SMELTERY_LEVELS
 import graycolonycraft.building.designs.STONEMASONS_HUT_LEVELS
+import graycolonycraft.composter.COMPOSTED
+import graycolonycraft.composter.COMPOSTER
+import graycolonycraft.composter.LAYERS
 import graycolonycraft.crusher.CRUSHER
 import graycolonycraft.feature.Features
 import graycolonycraft.smelt.IN_BLAST
@@ -18,11 +21,11 @@ import org.junit.jupiter.api.Test
 
 /**
  * The table of what the trades make, held against the recipes of the game itself: game_recipes.tsv is read out of the server's own jar. What a [CRUSHER] makes
- * the game does not know, so that has a list of its own here.
+ * the game does not know, so that has a list of its own here. A [COMPOSTER] makes one thing out of many kinds.
  */
 internal class RecipesTest {
     private val trades = listOf(SAWMILL, STONEMASONS_HUT, SMELTERY, BLACKSMITHS_HUT)
-    private val all = (trades + CRUSHER).flatMap { it.recipes }
+    private val all = (trades + CRUSHER + COMPOSTER).flatMap { it.recipes }
 
     /** The product and how many, what it takes: how many of one of which. */
     private class Row(val type: String, val product: String, val makes: Int, val needs: Map<Set<String>, Int>)
@@ -76,7 +79,7 @@ internal class RecipesTest {
 
     @Test
     fun `no trade that players can build is left out here`() {
-        assertEquals((trades + CRUSHER).map { it.type }.toSet(), Features.standard.filterIsInstance<TradeFeature>().map { it.trade.type }.toSet())
+        assertEquals((trades + CRUSHER + COMPOSTER).map { it.type }.toSet(), Features.standard.filterIsInstance<TradeFeature>().map { it.trade.type }.toSet())
     }
 
     /** Whoever makes something, and out of that something else, never comes back to where he began, with more of it or with less. */
@@ -93,11 +96,28 @@ internal class RecipesTest {
         assertTrue(deepest <= 4, "$deepest")
     }
 
+    /**
+     * Growing is the other half of the circle. A piece of bone meal brings a crop on by five of its seven stages at most, and a ripe one gives three seeds more than were
+     * sown, at most and not on the average. A tree takes about four pieces, and gives two or three saplings.
+     * Seven things at least go in for one piece. So with its own seeds alone it always needs more than it gives.
+     */
+    @Test
+    fun `bone meal out of seeds does not pay for itself by what it makes grow`() {
+        val need = COMPOSTER.recipe.needs.single()
+        assertEquals(LAYERS to 1, need.count to COMPOSTER.recipe.makes)
+        val seedsForOne = 5.0 / 7 * 3
+        assertTrue(seedsForOne < need.count / 3.0, "$seedsForOne")
+        // Nobody makes any of what goes in, and nothing else is made of bone meal.
+        assertTrue(all.none { it.product in COMPOSTED })
+        assertTrue(all.none { recipe -> recipe.needs.any { Material.BONE_MEAL in it.any } })
+        assertTrue(all.none { recipe -> recipe !== COMPOSTER.recipe && recipe.needs.any { one -> one.any.any(COMPOSTED::contains) } })
+    }
+
     @Test
     fun `it is known for each item of all designs who makes it`() {
         val designs = Features.designs.values.flatten() + SAWMILL_LEVELS + STONEMASONS_HUT_LEVELS + SMELTERY_LEVELS + BLACKSMITHS_HUT_LEVELS + Blueprints.all.values
         val items = designs.flatMap { design -> design.steps.filter { it !== design.core }.map { it.item } }.toSet()
-        val makers = items.groupBy { item -> (trades + CRUSHER).find { it.recipeFor(item) != null }?.type }
+        val makers = items.groupBy { item -> (trades + CRUSHER + COMPOSTER).find { it.recipeFor(item) != null }?.type }
         assertEquals(NOBODY, makers[null].orEmpty().toSortedSet())
         assertTrue(makers.getValue("sawmill").size >= 20 && makers.getValue("stonemasons_hut").size >= 4, "$makers")
     }

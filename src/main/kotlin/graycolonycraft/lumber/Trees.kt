@@ -339,6 +339,13 @@ internal object PlantedTrees {
 
     operator fun contains(block: Block): Boolean = numberOf(block) in of(block)
 
+    /** All within [radius] of a column, along x and z. Loads nothing. Of some the sapling may be gone. */
+    fun near(world: World, x: Int, z: Int, radius: Int): List<Block> = ((x - radius shr 4)..(x + radius shr 4)).flatMap { chunkX ->
+        ((z - radius shr 4)..(z + radius shr 4)).filter { world.isChunkLoaded(chunkX, it) }.flatMap { chunkZ ->
+            of(world.getBlockAt(chunkX shl 4, 0, chunkZ shl 4)).map { world.getBlockAt((chunkX shl 4) + (it and 15), it shr 8, (chunkZ shl 4) + (it shr 4 and 15)) }
+        }
+    }.filter { it.x in x - radius..x + radius && it.z in z - radius..z + radius }
+
     /** Loads nothing: whoever hears of a block that is placed may have unloaded it. */
     fun change(block: Block, planted: Boolean) {
         if (!block.world.isChunkLoaded(block.x shr 4, block.z shr 4)) return

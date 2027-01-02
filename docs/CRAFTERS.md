@@ -47,6 +47,10 @@ With nothing wanted a `Crafter` asks `usesUp` whether there is something to do a
 - `Desk.useUp` makes a `Task` of it with a word that no request counts on (`Wanted.promiseUnasked`). When it takes, the same is asked again, so two of them never go
   below the number together.
 - `Desk.canMakeWanted` and `Desk.wanted` say that somebody wants something now. Then that load ends.
+- `UseUp` and `UseUpPage` in `craft/` are what the owner sets for it and the page for that. Each kind of building adds its own buttons.
+
+A Composter takes only what is over, also for what somebody asks for: its `recipesFor` is empty, so the list is never planned for it and nobody is asked for seeds or
+saplings. `composter/Gardener.kt` looks for wishes itself and hands them to `Desk.useUp`. How full a composter is stands in the world alone, and is read at each step.
 
 ## Who does what
 

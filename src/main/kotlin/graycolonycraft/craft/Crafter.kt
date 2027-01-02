@@ -48,7 +48,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
     private var hasTold = false
 
     /** Why it did nothing at the last look. */
-    private var idle: Waits? = null
+    protected var idle: Waits? = null
 
     final override fun work(world: World, owner: Player) {
         val store = store(world)

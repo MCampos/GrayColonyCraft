@@ -19,6 +19,8 @@ import graycolonycraft.building.place
 import graycolonycraft.building.worn
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Settings
+import graycolonycraft.composter.BoneMeal
+import graycolonycraft.composter.Portions
 import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.NOBODY
 import graycolonycraft.feature.TURN_TICKS
@@ -30,6 +32,7 @@ import org.bukkit.HeightMap
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Sound
+import org.bukkit.Tag
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.enchantments.Enchantment
@@ -50,6 +53,7 @@ internal class Lumberjack(
     private val bees: (Block) -> Boolean = ::letBeesOut,
     /** How many leaves of which kind the colony lacks now, without those that a lumberjack is about to bring. */
     private val lacking: () -> Map<Material, Int> = { emptyMap() },
+    private val boneMeal: BoneMeal? = null,
     private val taken: () -> List<BlockPosition> = { emptyList() },
 ) : Labourer(at) {
     private val plugin = at.plugin
@@ -97,6 +101,7 @@ internal class Lumberjack(
             judged && load.roots.isNotEmpty() && load.left.isEmpty() -> "the lumberjack plants a tree (${load.kind.name.lowercase().replace('_', ' ')})"
             load.roots.isNotEmpty() -> "the lumberjack cuts down a tree (${load.kind.name.lowercase().replace('_', ' ')})"
             load.count > 0 -> "the lumberjack brings ${load.count} logs"
+            fed != null -> "the lumberjack uses bone meal on a sapling"
             seek != null -> "the lumberjack looks for a place to plant a tree (${seek!!.tree.kind.name.lowercase().replace('_', ' ')})"
             else -> "the lumberjack looks for a tree"
         }
@@ -118,6 +123,7 @@ internal class Lumberjack(
         if (load.roots.isNotEmpty()) return fell(world, owner)
         val store = store(world)
         if (load.count > 0) return bringLogs(world, store)
+        if (feeds(world)) return
         if (hasPerson() && hands.contents.values.sum() < FULL && gather(world, store, GATHERED)) return
         if (!deliver(world, store)) return
         if (!store.hasRoom()) throw full(store, "${store.name} has no empty slot")
@@ -480,6 +486,101 @@ internal class Lumberjack(
         return found
     }
 
+    // ---- Bone meal
+
+    private val portions = Portions { plugin.server.currentTick }
+
+    /** The sapling that gets the next piece, how many each has had without becoming a tree, and until when it gets no more. */
+    private var fed: BlockPosition? = null
+    private val pieces = HashMap<BlockPosition, Int>()
+    private val fedEnough = HashMap<BlockPosition, Int>()
+
+    /** Until then it looks for no bone meal and no sapling. */
+    private var feedsAgain = 0
+
+    /** One step of it, when the owner wants it: get some, or use one piece on a sapling. False: there is nothing to do for that now. */
+    private fun feeds(world: World): Boolean {
+        val meal = boneMeal?.takeIf { it.isOn(hut) }
+        val now = plugin.server.currentTick
+        val has = hands.count(BoneMeal.ITEM)
+        if (meal == null) portions.end()
+        // It does not go for a single piece.
+        val least = if (has > 0) 1 else BATCH
+        if (meal == null || portions.ready < least || has == 0 && now < feedsAgain) {
+            fed = null
+            return false
+        }
+        val sapling = fed?.takeIf { mayGrow(world, it) } ?: saplingToFeed(world)
+        val place = if (has > 0) null else meal.placeFor(world, hut)
+        fed = sapling.takeIf { has > 0 || place != null }
+        if (fed == null) {
+            feedsAgain = now + EMPTY
+            return false
+        }
+        if (place != null) {
+            if (!isAt(world, place)) return true
+            swingAt(world, place.chest)
+            hands.takeOutOf(place, BoneMeal.ITEM.key.key, minOf(portions.ready, place.count(BoneMeal.ITEM.key.key)))
+            return true
+        }
+        val goal = sapling!!
+        val open = openWay(world, goal) { placesAt(world, listOf(goal)).toList() }
+        if (open.goesOn()) return true
+        if (open.place == null) {
+            hasEnough(goal)
+            return true
+        }
+        if (!isAt(world, goal) { open.place }) return true
+        pause(STEP)
+        swingAt(world, goal)
+        if (!hands.take(BoneMeal.ITEM, 1)) return true
+        val block = world.blockAt(goal)
+        var done = false
+        if (!goesOnAfter { done = meal.giveTo(block) }) return true
+        if (done) {
+            portions.isUsed()
+            if (pieces.merge(goal, 1, Int::plus)!! >= ENOUGH || !Tag.SAPLINGS.isTagged(block.type)) hasEnough(goal)
+        } else {
+            hands.addKnown(BoneMeal.ITEM, 1)
+            hasEnough(goal)
+        }
+        return true
+    }
+
+    /** It is a tree, or will not become one: something is in the way that cannot be seen from here. */
+    private fun hasEnough(sapling: BlockPosition) {
+        fed = null
+        pieces -= sapling
+        fedEnough[sapling] = plugin.server.currentTick + LEFT_ALONE
+    }
+
+    /** The nearest one that a lumberjack has planted, and that can become a tree. It loads nothing. */
+    private fun saplingToFeed(world: World): BlockPosition? {
+        val now = plugin.server.currentTick
+        fedEnough.values.removeIf { it <= now }
+        pieces.keys.removeIf { !Tag.SAPLINGS.isTagged(world.blockAt(it).type) }
+        val middle = hut.site.middle(blueprint)
+        return PlantedTrees.near(world, middle.x, middle.z, RADIUS).map { it.position() }.sortedBy { (it.x - middle.x) * (it.x - middle.x) + (it.z - middle.z) * (it.z - middle.z) }
+            .filter { it !in fedEnough }.take(LOOKS_AT).find { mayGrow(world, it) }
+    }
+
+    /** Whether the sapling at [place] is one of a lumberjack, in the claim, and has room for the whole tree: no building that it would reach into, and nothing right above it. */
+    private fun mayGrow(world: World, place: BlockPosition): Boolean {
+        if (!world.isLoadedAround(place.x, place.z, JUDGED) || !colony.claim.containsBlock(place.world, place.x, place.z)) return false
+        val type = world.blockAt(place).type
+        val kind = TreeKind.entries.find { it.sapling == type } ?: return false
+        fun isOne(x: Int, z: Int) = world.blockAt(place.copy(x = x, z = z)).let { it.type == type && it in PlantedTrees }
+        if (!isOne(place.x, place.z)) return false
+        // Four in a square become one thick tree. Some kinds grow in no other way.
+        val square = if (!kind.thick) null else listOf(-1 to -1, -1 to 0, 0 to -1, 0 to 0).map { (dx, dz) ->
+            listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1).map { (x, z) -> place.copy(x = place.x + dx + x, z = place.z + dz + z) }
+        }.find { all -> all.all { isOne(it.x, it.z) } }
+        val roots = square ?: if (kind.thin) listOf(place) else return false
+        return roots.all { root ->
+            (1..ROOM).all { up -> world.getBlockAt(root.x, root.y + up, root.z).let { it.isEmpty || Tag.LEAVES.isTagged(it.type) } } && buildingAt(root.x, root.z) == null
+        } && !Land(world).isBuilt(roots, reachOf(kind, roots))
+    }
+
     // ---- Trees that it owes
 
     /**
@@ -727,6 +828,15 @@ internal class Lumberjack(
         const val AGAIN = 20 * 120
         const val LEFT_ALONE = 20 * 600
         const val NEAR = 20 * 60
+        const val STEP = 20
+
+        /** So many pieces of bone meal it fetches at least, and so many one sapling gets at most: nearly all are trees before that. */
+        const val BATCH = 4
+        const val ENOUGH = 12
+
+        /** So much above a sapling has to be free, and so many of the nearest ones it looks at in one go. */
+        const val ROOM = 7
+        const val LOOKS_AT = 12
 
         /** A day of the game. */
         const val DAY = 24000

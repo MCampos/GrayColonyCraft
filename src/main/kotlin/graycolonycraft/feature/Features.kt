@@ -9,6 +9,7 @@ import graycolonycraft.building.Job
 import graycolonycraft.building.Styles
 import graycolonycraft.building.Workplace
 import graycolonycraft.cook.CookFeature
+import graycolonycraft.composter.ComposterFeature
 import graycolonycraft.courier.CourierFeature
 import graycolonycraft.craft.SawmillFeature
 import graycolonycraft.craft.StonemasonFeature
@@ -43,7 +44,7 @@ internal object Features {
         BuilderFeature, LumberFeature, WarehouseFeature, HomeFeature, FarmFeature, FoodFeature, MineFeature, UpgradeFeature, RequestFeature,
         GrowthFeature, LifeFeature, ShelterFeature, StyleFeature,
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
-        RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, HerdFeature, WorkFeature,
+        RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, ComposterFeature, HerdFeature, WorkFeature,
         SkillFeature,
         HutSignFeature, LandNewsFeature, MoveFeature, PostboxFeature,
     )

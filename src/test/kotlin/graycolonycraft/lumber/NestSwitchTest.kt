@@ -78,9 +78,9 @@ class NestSwitchTest {
     }
 
     private val value get() = service.settingIn(hut, Settings.CUT_BEE_NESTS)
-    private val words get() = running.menuOf(hut).single().picture.lore()!!.joinToString(" ") { PlainTextComponentSerializer.plainText().serialize(it) }
+    private val words get() = running.menuOf(hut).first().picture.lore()!!.joinToString(" ") { PlainTextComponentSerializer.plainText().serialize(it) }
 
-    private fun click(who: Player = player) = running.menuOf(hut).single().click!!(who)
+    private fun click(who: Player = player) = running.menuOf(hut).first().click!!(who)
 
     private fun eventually(what: String, done: () -> Boolean) {
         val until = System.nanoTime() + 10_000_000_000

@@ -12,6 +12,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.composter.BoneMeal
 import graycolonycraft.feature.Carried
 import graycolonycraft.feature.Hint
 import graycolonycraft.feature.Labourer
@@ -64,6 +65,7 @@ internal class Lumberjacks(
     private val entrances: Entrances? = null,
     /** See [letBeesOut]. */
     private val bees: (Block) -> Boolean = ::letBeesOut,
+    private val boneMeal: BoneMeal? = null,
     /** How many leaves of which kind a colony lacks, that are nowhere and that nobody brings. It looks at all orders, so it is not asked at each look. */
     private val lacking: (Colony) -> Map<Material, Int> = { emptyMap() },
     private val personOf: (Building) -> Person?,
@@ -205,7 +207,7 @@ internal class Lumberjacks(
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         val taken = { all.values.filter { it.hut.id != hut.id }.flatMap { it.load.roots } }
-        return Work(colony, hut, load, hands, Lumberjack(place, load, bees, { leavesLacking(colony) }, taken).also { begins(hut, it) }).also { all[hut.id] = it }
+        return Work(colony, hut, load, hands, Lumberjack(place, load, bees, { leavesLacking(colony) }, boneMeal, taken).also { begins(hut, it) }).also { all[hut.id] = it }
     }
 
     /**

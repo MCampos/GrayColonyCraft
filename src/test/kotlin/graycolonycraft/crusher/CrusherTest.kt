@@ -19,6 +19,7 @@ import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.colony.Settings
 import graycolonycraft.cook.CookTest
 import graycolonycraft.cook.OvenMarks
+import graycolonycraft.craft.UseUp
 import graycolonycraft.feature.Hint
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running

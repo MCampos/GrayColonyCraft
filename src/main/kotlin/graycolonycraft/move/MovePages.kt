@@ -40,7 +40,7 @@ internal interface PicksPlace {
 /** These stand for themselves: nothing of them is bound to their place. */
 private val MOVABLE = setOf(
     WAREHOUSE, HomeFeature.RESIDENCE, Blueprints.BUILDERS_HUT.name, CourierFeature.TYPE, COOKHOUSE, "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut",
-    "crusher", "lumberjacks_hut", FisherFeature.TYPE, GuardFeature.TYPE,
+    "crusher", "composter", "lumberjacks_hut", FisherFeature.TYPE, GuardFeature.TYPE,
 )
 
 /** Why a building of this [type] can never move, in a whole sentence. Null: it can. */

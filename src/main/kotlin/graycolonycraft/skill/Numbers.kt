@@ -49,6 +49,9 @@ enum class Act(val points: Double, val most: Double? = null) {
     /** One step at the grindstone of a Crusher, however many pieces come out of it: about 6. */
     STONE_CRUSHED(0.3),
 
+    /** The gardener has taken bone meal out of a composter: from about 16 a day at level 1 to 80 at level 5. */
+    BONE_MEAL_MADE(0.4, most = 3.0),
+
     /** A piece that the smelter has taken out of an oven: from 6 at level 1, with one oven, to about 45 at level 5, with five. */
     PIECE_SMELTED(0.1, most = 3.0),
 

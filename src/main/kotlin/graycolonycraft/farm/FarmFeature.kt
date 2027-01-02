@@ -9,16 +9,20 @@ import graycolonycraft.building.designs.LARGE_FARM_LEVELS
 import graycolonycraft.building.designs.styledLevelsOf
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.composter.BoneMeal
+import graycolonycraft.composter.fertilize
 import graycolonycraft.feature.ByHand
 import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Crew
 import graycolonycraft.feature.Feature
+import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.item
 import graycolonycraft.food.worldOf
 import org.bukkit.Material
+import org.bukkit.block.Block
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.block.BlockFormEvent
@@ -37,19 +41,25 @@ internal object FarmFeature : Feature {
 
     override fun recipes() = listOf(CoreRecipe(designs.first(), RecipeChoice.MaterialChoice(Material.WHEAT_SEEDS)))
 
-    override fun start(shared: Shared): Running {
+    override fun start(shared: Shared): Running = start(shared, ::fertilize)
+
+    /** [gives] uses a piece of bone meal on a block, see [fertilize]. */
+    fun start(shared: Shared, gives: (Block) -> Boolean): Running {
+        val boneMeal = BoneMeal(shared, TYPE, "The farmer uses it on his growing crops, and asks for more when he has few.", gives)
         shared.plugin.server.pluginManager.registerEvents(FarmWater(shared.colonies), shared.plugin)
         val farmers = HashMap<UUID, Farmer>()
         val workers = ByHand(shared)
         val crew = workers.with(
-            Crew(shared, TYPE) { place -> Farmer(place, wheatFor = { wheatFor(shared, it) }).also { farmers[place.building.id] = it; workers.add(place.building, it) } },
+            Crew(shared, TYPE) { place -> Farmer(place, boneMeal = boneMeal, wheatFor = { wheatFor(shared, it) }).also { farmers[place.building.id] = it; workers.add(place.building, it) } },
         )
         return object : Running by crew {
             private fun fieldIn(building: Building) = building.design?.let(::fieldOf)?.size ?: 0
 
             /** Seed for the whole field twice, of each kind. */
             override fun keeps(building: Building, item: Material): Int =
-                if (building.type == TYPE && Crop.entries.any { it.seed == item }) 2 * fieldIn(building) else 0
+                if (building.type == TYPE && Crop.entries.any { it.seed == item }) 2 * fieldIn(building) else boneMeal.keeps(building, item)
+
+            override fun menuOf(building: Building): List<MenuEntry> = if (building.type == TYPE && building.isInUse) listOf(boneMeal.entry(building)) else emptyList()
 
             override fun runsShortOf(building: Building, there: (Material) -> Int): Map<Material, Int> {
                 if (building.type != TYPE) return emptyMap()
@@ -59,7 +69,7 @@ internal object FarmFeature : Feature {
 
             override fun requests(colony: Colony): List<Request> = crew.requests(colony) + shared.colonies.buildingsOf(colony)
                 .filter { it.isInUse && shared.colonies.workerOf(it) != null }
-                .mapNotNull { farm -> farmers[farm.id]?.lacking?.let { Request("wheat_seeds", it, "the ${shared.builds.title(farm)}", farm) } }.filter { it.count > 0 }
+                .mapNotNull { farm -> farmers[farm.id]?.lacking?.let { Request("wheat_seeds", it, "the ${shared.builds.title(farm)}", farm) } }.filter { it.count > 0 } + boneMeal.requests(colony)
         }
     }
 
