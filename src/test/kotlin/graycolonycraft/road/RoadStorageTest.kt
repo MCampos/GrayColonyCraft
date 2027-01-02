@@ -35,7 +35,7 @@ class RoadStorageTest {
 
     @Test
     fun `a road comes back as it was, with its points in their order, and can change and go`() {
-        val (one, two) = road() to road(RoadKind.PATH, RoadState.FINISHED)
+        val (one, two) = road() to road(RoadKind.PATH, RoadState.FINISHED).copy(createdAt = Instant.ofEpochMilli(1001))
         open {
             it.create(home, emptyList())
             it.add(one)

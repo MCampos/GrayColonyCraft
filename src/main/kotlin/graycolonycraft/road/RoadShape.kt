@@ -110,6 +110,15 @@ class RoadShape internal constructor(points: List<RoadPoint>, val width: Int) {
         all
     }
 
+    /** Whether the road, its bridge or one of its torches has a block at [at]. */
+    internal fun hasBlockAt(at: Spot): Boolean = surface[at.flat]?.first == at || at in torches || at in bridgeSides
+
+    private val bridgeSides: Set<Spot> by lazy(LazyThreadSafetyMode.NONE) {
+        rows.filter { it.isBridge }.flatMapTo(HashSet()) { one ->
+            listOfNotNull(one.row.left, one.row.right).filter { it !in surface }.flatMap { listOf(Spot(it.x, one.y, it.z), Spot(it.x, one.y + 1, it.z)) }
+        }
+    }
+
     internal companion object {
         fun lieOf(rows: List<Row>, heights: List<Int>, i: Int): Lie {
             val along = rows[i].along ?: return Lie.Flat

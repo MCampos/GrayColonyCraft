@@ -34,6 +34,10 @@ internal fun Site.isBeside(blueprint: Blueprint, x: Double, z: Double, half: Dou
 internal fun Site.placesAround(blueprint: Blueprint): List<BlockPosition> {
     val (xs, zs) = sides(blueprint)
     val floor = at(Cell(0, 0, 0))
+    // On a road he stands on what he has laid already, or there would be no way over water.
+    if (blueprint.isOnLand) return (xs.first - EDGE..xs.last + EDGE).flatMap { x ->
+        (zs.first - EDGE..zs.last + EDGE).flatMap { z -> (-UNEVEN..blueprint.height).map { floor.copy(x = x, y = floor.y + it, z = z) } }
+    }
     return (xs.first - EDGE..xs.last + EDGE).flatMap { x ->
         (zs.first - EDGE..zs.last + EDGE).filter { z -> x !in xs || z !in zs }.flatMap { z ->
             (-UNEVEN..UNEVEN).map { floor.copy(x = x, y = floor.y + it, z = z) }
@@ -51,7 +55,7 @@ internal fun Site.placesToReach(block: BlockPosition, blueprint: Blueprint): Lis
         val up = block.y + 0.5 - (it.y + EYES)
         it.away(block) + up * up <= REACH * REACH
     }
-    return if (near.any { it.y == floor }) near else near + far
+    return if (near.any { it.y == floor } && !blueprint.isOnLand) near else near + far
 }
 
 /** Whether [block] would come to the feet or the head of who stands here. */

@@ -79,7 +79,8 @@ internal fun LivingEntity.describe(): String =
     if (this is Player) name else "something alive (${type.key.key.replace('_', ' ')})"
 
 /** Whether the block is of the type that the plan wants. Only the type counts: a door may stand open by now. */
-internal fun Block.isOf(part: Part?): Boolean = part != null && type.key.key.let { it == part.block || it in part.alsoFine }
+internal fun Block.isOf(part: Part?): Boolean = part != null &&
+    type.key.key.let { if (part.insteadOf.isEmpty()) it == part.block || it in part.alsoFine else it !in part.insteadOf }
 
 internal fun World.stands(site: Site, step: Step): Boolean =
     step.parts.all { (cell, part) -> blockAt(site.at(cell)).isOf(part) }

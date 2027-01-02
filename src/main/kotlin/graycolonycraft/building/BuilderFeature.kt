@@ -47,7 +47,7 @@ internal object BuilderFeature : Feature {
             val now = shared.builds.progress(colony).find { it.post?.id == post.id } ?: return WorkNow(shared.builds.bringsBack(post) ?: "the builder has nothing to build")
             // Its own reasons begin with it already, as in "the builder sleeps".
             val waits = now.waits?.let { if (it.startsWith("the builder ")) it else "the builder waits: $it" }
-            return WorkNow(waits ?: now.doing?.let { "the builder $it" } ?: "the builder builds the ${shared.builds.title(now.building)}", needs = shared.builds.callFor(now))
+            return WorkNow(waits ?: now.doing?.let { "the builder $it" } ?: (if (now.building.isRoad) "the builder works at " else "the builder builds ") + shared.builds.named(now.building), needs = shared.builds.callFor(now))
         }
     }
 }
@@ -58,7 +58,7 @@ internal data class LackingTool(val hut: Building, val kind: Tool, val level: In
 /** What the owner has to do so that the building of [now] goes on. Null: nothing. */
 internal fun Builds.callFor(now: Progress): Call? {
     val waits = now.waits?.takeIf { now.needsOwner } ?: return null
-    val words = "The ${title(now.building)} waits: $waits."
+    val words = "${named(now.building).replaceFirstChar(Char::uppercase)} waits: $waits."
     val (item, count) = now.lacks ?: return Call("Builder: needs you", words)
     return Call("Builder: no ${manyOf(item)}", words, "Put ${counted(count, item)} into the ${Blueprints.BUILDERS_HUT.title}")
 }

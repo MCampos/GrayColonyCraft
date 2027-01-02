@@ -527,7 +527,7 @@ internal class Goods(private val shared: Shared) {
         return shared.builds.orders.of(colony, turn).map { order ->
             val building = order.building
             val hut = stores.find { (hut, _) -> hut.id == order.post?.hut?.id }?.first ?: stores.first().first
-            val design = building.blueprint?.takeIf { it.core != null && world.hasLoaded(building.site, it) } ?: return@map emptyList()
+            val design = building.blueprint?.takeIf { building.isPaid && world.hasLoaded(building.site, it) } ?: return@map emptyList()
             // The ground comes first, so its dirt does too.
             val dirt = shared.builds.dirtFor(world, building)
             val steps = shared.builds.stillMissing(world, building, turn).byItem
@@ -537,7 +537,7 @@ internal class Goods(private val shared: Shared) {
                 val there = left.getOrPut(item) { chests.count(item) }
                 val used = minOf(there, rest)
                 left[item] = there - used
-                if (used == rest) null else Request(item, rest - used, "the ${shared.builds.title(building)}", hut, isFirst = order.post != null)
+                if (used == rest) null else Request(item, rest - used, shared.builds.named(building), hut, isFirst = order.post != null)
             }
         }
     }

@@ -110,8 +110,8 @@ private class Heights(private val rows: List<Row>, private val grounds: List<Lis
                     now[y] = Best(cost, y)
                     continue
                 }
-                best[i - 1].filterKeys { mayFollow(i, it, y) }.minByOrNull { (from, before) -> before.cost + Math.abs(from - y) }
-                    ?.let { (from, before) -> now[y] = Best(before.cost + Math.abs(from - y) + cost, from) }
+                best[i - 1].filterKeys { mayFollow(i, it, y) }.minByOrNull { (from, before) -> before.cost + 2 * Math.abs(from - y) }
+                    ?.let { (from, before) -> now[y] = Best(before.cost + 2 * Math.abs(from - y) + cost, from) }
             }
             if (now.isEmpty()) return Lost(possible.why ?: Course.Not("It is too steep for a road here.", rows[i].cells[rows[i].cells.size / 2]))
             best += now

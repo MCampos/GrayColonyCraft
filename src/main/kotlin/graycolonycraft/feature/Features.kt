@@ -32,6 +32,7 @@ import graycolonycraft.placing.StyleFeature
 import graycolonycraft.postbox.PostboxFeature
 import graycolonycraft.repair.RepairFeature
 import graycolonycraft.request.RequestFeature
+import graycolonycraft.road.RoadFeature
 import graycolonycraft.skill.SkillFeature
 import graycolonycraft.smelt.SmeltFeature
 import graycolonycraft.smith.SmithFeature
@@ -47,7 +48,7 @@ internal object Features {
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
         RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, ComposterFeature, HerdFeature, WorkFeature,
         SkillFeature,
-        HutSignFeature, FriendsFeature, LandNewsFeature, MoveFeature, PostboxFeature,
+        HutSignFeature, FriendsFeature, LandNewsFeature, MoveFeature, PostboxFeature, RoadFeature,
     )
 
     var all: List<Feature> = emptyList()
