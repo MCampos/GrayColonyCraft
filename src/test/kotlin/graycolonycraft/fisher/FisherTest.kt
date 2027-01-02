@@ -39,9 +39,14 @@ import org.bukkit.block.Block
 import org.bukkit.block.Container
 import org.bukkit.block.data.Levelled
 import org.bukkit.enchantments.Enchantment
+import org.bukkit.entity.FishHook
+import org.bukkit.event.HandlerList
+import org.bukkit.event.entity.ProjectileHitEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.meta.Damageable
+import org.bukkit.metadata.FixedMetadataValue
 import org.bukkit.persistence.PersistentDataType
+import org.bukkit.util.Vector
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -52,6 +57,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
+import org.mockbukkit.mockbukkit.entity.FishHookMock
 import org.mockbukkit.mockbukkit.entity.PlayerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
@@ -72,6 +78,9 @@ internal class FisherTest {
         init {
             registry.add(who)
         }
+
+        /** Only when there are [floats]. */
+        override val being: PlayerMock? by lazy { if (throwing) server.addPlayer().also { it.setMetadata("NPC", FixedMetadataValue(plugin, true)) } else null }
 
         override val location get() = at?.clone()
         override val walking get() = target != null
@@ -129,6 +138,20 @@ internal class FisherTest {
 
     /** No body moves. */
     private var held = false
+
+    /** The bodies can throw floats. These are all that were thrown, and where to. */
+    private var throwing = false
+    private var inWater = true
+    private val floats = mutableListOf<Pair<FishHookMock, Location>>()
+    private val flying get() = floats.map { it.first }.filter { it.isValid }
+    private lateinit var lines: Floats
+
+    private fun throwFloat(to: Location): FishHook = object : FishHookMock(server, UUID.randomUUID()) {
+        override fun getState() = if (inWater) FishHook.HookState.BOBBING else FishHook.HookState.UNHOOKED
+    }.also {
+        it.location = to
+        floats += it to to
+    }
 
     /** What comes out of the water, and how often something did. */
     private var catches: (ItemStack) -> List<ItemStack> = { listOf(ItemStack.of(Material.COD)) }
@@ -190,8 +213,11 @@ internal class FisherTest {
         stores = Stores(service)
         instead?.let { stores.instead = it }
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }) { _, _, _ -> InstantBuilder }, stores, people, { listOf(running) }) { _, _ -> }
+        lines = Floats(server) { _, to -> throwFloat(to) }
+        server.pluginManager.registerEvents(lines, plugin)
+        server.scheduler.runTaskTimer(plugin, Runnable(lines::look), 2, 2)
         running = work?.invoke(shared) ?: Crew(shared, FisherFeature.TYPE) { place ->
-            Fisher(place, stands, Random(5)) { _, owner, rod ->
+            Fisher(place, stands, lines, Random(5)) { _, owner, rod ->
                 assertEquals(player, owner)
                 pulls++
                 catches(rod)
@@ -266,6 +292,112 @@ internal class FisherTest {
         assertEquals(pulls, inBarrel(hut))
         assertEquals(0, puts)
         assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `who is near sees one float for each cast, and it is gone with the catch`() {
+        lake()
+        throwing = true
+        val hut = hut()
+        begin(strong())
+        var most = 0
+        until("it has caught some") { most = maxOf(most, flying.size); pulls == 5 }
+        assertEquals(1, most)
+        assertTrue(floats.size in 5..6, "${floats.size}")
+        assertTrue(floats.all { (_, to) -> to.clone().subtract(0.0, 0.9, 0.0).block.type == Material.WATER })
+        // It has dipped before each catch.
+        assertTrue(floats.take(5).all { it.first.velocity.y < 0 })
+        until("it brings them") { pulls == 32 }
+        until("it is on its way") { state(hut).startsWith("the fisher brings") }
+        assertEquals(0, flying.size)
+    }
+
+    @Test
+    fun `nobody near sees no float, and the catch is the same`() {
+        fun catchesIn(away: Double): Pair<Int, Int> {
+            player.location = Location(world, 5.5 + away, 70.0, -8.5)
+            val before = pulls
+            floats.clear()
+            seconds(120)
+            return pulls - before to floats.size
+        }
+        lake()
+        throwing = true
+        hut()
+        begin(strong())
+        catches = { emptyList() }
+        until("it fishes") { pulls > 0 }
+        val (near, seen) = catchesIn(0.0)
+        val (far, unseen) = catchesIn(-70.0)
+        assertTrue(seen >= near - 1)
+        assertEquals(0, unseen)
+        assertEquals(0, flying.size)
+        assertTrue(far in near * 7 / 10..near * 13 / 10, "$far, $near")
+        player.location = Location(world, 5.5, 70.0, -8.5)
+        until("somebody has come", 20) { flying.size == 1 }
+    }
+
+    @Test
+    fun `the float is gone when the fisher is called away, and when nobody says any more that it fishes`() {
+        lake()
+        throwing = true
+        var called = false
+        others = listOf(calls { called })
+        hut()
+        begin(strong())
+        until("it flies") { flying.size == 1 }
+        called = true
+        server.scheduler.performTicks(80)
+        assertEquals(0, flying.size)
+        called = false
+        until("it flies again") { flying.size == 1 }
+        // No look of the crew comes any more, for whatever reason.
+        val stuck = flying.single()
+        lines.look()
+        assertTrue(stuck.isValid)
+        HandlerList.unregisterAll(plugin)
+        running.close()
+        server.scheduler.performTicks(6)
+        assertFalse(stuck.isValid)
+    }
+
+    @Test
+    fun `a float that misses the water is taken away, and not thrown again for the same catch`() {
+        lake()
+        throwing = true
+        inWater = false
+        hut()
+        begin(strong())
+        until("it has caught some") { pulls == 4 }
+        assertTrue(floats.size in 4..5, "${floats.size}")
+        assertTrue(floats.take(4).none { it.first.isValid })
+    }
+
+    @Test
+    fun `a float hooks nobody, and other ones stay as they are`() {
+        lake()
+        throwing = true
+        hut()
+        begin(strong())
+        until("it flies") { flying.size == 1 }
+        fun hit(float: FishHook) = ProjectileHitEvent(float, player).also(server.pluginManager::callEvent).isCancelled
+        assertTrue(hit(flying.single()))
+        assertFalse(hit(FishHookMock(server, UUID.randomUUID())))
+    }
+
+    @Test
+    fun `it comes down where it should after 14 ticks of the game`() {
+        val from = Vector(0.5, 64.6, 0.5)
+        for (to in listOf(Vector(4.5, 62.9, 0.5), Vector(0.5, 61.9, -0.5))) {
+            val at = from.clone()
+            val speed = Floats.arc(from, to)
+            repeat(14) {
+                speed.y -= 0.03
+                at.add(speed)
+                speed.multiply(0.92)
+            }
+            assertEquals(0.0, at.distance(to), 1e-9)
+        }
     }
 
     @Test
