@@ -21,7 +21,7 @@ internal class Journals(private val plugin: Plugin, private val colonies: Colony
 
     private fun saveWhatIsFull() {
         // Its unloading was called off behind our back.
-        plugin.server.worlds.mapNotNull { Journal.of(it) }.filter { it.isEnding }.forEach { it.isEnding = false }
+        plugin.server.worlds.filter { Journal.of(it)?.goesOn() == true }.forEach { it.save(true) }
         for (world in plugin.server.worlds) Journal.of(world)?.takeIf { it.isFull }?.let {
             world.save()
             it.wasSavedWhole()
@@ -29,19 +29,18 @@ internal class Journals(private val plugin: Plugin, private val colonies: Colony
     }
 
     private fun begin(world: World) {
-        val claims = colonies?.all().orEmpty().map { it.claim }.filter { it.world == world.key.toString() }
-        if (colonies != null && AfterCrash.guarded(plugin, world, claims)) {
-            // As soon as the world is ready.
-            plugin.server.scheduler.runTask(plugin, Runnable { world.save() })
-        }
+        if (colonies == null) return
+        AfterCrash.guarded(plugin, world, colonies.all().map { it.claim }.filter { it.world == world.key.toString() })
+        // As soon as the world is ready.
+        plugin.server.scheduler.runTask(plugin, Runnable { world.save() })
         // A chunk is saved that long after its last save, and some may have to wait for others.
-        if (colonies != null) Journal.begin(world, autosave() * 2)
+        Journal.begin(world, autosave() * 2)
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun on(event: WorldLoadEvent) = begin(event.world)
 
-    /** It is saved right after this, with all its chunks. Without that the disk has what a crash leaves. */
+    /** It is saved right after this, for the last time. Without that the disk has what a crash leaves. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun on(event: WorldUnloadEvent) {
         Journal.of(event.world)?.isEnding = true
@@ -50,6 +49,8 @@ internal class Journals(private val plugin: Plugin, private val colonies: Colony
     /** The copy of the data is made after this, see [WorldCopies]. */
     @EventHandler(priority = EventPriority.HIGH)
     fun on(event: WorldSaveEvent) {
-        Journal.of(event.world)?.save()
+        val journal = Journal.of(event.world) ?: return
+        // All of it is saved within this, and comes here again for that.
+        if (journal.isEnding) journal.end { it.save(true) } else journal.save()
     }
 }

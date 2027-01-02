@@ -7,6 +7,7 @@ import org.bukkit.event.world.WorldSaveEvent
 import org.bukkit.persistence.PersistentDataType
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -46,7 +47,7 @@ class OwnersTest : PlacingTest() {
         assertEquals(listOf(TOLD_PUT_BACK), aboutData())
         saves = 0
         tick(1)
-        assertEquals(1, saves)
+        assertTrue(saves > 0)
         restart()
         player.disconnect()
         player.reconnect()

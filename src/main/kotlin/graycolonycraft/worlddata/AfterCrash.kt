@@ -43,14 +43,27 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
     private var back = 0
     private var gone = 0
 
-    /** True: the world has to be saved soon, or after the next crash all this is there to be done again. */
-    fun run(): Boolean {
-        val hasEnded = data.has(ENDED)
-        val isNew = !data.has(NUMBER)
+    /** After this the world has to be saved as soon as it can be, before anybody does anything. */
+    fun run() {
+        // When the data of the world are lost, the chunks know of changes all the same.
+        val isNew = !data.has(NUMBER) && !data.has(NOT_PUT_BACK)
+        if (data.has(ENDED) || isNew) goOn() else compare()
+    }
+
+    /**
+     * All chunks were saved after the last change, see [Journal.end], or nobody has ever written anything into them. So there is nothing to compare, and
+     * no chunk is loaded for it. The chunks keep their numbers and lines: they are not later than the world.
+     */
+    private fun goOn() {
+        if (!data.has(NUMBER)) data.set(NUMBER, PersistentDataType.LONG, System.currentTimeMillis() shl Journal.NUMBERS_IN_A_MILLISECOND)
+        data.remove(LINES)
+        data.remove(ENDED)
+    }
+
+    private fun compare() {
         readHands()
         val given = linesIn(data, name, 0)
-        // Nothing has changed after a stop, so no chunk knows more than the world.
-        if (!hasEnded) claims.forEach { claim ->
+        claims.forEach { claim ->
             for (x in claim.chunkX - claim.radius..claim.chunkX + claim.radius) for (z in claim.chunkZ - claim.radius..claim.chunkZ + claim.radius) pageAt(x, z)
         }
         val before = hands.values.flatten().groupingBy { it.type }.fold(0) { sum, lot -> sum + lot.count }
@@ -65,7 +78,6 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
             "The world $name was not saved at the end. What the colonists carry is ${after.values.sum()} items now, ${before.values.sum()} at its last save. " +
                 "Taken out of chests, because it is somewhere else by now: ${back + gone}",
         )
-        return hasEnded || !isNew || hands.isNotEmpty()
     }
 
     private fun readHands() {
@@ -222,14 +234,13 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
 
     companion object {
         /** The colonies go on without it: then nobody has what he carried, which is better than twice. */
-        fun guarded(plugin: Plugin, world: World, claims: List<Claim>): Boolean = try {
+        fun guarded(plugin: Plugin, world: World, claims: List<Claim>) = try {
             AfterCrash(plugin, world, claims).run()
         } catch (e: Exception) {
             plugin.logger.log(Level.SEVERE, "What the colonists carried in the world ${world.key} cannot be compared with the chests, and is lost", e)
             val data = world.persistentDataContainer
             data.keys.filter { it.namespace == NAMESPACE && (it.key.startsWith(Hands.ITEMS) || it.key.startsWith(Hands.LOTS)) }.forEach(data::remove)
             listOf(LINES, ENDED).forEach(data::remove)
-            true
         }
     }
 }

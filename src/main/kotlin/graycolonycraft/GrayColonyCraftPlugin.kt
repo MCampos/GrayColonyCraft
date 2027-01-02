@@ -157,7 +157,7 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         builds?.close()
         builds = null
         // After all who carry something.
-        Journal.endAll()
+        Journal.endAll { world -> copies?.saveAll(world) ?: world.save(true) }
         population?.close()
         population = null
         colonies?.close()
