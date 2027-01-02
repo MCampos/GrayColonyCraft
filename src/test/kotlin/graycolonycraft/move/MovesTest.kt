@@ -117,12 +117,23 @@ class MovesTest : HallTest() {
     private fun add(vararg buildings: Building) = restart { SqliteColonyStorage(file).use { storage -> buildings.forEach(storage::add) } }
 
     private fun until(what: String, isSo: () -> Boolean) {
-        repeat(4000) {
-            if (isSo()) return
-            tick(5)
+        if (comesIn(20_000, 5, isSo)) return
+        error("never: $what. ${colonies.buildingsOf(colony).map(builds::describe)} ${log.takeLast(8).map { it.message to it.thrown }}")
+    }
+
+    /**
+     * Whether it comes to that within so many [ticks], [each] at a time. The storage needs its time whatever the server does, and the ticks of a test go by
+     * much faster than in the game: so it has 20 seconds too before this gives up.
+     */
+    private fun comesIn(ticks: Int, each: Long, isSo: () -> Boolean): Boolean {
+        val last = server.currentTick + ticks
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!isSo()) {
+            if (server.currentTick >= last && System.nanoTime() >= deadline) return false
+            tick(each)
             Thread.sleep(1)
         }
-        error("never: $what. ${colonies.buildingsOf(colony).map(builds::describe)} ${log.takeLast(8).map { it.message to it.thrown }}")
+        return true
     }
 
     private fun hasMoved(old: Building) = row(old.id)!!.corner != old.corner
@@ -379,11 +390,7 @@ class MovesTest : HallTest() {
     private fun standing(building: Building) = building.blueprint!!.parts.count { (cell, part) -> blockAt(building, cell).isOf(part) }
 
     private fun untilGone(row: Building) {
-        repeat(1000) {
-            if (row(row.id) == null) return
-            tick(STEP)
-            Thread.sleep(1)
-        }
+        if (comesIn(40_000, STEP) { row(row.id) == null }) return
         error("still there: ${row(row.id)?.let(builds::describe)}, ${standing(row)} blocks. ${drain()}")
     }
 
@@ -658,7 +665,7 @@ class MovesTest : HallTest() {
         assertNull(player.openInventory.topInventory.getItem(Outline.RISE))
         assertTrue(shown().isNotEmpty())
         press(Outline.CONFIRM)
-        assertTrue(next(player).startsWith("The Warehouse gets a new place at "))
+        answerWith("The Warehouse gets a new place at ")
         assertFalse(menuIsOpen())
         val new = colonies.otherPlaceOf(old)!!
         assertEquals(old.id, new.replaces)
@@ -1641,7 +1648,7 @@ class MovesTest : HallTest() {
         assertEquals("Go up to level 2 again by itself: on", name())
         drain()
         press(Outline.CONFIRM)
-        assertTrue("After that it goes up to level 2 again by itself." in next(player))
+        assertTrue("After that it goes up to level 2 again by itself." in answerWith("The Warehouse gets a new place at "))
         assertEquals(2, colonies.settingIn(row(old.id)!!, "goes_up_to"))
         // Called off, the building is as it was, and there is nothing left to do.
         builds.callOff(colonies.otherPlaceOf(old)!!)
