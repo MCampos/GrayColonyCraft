@@ -420,6 +420,82 @@ internal class EntrancesTest {
     }
 
     @Test
+    fun `several in one Warehouse all get up and down, whoever is on the ladder`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val bodies = List(4) { walker(-27 + it * 2) }.map { it to entrances.guided(it) }
+        val places = bodies.map { (_, body) -> middle(entrances.standFor(world, box, ware, null, body)!!.place) }
+        val out = Location(world, -24.5, 70.0, -9.5)
+        val goals = bodies.indices.map { if (it % 2 == 0) listOf(places[it], out, places[it]) else listOf(places[it], out) }.map { ArrayDeque(it) }
+        val ways = arrayOfNulls<Way>(bodies.size)
+        repeat(1500) {
+            bodies.forEachIndexed { i, (_, body) ->
+                val way = ways[i] ?: goals[i].firstOrNull()?.let { goal -> Way(goal, mayBePut = false).also { ways[i] = it } } ?: return@forEachIndexed
+                val now = way.look(body, 2)
+                assertNotEquals(Arrival.STUCK, now)
+                if (now == Arrival.THERE) {
+                    goals[i].removeFirst()
+                    ways[i] = null
+                }
+            }
+            server.scheduler.performTicks(2)
+        }
+        assertTrue(goals.all { it.isEmpty() }, "$goals")
+        assertEquals(0, walkers.sumOf { it.failed })
+    }
+
+    @Test
+    fun `who sleeps upstairs climbs to bed, and down in the morning`() {
+        val home = mill.copy(id = UUID.randomUUID(), type = "residence", level = 4, corner = mill.corner.copy(x = -20)).also(::stands)
+        begin(mill, home)
+        val house = House(home, home.blueprint!!)
+        val bed = house.beds.first { house.isUpstairs(it) }
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        assertTrue(body.climbsTo(house.beside(world, bed)!!))
+        val night = Night(body, house, bed, world, Doors())
+        val seen = mutableListOf(walker.at)
+        repeat(100) {
+            if (!night.state.startsWith("Asleep")) {
+                assertTrue(night.look())
+                repeat(10) {
+                    server.scheduler.performTicks(2)
+                    seen += walker.at
+                }
+            }
+        }
+        assertTrue(night.state.startsWith("Asleep"), night.state)
+        assertTrue(walker.at.y > 72)
+        night.end()
+        assertTrue(walker.at.y > 72)
+        assertEquals(Arrival.THERE, ends(body, Location(world, -24.5, 70.0, -9.5)) { seen += walker.at })
+        for ((one, next) in seen.zipWithNext()) assertTrue(one.distance(next) < 1.5, "$one to $next")
+        assertEquals(0, walker.failed)
+    }
+
+    @Test
+    fun `who is gone or put somewhere else on the ladder does not climb on`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val out = Location(world, -24.5, 70.0, -9.5)
+        for (isGone in listOf(true, false)) {
+            val walker = walker(-25)
+            val body = entrances.guided(walker)
+            body.walkTo(middle(entrances.standFor(world, box, ware, null, body)!!.place))
+            repeat(1000) { if (!isOnLadder(walker)) server.scheduler.performOneTick() }
+            assertTrue(isOnLadder(walker))
+            body.attend(out)
+            if (isGone) walker.isGone = true else body.putAt(out)
+            server.scheduler.performTicks(4)
+            body.goOn()
+            val puts = walker.puts
+            server.scheduler.performTicks(100)
+            assertFalse(body.walking)
+            assertEquals(puts, walker.puts)
+        }
+    }
+
+    @Test
     fun `with a broken ladder it is done from outside, and who is upstairs comes down`() {
         val (house, box) = upstairs("sawmill", 3)
         begin(mill, house)
