@@ -19,6 +19,7 @@ import graycolonycraft.feature.Features
 import graycolonycraft.feature.NOBODY_HAS_IT
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.WorkNow
+import graycolonycraft.feature.isStock
 import graycolonycraft.feature.readyOf
 import graycolonycraft.feature.whyPaused
 import graycolonycraft.food.DAY
@@ -215,7 +216,7 @@ internal class Topics(private val shared: Shared) {
     private fun missing(colony: Colony): SignText {
         val missing = shared.wanted.answer(colony)
         // What the owner has to see to comes first.
-        val byItem = missing.all.filter { it.nobody > 0 }.groupBy { it.request.item }.map { (item, all) ->
+        val byItem = missing.all.filter { it.nobody > 0 && !it.request.isForStore }.groupBy { it.request.item }.map { (item, all) ->
             val short = counted(all.sumOf { it.nobody }, item)
             Entry("$short, for ${all.map { it.request.who }.distinct().joinToString()}: $NOBODY_HAS_IT", short)
         }
@@ -226,6 +227,8 @@ internal class Topics(private val shared: Shared) {
                 val where = all.first().second
                 Entry("$short, for ${all.map { it.first.who }.distinct().joinToString()}: ${where.words}", "$short: ${where.brief}", "${sentence(where.brief)}: ${manyOf(what.first)}")
             }
+        // Nobody waits for this.
+        val stock = missing.all.filter { it.nobody > 0 && it.request.isStock }.map { counted(it.nobody, it.request.item) }.map { Entry("$it more, kept in store", "Store: $it") }
         val unknown = missing.unknown.map { Entry("Not known for $it", "Not all is known") }
         // Nobody has to do anything about it.
         val made = missing.all.flatMap { one -> one.made.map { (maker, count) -> (one.request.item to titleOf(maker)) to count } }.groupBy({ it.first }, { it.second }).map { (what, counts) ->
@@ -233,8 +236,8 @@ internal class Topics(private val shared: Shared) {
             Entry("The ${what.second} makes $short", "Makes $short", short)
         }
         return when {
-            byItem.isNotEmpty() -> SignText("Missing", moodFor(callsOf(colony)), byItem + ready + made + unknown)
-            ready.isNotEmpty() || made.isNotEmpty() || unknown.isNotEmpty() -> SignText("Missing", Mood.WELL, ready + made + unknown)
+            byItem.isNotEmpty() -> SignText("Missing", moodFor(callsOf(colony)), byItem + ready + made + unknown + stock)
+            ready.isNotEmpty() || made.isNotEmpty() || unknown.isNotEmpty() || stock.isNotEmpty() -> SignText("Missing", Mood.WELL, ready + made + unknown + stock)
             else -> SignText("Missing", Mood.WELL, Entry("Nothing is missing"))
         }
     }

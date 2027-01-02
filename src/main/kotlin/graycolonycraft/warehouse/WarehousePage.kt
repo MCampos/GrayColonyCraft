@@ -37,6 +37,7 @@ internal interface KnowsRoom {
 /** What the page of a Warehouse shows, and the button that sorts it. Everything is asked anew when it is drawn. It loads no chunk. Server thread only. */
 internal class WarehousePage(private val shared: Shared) : KnowsRoom {
     private val server = shared.plugin.server
+    private val stock = StockPage(shared)
 
     /** By the id of the Warehouse: when its owner has clicked on the button once. */
     private val chosen = HashMap<UUID, Int>()
@@ -67,10 +68,14 @@ internal class WarehousePage(private val shared: Shared) : KnowsRoom {
         }
     }
 
-    // ---- To sort
+    // ---- The buttons
 
     fun menuOf(building: Building): List<MenuEntry> {
         if (building.type != WAREHOUSE) return emptyList()
+        return sortingOf(building) + stock.entry(building)
+    }
+
+    private fun sortingOf(building: Building): List<MenuEntry> {
         if (building.level < SORTS_FROM) return listOf(MenuEntry(picture(Material.HOPPER, SORT, "Works from level $SORTS_FROM on.".inLines())))
         val refusal = refusal(building)
         val last = when {

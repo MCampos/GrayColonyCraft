@@ -275,7 +275,9 @@ internal class Placing(
         val holder = event.view.topInventory.holder as? LookOnly ?: return
         event.isCancelled = true
         if (event.click != ClickType.LEFT && event.click != ClickType.RIGHT) return
-        if (holder is Clickable) return clicked(event.whoClicked as Player, holder, event.rawSlot)
+        if (holder is Clickable) return clicked(event.whoClicked as Player, holder) {
+            if (event.rawSlot < event.view.topInventory.size) holder.at(event.rawSlot) else event.clickedInventory?.getItem(event.slot)?.takeUnless { it.isEmpty }?.let { holder.atOwn(it.clone()) }
+        }
         val outline = holder as? Outline ?: return
         if (outline.clicked) return
         val button = event.rawSlot
@@ -292,9 +294,9 @@ internal class Placing(
     }
 
     /** Once for each menu that is drawn: it is drawn again after the click. */
-    private fun clicked(player: Player, menu: Clickable, slot: Int) {
+    private fun clicked(player: Player, menu: Clickable, what: () -> ((Player) -> Unit)?) {
         if (player.uniqueId != menu.owner) return
-        val work = menu.at(slot) ?: return
+        val work = what() ?: return
         if (!used.add(menu)) return
         plugin.server.scheduler.runTask(
             plugin,

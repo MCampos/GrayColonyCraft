@@ -52,7 +52,10 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
     /** What features ask for. */
     val asked: List<Lack>
 
-    /** What a hut runs short of, before its worker lacks it. Less than what it keeps, so it is never carried away again. */
+    /**
+     * What a hut runs short of, before its worker lacks it. Less than what it keeps, so it is never carried away again. Then the material for the minimum stock.
+     * What the Warehouses themselves lack is not in it: it comes there as all that is over in the huts does.
+     */
     val stocks: List<Lack>
 
     init {
@@ -67,8 +70,9 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
         val (first, others) = shared.goods.orders(world, colony).flatten().partition { it.isFirst }
         urgent = first.mapNotNull(::lackOf)
         later = others.mapNotNull(::lackOf)
-        asked = tally.asked().mapNotNull(::lackOf)
-        stocks = huts.flatMap { hut -> tally.runsShortOf(hut.building).flatMap { it.entries }.map { (type, count) -> Lack(hut.building, type, count) } }
+        val (forStore, needed) = tally.asked().partition { it.isForStore }
+        asked = needed.mapNotNull(::lackOf)
+        stocks = huts.flatMap { hut -> tally.runsShortOf(hut.building).flatMap { it.entries }.map { (type, count) -> Lack(hut.building, type, count) } } + forStore.mapNotNull(::lackOf)
     }
 
     fun giversOf(type: Material): List<Place> = givers[type].orEmpty()

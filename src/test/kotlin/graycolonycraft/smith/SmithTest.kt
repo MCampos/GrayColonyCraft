@@ -388,4 +388,20 @@ internal class SmithTest {
         ticks(20)
         assertEquals(emptySet<String>(), service.taughtIn(forge).toSet())
     }
+
+    @Test
+    fun `what is kept in store comes after what somebody needs, and leaves the iron its number`() {
+        storage.minimumStock[colony.id] = linkedMapOf("minecraft:iron_block" to 2, "minecraft:bucket" to 3, "minecraft:iron_ingot" to 10)
+        inventoryOf(house).put(Material.IRON_INGOT, 15)
+        begin("iron_block", "bucket", "cauldron")
+        rests()
+        // For a block there is not enough over: what is there waits for it.
+        assertEquals(listOf(15, 0, 0), listOf(Material.IRON_INGOT, Material.IRON_BLOCK, Material.BUCKET).map(::all))
+        asked = listOf(Material.CAULDRON to 1)
+        rests()
+        assertEquals(1 to 8, all(Material.CAULDRON) to all(Material.IRON_INGOT))
+        inventoryOf(house).put(Material.IRON_INGOT, 29)
+        rests()
+        assertEquals(listOf(10, 2, 3), listOf(Material.IRON_INGOT, Material.IRON_BLOCK, Material.BUCKET).map(::all))
+    }
 }

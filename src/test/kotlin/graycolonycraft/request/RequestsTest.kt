@@ -224,4 +224,28 @@ internal class RequestsTest : HallTest() {
         assertTrue(recipe.around.test(ItemStack.of(Material.CHERRY_PLANKS)))
         assertFalse(recipe.around.test(ItemStack.of(Material.OAK_LOG)))
     }
+
+    @Test
+    fun `what is only kept in store stands behind all else and is not missing`() {
+        found()
+        finishHut()
+        finishWarehouse()
+        confirm()
+        assertTrue(answer().startsWith("The Town Hall is being built"))
+        HALL_MATERIAL.forEach { (type, count) -> assertTrue(barrel().addItem(ItemStack.of(type, count)).isEmpty()) }
+        tick(STEP * (HALL_STEPS + 1))
+        assertEquals("Your Town Hall is finished.", drain().last())
+        val colony = colonies.all().single()
+        colonies.keepInStore(colony, "minecraft:oak_log", 20) {}
+        colonies.keepInStore(colony, "minecraft:stick", 9) {}
+        barrel().addItem(ItemStack.of(Material.STICK, 9))
+        asked = listOf(Request("bread", 3, "Anna"))
+        val store = "Oak log Kept in store Still to get: 20"
+        assertEquals(listOf("Bread Missing: 3 For Anna", store), page())
+        asked = emptyList()
+        assertEquals(listOf(store), page())
+        use(spot)
+        val book = player.openInventory.topInventory.contents.filterNotNull().single { it.type == Material.WRITABLE_BOOK }
+        assertEquals("Nothing is missing Click to see what the store lacks", plain(book).joinToString(" "))
+    }
 }

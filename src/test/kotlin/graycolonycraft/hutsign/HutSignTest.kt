@@ -34,6 +34,7 @@ import org.bukkit.event.block.BlockFromToEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.block.SignChangeEvent
 import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
@@ -613,5 +614,129 @@ internal class HutSignTest : ClaimTest() {
             }
             for (one in all) stored { colonies.remove(one, it) }
         }
+    }
+
+    // ---- What is kept in store
+
+    private fun clickOwn(slot: Int, by: PlayerMock = player, how: ClickType = ClickType.LEFT) {
+        val view = by.openInventory
+        // Below the menu come the three rows of the inventory, then the bar.
+        assertTrue(by.simulateInventoryClick(view, how, view.topInventory.size + if (slot < 9) 27 + slot else slot - 9).isCancelled)
+        tick(1)
+    }
+
+    private fun kept() = colonies.minimumStockOf(colony())
+
+    private fun untilStored(list: Map<String, Int>) {
+        for (i in 1..1000) if (SqliteColonyStorage(file).use { it.loadMinimumStock()[colony().id].orEmpty() } != list) {
+            Thread.sleep(5)
+            tick(1)
+        }
+        assertEquals(list, kept())
+    }
+
+    @Test
+    fun `the owner keeps items in store with clicks in his own inventory, and nothing is taken from him`() {
+        val one = house(1)
+        stand(one)
+        boxes(one)[0].addItem(ItemStack.of(Material.OAK_LOG, 30))
+        player.inventory.setItem(9, ItemStack.of(Material.OAK_LOG, 7))
+        player.inventory.setItem(10, ItemStack.of(Material.IRON_PICKAXE))
+        player.inventory.setItem(11, ItemStack.of(Material.STONE).apply { editMeta { it.displayName(text("mine")) } })
+        player.inventory.setItem(0, ItemStack.of(Material.WHITE_BED))
+        val mine = player.inventory.contents.map { it?.clone() }
+        open(signOf(one)!!)
+        // Such a click counts on the page that asks for it, and nowhere else.
+        clickOwn(9)
+        assertEquals(emptyMap<String, Int>(), kept())
+        click("Keep in store")
+        assertEquals("Keep in store", titleOf())
+        messages()
+        clickOwn(10)
+        clickOwn(11)
+        clickOwn(12)
+        assertEquals(2, messages().size)
+        assertEquals(emptyMap<String, Int>(), kept())
+        clickOwn(9)
+        assertEquals(mapOf("minecraft:oak_log" to 16), kept())
+        click("64 more")
+        click("1 less")
+        assertEquals(mapOf("minecraft:oak_log" to 79), kept())
+        click("Back to the list")
+        clickOwn(0)
+        click("Back to the list")
+        val logs = pictures().first { (_, item) -> nameOf(item) == "Oak log" }.second
+        assertEquals("Keep: 79 In store now: 30 Click to change the number", wordsOf(logs))
+        untilStored(mapOf("minecraft:oak_log" to 79, "minecraft:white_bed" to 1))
+        click("White bed")
+        click("64 less")
+        assertEquals(mapOf("minecraft:oak_log" to 79), kept())
+        assertTrue(pictures().any { (_, item) -> nameOf(item) == "1 of 27 kinds" })
+        assertEquals(mine, player.inventory.contents.toList())
+    }
+
+    @Test
+    fun `no kind of click or drag on that page moves anything or changes the list by mistake`() {
+        val one = house(1)
+        stand(one)
+        player.inventory.setItem(9, ItemStack.of(Material.OAK_LOG, 7))
+        player.inventory.setItem(3, ItemStack.of(Material.STICK, 5))
+        open(signOf(one)!!)
+        click("Keep in store")
+        val view = player.openInventory
+        fun both() = listOf(view.topInventory, player.inventory).map { all -> all.contents.map { it?.clone() } }
+        val before = both()
+        for (how in ClickType.entries - setOf(ClickType.CREATIVE, ClickType.LEFT, ClickType.RIGHT)) {
+            for (slot in listOf(9, 3)) clickOwn(slot, how = how)
+            for (slot in 0 until view.topInventory.size) assertTrue(player.simulateInventoryClick(view, how, slot).isCancelled)
+            tick(1)
+        }
+        val drag = InventoryDragEvent(view, null, ItemStack.of(Material.DIRT), false, mapOf(view.topInventory.size + 3 to ItemStack.of(Material.DIRT)))
+        server.pluginManager.callEvent(drag)
+        assertTrue(drag.isCancelled)
+        assertEquals(before, both())
+        assertEquals(emptyMap<String, Int>(), kept())
+    }
+
+    @Test
+    fun `others only look, a 28th kind is refused, and both Warehouses show one list`() {
+        val one = house(1)
+        val two = house(1, x = 100)
+        stand(one, two, before = {})
+        val kinds = Material.entries.filter { !it.isLegacy && it.isItem && it.maxDurability <= 0 && !it.isAir }.take(28)
+        for (type in kinds.take(27)) stored { colonies.keepInStore(colony(), type.key.toString(), 5, it) }
+        player.inventory.setItem(9, ItemStack.of(kinds.last()))
+        stranger.inventory.setItem(9, ItemStack.of(kinds.last()))
+        open(signOf(two)!!)
+        click("Keep in store")
+        assertEquals(28, pictures().size)
+        messages()
+        clickOwn(9)
+        assertEquals(listOf("The list is full: 27 kinds of items. Take one off first."), messages())
+        assertEquals(27, kept().size)
+        open(signOf(one)!!, stranger)
+        click("Keep in store", stranger)
+        clickOwn(9, stranger)
+        assertEquals(27, kept().size)
+        // The page of somebody else, open before both of them.
+        stranger.closeInventory()
+        open(signOf(one)!!)
+        click("Keep in store")
+        stranger.openInventory(player.openInventory.topInventory)
+        clickOwn(9, stranger)
+        assertEquals(27, kept().size)
+    }
+
+    @Test
+    fun `what the store lacks is no matter for the sign of the Warehouse`() {
+        val one = house(1)
+        stand(one)
+        val lines = linesOf(signOf(one)!!)
+        stored { colonies.keepInStore(colony(), "minecraft:diamond", 5, it) }
+        look(3)
+        assertEquals(lines, linesOf(signOf(one)!!))
+        open(signOf(one)!!)
+        assertTrue(pictures().none { (_, item) -> "Missing" in nameOf(item) })
+        assertTrue(messages().none { "iamond" in it })
     }
 }

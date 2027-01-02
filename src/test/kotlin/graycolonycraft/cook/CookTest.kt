@@ -914,4 +914,39 @@ internal class CookTest {
         assertEquals(16, barrel.count(Material.COOKED_BEEF))
         learnt.assertIs(8 * Act.MEAL_COOKED.points)
     }
+
+    @Test
+    fun `when all have enough to eat the cook makes what is kept in store, and the Cookhouse gives just that away`() {
+        val house = building("warehouse", 0)
+        reload {
+            storage.buildings += house
+            storage.minimumStock[colony.id] = linkedMapOf("minecraft:bread" to 10, "minecraft:wheat" to 20)
+        }
+        stores.placesIn(house, house.design!!).forEach { world.getBlockAt(place(it)).type = Material.BARREL }
+        fun keeps() = cookhouse.keeps(kitchen, Material.BREAD)
+        chest.put(Material.WHEAT, 36)
+        ticks(2000)
+        // Twelve breads are for the four people.
+        assertEquals(12, barrel.count(Material.BREAD))
+        assertTrue(keeps() >= 12)
+        chest.put(Material.WHEAT, 200)
+        ticks(4000)
+        assertEquals(22 to 12, barrel.count(Material.BREAD) to keeps())
+        assertEquals(200 - 30, all(Material.WHEAT))
+        assertEquals(emptyList<String>(), shared.wanted.toMake(colony).filter { it.isForStore }.map { it.item })
+        // As a courier does.
+        barrel.removeItem(ItemStack.of(Material.BREAD, 10))
+        containers(house).first().addItem(ItemStack.of(Material.BREAD, 10))
+        ticks(2000)
+        assertEquals(12, barrel.count(Material.BREAD))
+        // Only 20 wheat are left: they stay, unless somebody is to eat.
+        chest.clear()
+        containers(house).first().clear()
+        containers(house).first().addItem(ItemStack.of(Material.WHEAT, 22))
+        ticks(2000)
+        assertEquals(12 to 22, barrel.count(Material.BREAD) to containers(house).first().count(Material.WHEAT))
+        barrel.removeItem(ItemStack.of(Material.BREAD, 3))
+        ticks(2000)
+        assertEquals(12, barrel.count(Material.BREAD))
+    }
 }
