@@ -767,7 +767,10 @@ class ColonyService(
         }
     }
 
-    /** It is finished at once, but only in memory: until [storeFinished] the next start still has it unfinished. */
+    /**
+     * It is finished at once, but only in memory: until [storeFinished], which waits minutes for the blocks to be on the disk, the next start still has it
+     * unfinished. Its land does not wait for that, for a Town Hall as for a tower: all of its blocks stood, and after a crash the work goes on.
+     */
     fun finish(building: Building) {
         buildings.replaceAll { if (it.id == building.id) building.copy(state = BuildingState.FINISHED) else it }
         val colony = colonyOf(building) ?: return
