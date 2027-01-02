@@ -20,12 +20,15 @@ internal class Grinder(at: Workshop, private val shared: Shared, private val des
     private var wantedBefore: Set<String> = emptySet()
 
     override fun goOn(world: World, task: Task) {
-        if (task.purpose == Purpose.SURPLUS && (!useUp.isOn(at.building) || desk.canMakeWanted || !wantedBefore.containsAll(desk.wanted))) {
+        if (task.purpose == Purpose.SURPLUS && (!isStillSet(task) || desk.canMakeWanted || !wantedBefore.containsAll(desk.wanted))) {
             task.isOver = true
             return
         }
         super.goOn(world, task)
     }
+
+    /** The owner has not switched it off meanwhile, nor chosen that more is to stay or that something else is to be made. */
+    private fun isStillSet(task: Task) = useUp.isOn(at.building) && useUp.above(at.building) <= task.above && task.recipe in useUp.steps(at.building)
 
     override fun usesUp(world: World): Boolean {
         val now = at.plugin.server.currentTick

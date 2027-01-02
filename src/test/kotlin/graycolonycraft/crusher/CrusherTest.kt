@@ -413,6 +413,34 @@ internal class CrusherTest {
     }
 
     @Test
+    fun `a higher number in between ends the load, and what it has not crushed goes home`() {
+        crusher = newCrusher(level = 5)
+        begin()
+        put(house, COBBLE, 400)
+        useUp(above = 0)
+        until("it has fetched a load") { "makes" in state }
+        ticks(20)
+        // 256 of them are in its hands.
+        assertEquals(144, all(COBBLE))
+        set(Settings.USE_UP_ABOVE, 390)
+        rests(1000)
+        assertEquals(listOf(390, 5, 0, 0), counts())
+    }
+
+    @Test
+    fun `another choice in between ends the load of what is not wanted any more`() {
+        crusher = newCrusher(level = 5)
+        begin()
+        put(house, Material.SAND, 300)
+        useUp(above = 0, goal = 2)
+        until("it has fetched a load") { "makes" in state }
+        ticks(20)
+        set(Settings.USE_UP_FOR, 0)
+        rests(1000)
+        assertEquals(listOf(0, 0, 300, 0), counts())
+    }
+
+    @Test
     fun `a stop in the middle loses nothing, and the switch is still on after it`() {
         crusher = newCrusher()
         begin()
