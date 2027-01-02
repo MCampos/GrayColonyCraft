@@ -1,5 +1,6 @@
 package graycolonycraft.herd
 
+import graycolonycraft.building.Building
 import graycolonycraft.building.Store
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.counted
@@ -110,7 +111,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         body()?.takeIf { it.location?.let(::isInPen) == true }?.let { body -> before()?.let { body.putSafely(it.middle()) } }
     }
 
-    override fun canWalkToChest(world: World): Boolean = leaves(world)
+    override fun canWalkToChest(world: World, of: Building): Boolean = leaves(world)
 
     override fun work(world: World, owner: Player) {
         leftAlone.values.removeIf { it <= now }

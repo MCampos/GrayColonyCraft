@@ -17,35 +17,35 @@ class RoomsTest {
     private fun Blueprint.isOutside(cell: Cell) = cell.x !in 0 until width || cell.z !in 0 until depth
     private val Blueprint.label get() = "$name $style $level"
 
-    /** Only a ladder leads up there, and nobody climbs: who uses these does it from outside. By the type, what stands upstairs at some level. */
-    private val upstairs = mapOf(
-        "builders_hut" to setOf("furnace", "barrel"),
-        "lumberjacks_hut" to setOf("furnace", "barrel"),
-        "warehouse" to setOf("chest"),
-        "residence" to setOf("furnace", "crafting_table"),
-        "farm" to setOf("furnace"),
-        "guard_tower" to setOf("chest"),
-        "fishers_hut" to setOf("barrel"),
-        "cookhouse" to setOf("barrel"),
-        "couriers_hut" to setOf("chest"),
-        "sawmill" to setOf("chest"),
-        "stonemasons_hut" to setOf("chest"),
-        "smeltery" to setOf("chest", "barrel"),
-        "blacksmiths_hut" to setOf("chest"),
-        "shepherds_hut" to setOf("barrel"),
-    )
-
     /** Downstairs, behind other furniture. Nobody works at these. */
     private val hidden = setOf("builders_hut medieval 4", "builders_hut medieval 5", "farm medieval 4", "farm medieval 5").map { "$it furnace" }.toSet()
 
     @Test
-    fun `at everything that is used there is a place to stand, but for what is upstairs`() {
-        val without = all.flatMap { design ->
-            design.used().filter { Rooms.of(design).placesAt(it).isEmpty() }.map { design to it }
+    fun `at everything that is used there is a place to stand`() {
+        val without = all.flatMap { design -> design.used().filter { Rooms.of(design).placesAt(it).isEmpty() }.map { "${design.label} ${design.parts.getValue(it).block}" } }
+        assertEquals(hidden, without.toSet())
+    }
+
+    @Test
+    fun `every floor with something to use is reached by ladders, up and down, and each step of them is there`() {
+        for (design in all) {
+            val rooms = Rooms.of(design)
+            for (floor in design.used().mapNotNull { rooms.placesAt(it).firstOrNull() }.mapNotNull(rooms::floorOf).toSet() - 0) for ((from, to) in listOf(0 to floor, floor to 0)) {
+                var at = from
+                var hops = 0
+                while (at != to) {
+                    val hop = rooms.hop(at, to) ?: throw AssertionError("${design.label}: no way from $at to $to")
+                    assertEquals(at, hop.from.floor)
+                    assertTrue(hop.from.cell in rooms.floors[at] && hop.to.cell in rooms.floors[hop.to.floor], design.label)
+                    for (end in listOf(hop.from.cell, hop.to.cell)) assertEquals(1, abs(end.x - hop.ladder.bottom.x) + abs(end.z - hop.ladder.bottom.z), design.label)
+                    for (y in minOf(hop.from.cell.y, hop.to.cell.y) until maxOf(hop.from.cell.y, hop.to.cell.y)) {
+                        assertEquals("ladder", design.parts[hop.ladder.bottom.copy(y = y)]?.block, design.label)
+                    }
+                    at = hop.to.floor
+                    assertTrue(++hops < 5, design.label)
+                }
+            }
         }
-        val (above, below) = without.partition { (design, cell) -> cell.y > (Rooms.of(design).door?.y ?: 0) + 2 }
-        assertEquals(upstairs, above.groupBy({ it.first.name }, { it.first.parts.getValue(it.second).block }).mapValues { it.value.toSet() })
-        assertEquals(hidden, below.map { (design, cell) -> "${design.label} ${design.parts.getValue(cell).block}" }.toSet())
     }
 
     @Test

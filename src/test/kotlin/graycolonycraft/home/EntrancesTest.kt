@@ -5,6 +5,7 @@ import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
+import graycolonycraft.building.Rooms
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.placeFor
 import graycolonycraft.colony.BlockPosition
@@ -29,6 +30,7 @@ import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
 import java.time.Instant
 import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.floor
 
 /** A Sawmill that stands as it was drawn, and bodies that find their way as the game does it: not through walls, nor through a shut door. */
@@ -36,6 +38,7 @@ internal class EntrancesTest {
     private inner class Walker(var at: Location) : Body {
         private var steps = ArrayDeque<Location>()
         var puts = 0
+        var failed = 0
         var isGone = false
         override val location get() = at.clone().takeUnless { isGone }
         override val walking get() = steps.isNotEmpty()
@@ -48,6 +51,10 @@ internal class EntrancesTest {
             puts++
             steps.clear()
             at = place.clone()
+        }
+
+        override fun hasFailedToWalk(from: Location, to: Location) {
+            failed++
         }
 
         override fun workAt(block: Location) = Unit
@@ -323,6 +330,317 @@ internal class EntrancesTest {
         server.scheduler.performTicks(300)
         assertFalse(house().holds(walker.at))
         assertFalse(isOpen())
+    }
+
+    // ---- Upstairs
+
+    /** A building that stands beside the Sawmill, of which the lowest container upstairs is used. */
+    private fun upstairs(type: String, level: Int, corner: Int = -20, last: Boolean = false): Pair<Building, BlockPosition> {
+        val house = mill.copy(id = UUID.randomUUID(), type = type, level = level, corner = mill.corner.copy(x = corner)).also(::stands)
+        val boxes = house.blueprint!!.parts.filter { (cell, part) -> part.block in setOf("chest", "barrel") && cell.y > 3 }.keys.sortedBy { it.y }
+        return house to house.site.at(if (last) boxes.last() else boxes.first())
+    }
+
+    private fun ladderOf(house: Building) = house.blueprint!!.parts.filterValues { it.block == "ladder" }.keys.sortedBy { it.y }.map { world.blockAt(house.site.at(it)) }
+
+    private fun isOnLadder(walker: Walker) = walker.at.block.type == Material.LADDER && walker.at.y > 71.6
+
+    private fun goesUpAndDown(house: Building, box: BlockPosition) {
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        val stand = entrances.standFor(world, box, house, null, body)!!
+        assertTrue(stand.isInside)
+        assertTrue(stand.place.y > 72)
+        assertTrue(body.climbsTo(middle(stand.place)))
+        val seen = mutableListOf(walker.at)
+        fun look() {
+            seen += walker.at
+        }
+        assertEquals(Arrival.THERE, ends(body, middle(stand.place), each = ::look))
+        assertEquals(stand.place.y.toDouble(), walker.at.y)
+        assertEquals(Arrival.THERE, ends(body, Location(world, -24.5, 70.0, -9.5), each = ::look))
+        // No step is longer than one block, and up and down it goes in small ones.
+        for ((one, next) in seen.zipWithNext()) assertTrue(one.distance(next) < 1.5 && (abs(next.y - one.y) < 0.5 || isFree(next)), "$one to $next")
+        assertEquals(0, walker.failed)
+    }
+
+    @Test
+    fun `up the ladder to a chest and down again, through the door`() {
+        val (house, box) = upstairs("sawmill", 3)
+        begin(mill, house)
+        goesUpAndDown(house, box)
+    }
+
+    @Test
+    fun `in an open Warehouse, and over several floors`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        goesUpAndDown(ware, box)
+        service.close()
+        server.scheduler.cancelTasks(plugin)
+        val (tower, top) = upstairs("guard_tower", 5, corner = -40, last = true)
+        begin(mill, tower)
+        goesUpAndDown(tower, top)
+    }
+
+    @Test
+    fun `he climbs at the speed of a player`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        val place = middle(entrances.standFor(world, box, ware, null, body)!!.place)
+        body.walkTo(place)
+        var ticks = 0
+        val heights = mutableListOf<Double>()
+        while (body.walking && ticks < 1000) {
+            server.scheduler.performOneTick()
+            ticks++
+            if (isOnLadder(walker) && walker.at.y < place.y - 0.1) heights += walker.at.y
+        }
+        val speed = (heights.last() - heights.first()) / heights.size * 20
+        assertTrue(speed in 2.0..2.6, "$speed blocks a second")
+    }
+
+    @Test
+    fun `two on one ladder pass each other`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val (one, two) = walker(-25) to walker(-23)
+        val (up, down) = entrances.guided(one) to entrances.guided(two)
+        val place = middle(entrances.standFor(world, box, ware, null, up)!!.place)
+        two.at = place.clone()
+        val out = Location(world, -24.5, 70.0, -9.5)
+        val ways = listOf(up to Way(place, mayBePut = false), down to Way(out, mayBePut = false))
+        repeat(500) {
+            ways.forEach { (body, way) -> way.look(body, 2) }
+            server.scheduler.performTicks(2)
+        }
+        assertTrue(one.at.distance(place) < 0.8 && two.at.distance(out) < 0.8, "${one.at} ${two.at}")
+        assertEquals(0, one.failed + two.failed)
+    }
+
+    @Test
+    fun `several in one Warehouse all get up and down, whoever is on the ladder`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val bodies = List(4) { walker(-27 + it * 2) }.map { it to entrances.guided(it) }
+        val places = bodies.map { (_, body) -> middle(entrances.standFor(world, box, ware, null, body)!!.place) }
+        val out = Location(world, -24.5, 70.0, -9.5)
+        val goals = bodies.indices.map { if (it % 2 == 0) listOf(places[it], out, places[it]) else listOf(places[it], out) }.map { ArrayDeque(it) }
+        val ways = arrayOfNulls<Way>(bodies.size)
+        repeat(1500) {
+            bodies.forEachIndexed { i, (_, body) ->
+                val way = ways[i] ?: goals[i].firstOrNull()?.let { goal -> Way(goal, mayBePut = false).also { ways[i] = it } } ?: return@forEachIndexed
+                val now = way.look(body, 2)
+                assertNotEquals(Arrival.STUCK, now)
+                if (now == Arrival.THERE) {
+                    goals[i].removeFirst()
+                    ways[i] = null
+                }
+            }
+            server.scheduler.performTicks(2)
+        }
+        assertTrue(goals.all { it.isEmpty() }, "$goals")
+        assertEquals(0, walkers.sumOf { it.failed })
+    }
+
+    @Test
+    fun `who sleeps upstairs climbs to bed, and down in the morning`() {
+        val home = mill.copy(id = UUID.randomUUID(), type = "residence", level = 4, corner = mill.corner.copy(x = -20)).also(::stands)
+        begin(mill, home)
+        val house = House(home, home.blueprint!!)
+        val bed = house.beds.first { house.isUpstairs(it) }
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        assertTrue(body.climbsTo(house.beside(world, bed)!!))
+        val night = Night(body, house, bed, world, Doors())
+        val seen = mutableListOf(walker.at)
+        repeat(100) {
+            if (!night.state.startsWith("Asleep")) {
+                assertTrue(night.look())
+                repeat(10) {
+                    server.scheduler.performTicks(2)
+                    seen += walker.at
+                }
+            }
+        }
+        assertTrue(night.state.startsWith("Asleep"), night.state)
+        assertTrue(walker.at.y > 72)
+        night.end()
+        assertTrue(walker.at.y > 72)
+        assertEquals(Arrival.THERE, ends(body, Location(world, -24.5, 70.0, -9.5)) { seen += walker.at })
+        for ((one, next) in seen.zipWithNext()) assertTrue(one.distance(next) < 1.5, "$one to $next")
+        assertEquals(0, walker.failed)
+    }
+
+    @Test
+    fun `who is gone or put somewhere else on the ladder does not climb on`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val out = Location(world, -24.5, 70.0, -9.5)
+        for (isGone in listOf(true, false)) {
+            val walker = walker(-25)
+            val body = entrances.guided(walker)
+            body.walkTo(middle(entrances.standFor(world, box, ware, null, body)!!.place))
+            repeat(1000) { if (!isOnLadder(walker)) server.scheduler.performOneTick() }
+            assertTrue(isOnLadder(walker))
+            body.attend(out)
+            if (isGone) walker.isGone = true else body.putAt(out)
+            server.scheduler.performTicks(4)
+            body.goOn()
+            val puts = walker.puts
+            server.scheduler.performTicks(100)
+            assertFalse(body.walking)
+            assertEquals(puts, walker.puts)
+        }
+    }
+
+    @Test
+    fun `with a broken ladder it is done from outside, and who is upstairs comes down`() {
+        val (house, box) = upstairs("sawmill", 3)
+        begin(mill, house)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        val place = entrances.standFor(world, box, house, null, body)!!.place
+        ends(body, middle(place))
+        ladderOf(house)[1].type = Material.AIR
+        assertFalse(entrances.isStillGood(world, place, house))
+        assertFalse(entrances.standFor(world, box, house, null, body)!!.isInside)
+        assertEquals(Arrival.THERE, ends(body, Location(world, -24.5, 70.0, -9.5)))
+        assertEquals(1, walker.failed)
+    }
+
+    @Test
+    fun `when the ladder breaks above him he climbs down again, and when it breaks below he is set down`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val rungs = ladderOf(ware)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        val place = middle(entrances.standFor(world, box, ware, null, body)!!.place)
+        fun climbsUntil(isSo: () -> Boolean) {
+            body.walkTo(place)
+            repeat(1000) { if (!isSo()) server.scheduler.performOneTick() }
+            assertTrue(isSo())
+        }
+        climbsUntil { isOnLadder(walker) }
+        rungs.last().type = Material.AIR
+        repeat(300) { server.scheduler.performOneTick() }
+        assertTrue(walker.at.y < 72.1 && !isOnLadder(walker) && !body.walking, "${walker.at}")
+        assertEquals(0, walker.failed)
+        rungs.last().setBlockData(rungs.first().blockData, false)
+        climbsUntil { isOnLadder(walker) && walker.at.y > place.y - 0.8 }
+        body.walkTo(Location(world, -24.5, 70.0, -9.5))
+        rungs.first().type = Material.AIR
+        repeat(300) { server.scheduler.performOneTick() }
+        assertEquals(1, walker.failed)
+        assertTrue(walker.at.y < 71.1)
+    }
+
+    @Test
+    fun `he also gets onto the ladder when he does not stand right before it`() {
+        for ((type, level) in listOf("warehouse" to 3, "warehouse" to 4, "warehouse" to 5, "guard_tower" to 4, "sawmill" to 3)) {
+            val (house, box) = upstairs(type, level)
+            begin(mill, house)
+            val rooms = Rooms.of(house.blueprint!!)
+            val place = entrances.standFor(world, box, house, null, null)!!.place
+            val floor = rooms.floors.indexOfFirst { cells -> cells.any { house.site.at(it) == place } }
+            val out = Location(world, -24.5, 70.0, -9.5)
+            var tried = 0
+            for ((hop, goal) in listOf(rooms.hop(floor, 0)!! to out, rooms.hop(0, floor)!! to middle(place))) for (x in -1..1) for (z in -1..1) {
+                val start = middle(house.site.at(hop.from.cell)).add(x * 0.85, 0.0, z * 0.85)
+                if (!isFree(start) || start.block.type == Material.LADDER) continue
+                tried++
+                val walker = walker(-25).also { it.at = start }
+                var deepest = 0.0
+                var last = walker.at
+                assertEquals(Arrival.THERE, ends(entrances.guided(walker), goal) {
+                    deepest = maxOf(deepest, abs(walker.at.y - last.y))
+                    last = walker.at
+                }, "$type $level from $start")
+                assertEquals(0, walker.failed, "$type $level from $start")
+                assertTrue(deepest <= 1.0, "$type $level from $start: $deepest at once")
+                walkers.clear()
+            }
+            assertTrue(tried >= 4, "$type $level: $tried")
+            service.close()
+            server.scheduler.cancelTasks(plugin)
+            house.blueprint!!.parts.keys.forEach { world.blockAt(house.site.at(it)).type = Material.AIR }
+            for (cell in house.blueprint!!.parts.keys) if (cell.y == 0) world.blockAt(house.site.at(cell).copy(y = 69)).type = Material.GRASS_BLOCK
+        }
+    }
+
+    @Test
+    fun `he does not climb into what somebody puts in the way`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        val place = middle(entrances.standFor(world, box, ware, null, body)!!.place)
+        val over = ladderOf(ware).last().getRelative(0, 1, 0)
+        body.walkTo(place)
+        repeat(1000) { if (!isOnLadder(walker)) server.scheduler.performOneTick() }
+        over.type = Material.STONE
+        var highest = 0.0
+        repeat(300) {
+            server.scheduler.performOneTick()
+            highest = maxOf(highest, walker.at.y)
+        }
+        assertTrue(highest + 1 < over.y + 0.1, "$highest under ${over.y}")
+        assertTrue(!isOnLadder(walker) && !body.walking, "${walker.at}")
+        assertEquals(0, walker.failed)
+    }
+
+    @Test
+    fun `who gets out of what hurts him on the ladder is not led back onto it`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        body.walkTo(middle(entrances.standFor(world, box, ware, null, body)!!.place))
+        repeat(1000) { if (!isOnLadder(walker)) server.scheduler.performOneTick() }
+        val puts = walker.puts
+        body.leaveTo(Location(world, -24.5, 70.0, -9.5))
+        server.scheduler.performTicks(40)
+        assertEquals(puts, walker.puts)
+        body.putAt(Location(world, -24.5, 70.0, -9.5))
+        server.scheduler.performTicks(40)
+        assertEquals(puts + 1, walker.puts)
+        assertFalse(body.walking)
+    }
+
+    @Test
+    fun `who is spoken to on the ladder stays there, and climbs on afterwards`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        val place = middle(entrances.standFor(world, box, ware, null, body)!!.place)
+        body.walkTo(place)
+        repeat(1000) { if (!isOnLadder(walker)) server.scheduler.performOneTick() }
+        val perch = walker.at
+        body.attend(place)
+        walker.at = perch.clone().subtract(0.0, 0.1, 0.0)
+        body.putAt(perch)
+        server.scheduler.performTicks(60)
+        assertEquals(perch, walker.at)
+        body.goOn()
+        server.scheduler.performTicks(300)
+        assertTrue(walker.at.distance(place) < 0.8, "${walker.at}")
+    }
+
+    @Test
+    fun `when an upgrade is ordered while he is upstairs he comes down by the ladder`() {
+        val (house, box) = upstairs("sawmill", 3)
+        begin(mill, house)
+        val walker = walker(-25)
+        walker.at = middle(entrances.standFor(world, box, house, null, null)!!.place)
+        service.close()
+        server.scheduler.cancelTasks(plugin)
+        begin(mill, house.copy(level = 4, state = BuildingState.UNDER_CONSTRUCTION))
+        assertEquals(Arrival.THERE, ends(entrances.guided(walker), Location(world, -24.5, 70.0, -9.5)))
+        assertEquals(0, walker.failed)
     }
 
     @Test

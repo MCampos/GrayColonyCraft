@@ -148,8 +148,8 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
 
     // ---- To take
 
-    /** A container as somebody sees it who fetches, and as it is, for the tools. */
-    private fun chestsOf(world: World, from: Building): List<Pair<Store, Stock>> = shared.goods.toFetch(world, from).zip(shared.stores.containersOf(world, from))
+    /** A container as somebody sees it who fetches, and as it is, for the tools. One floor after the other. */
+    private fun chestsOf(world: World, from: Building): List<Pair<Store, Stock>> = shared.goods.toFetch(world, from).zip(shared.stores.containersOf(world, from)).sortedBy { it.second.chest.y }
 
     private fun isSpare(world: World, from: Building, tool: ItemStack) =
         shared.goods.toolsIn(from, shared.stores.containersOf(world, from)).any { (_, tools) -> tools.any(tool::isSimilar) }

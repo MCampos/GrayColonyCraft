@@ -73,7 +73,7 @@ internal class House(val building: Building, val design: Blueprint) {
 
     fun behindDoor(world: World): Location? = door?.let { (cell, part) -> standing(world, site.at(cell + part.facing.step())) }
 
-    /** There is no way up on foot: nobody climbs a ladder. */
+    /** Only a ladder leads up there. */
     fun isUpstairs(bed: BedPlace) = doorBlock != null && bed.foot.y > doorBlock.y
 
     /** Beside [bed] and inside; when nothing is free there, behind the door. */
