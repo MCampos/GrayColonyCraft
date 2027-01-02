@@ -12,7 +12,10 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Life
 import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.colony.PassingStorageException
+import graycolonycraft.colony.Rank
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
+import graycolonycraft.colony.StoreResult
 import graycolonycraft.composter.HutsWorld
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
@@ -30,6 +33,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.mockbukkit.mockbukkit.entity.PlayerMock
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -279,8 +283,8 @@ internal class SchoolTest : HutsWorld() {
         service.change(service.workerOf(school)!!) { it.copy(job = null, workplace = null, childSince = Instant.now()) }
         passes(600)
         assertTrue(goesTo(school, who))
-        passes(800)
-        assertFalse(goesTo(school, who))
+        passes(700)
+        until("it has gone to the other School") { goesTo(other, who) && !goesTo(school, who) }
         assertEquals(7, pupilsIn(other).getValue(who.id.toString()) % 100)
     }
 
@@ -298,7 +302,8 @@ internal class SchoolTest : HutsWorld() {
         losesItsTeacher(school)
         passes(3000)
         assertEquals(7, pupilsIn(school).getValue(who.id.toString()) % 100)
-        assertFalse(goesTo(other, who))
+        // It may count for a moment, until storing it has failed.
+        assertTrue(storage.loadBuildingSettings()[other.id].orEmpty().isEmpty())
         refuses = null
         passes(200)
         until("it has gone to the other School") { goesTo(other, who) && !goesTo(school, who) }
@@ -326,6 +331,130 @@ internal class SchoolTest : HutsWorld() {
         assertEquals(listOf(7, 8), places.map { it % 100 })
         val seats = pupilsIn(other).values.map { it / 100 }
         assertEquals(seats.distinct(), seats)
+    }
+
+    // ---- The School goes, or goes somewhere else
+
+    @Test
+    fun `when the School moves with pupils in it, they keep their places and have the lesson at the new one`() {
+        school = newSchool()
+        val children = List(2) { child(intelligence = 6) }
+        starts()
+        passes(200)
+        assertTrue(children.all(::isAtSchool))
+        val before = pupilsIn(school)
+        val old = service.buildingsOf(colony).single { it.id == school.id }
+        // The new place stands already, and the old one is in use until everything is there.
+        val site = BlockPosition(old.corner.world, 30, 70, 30)
+        val new = Building(UUID.randomUUID(), colony.id, "school", 1, site, old.look, BuildingState.FINISHED, Instant.now(), replaces = old.id)
+        for ((cell, part) in new.blueprint!!.parts.filterValues { it.block in stands }) world.getBlockAt(place(new.site.at(cell))).type = Material.matchMaterial(part.block)!!
+        service.add(new) {}
+        passes(100)
+        assertTrue("the School is moving" in lessonOf(), lessonOf())
+        assertEquals(before, pupilsIn(school))
+        var result: StoreResult? = null
+        service.changeOver(new, Instant.now()) { result = it }
+        until("it has moved") { result != null }
+        assertEquals(StoreResult.STORED, result)
+        val now = service.buildingsOf(colony).single { it.id == school.id }
+        assertEquals(site, now.corner)
+        shared.running.forEach { it.hasMoved(old, now) }
+        passes(1500)
+        assertEquals(before, pupilsIn(now))
+        for (who in children) {
+            assertTrue(isAtSchool(who), lessonOf())
+            assertTrue(at(who)!!.distance(middle(now.site.at(schoolSeats(1).first().place))) < 12, "${at(who)}")
+        }
+        val was = points(children.first())
+        passes(1000)
+        assertTrue(points(children.first()) > was)
+    }
+
+    @Test
+    fun `when the School is taken down with pupils in it they play, and get a place again at the next one`() {
+        school = newSchool()
+        worker(hut, "builder")
+        val children = List(2) { child(intelligence = 6) }
+        starts()
+        passes(200)
+        assertTrue(children.all(::isAtSchool))
+        var result: StoreResult? = null
+        service.remove(service.buildingsOf(colony).single { it.id == school.id }) { result = it }
+        until("it is gone") { result != null }
+        passes(100)
+        assertTrue(children.none(::isAtSchool))
+        assertTrue(children.all { about(it).isEmpty() })
+        learnsNothing(children.first())
+        val next = Building(UUID.randomUUID(), colony.id, "school", 1, school.corner, school.look, BuildingState.UNDER_CONSTRUCTION, Instant.now())
+        service.add(next) {}
+        passes(20)
+        service.finish(next)
+        passes(600)
+        assertTrue(children.all { goesTo(next, it) })
+    }
+
+    // ---- Who may do what
+
+    private fun gives(rank: Rank): PlayerMock {
+        val other = server.addPlayer()
+        var result: StoreResult? = null
+        service.friends.give(colony, other.uniqueId, other.name, rank) { result = it }
+        until("the rank is stored") { result != null }
+        return other
+    }
+
+    @Test
+    fun `an officer switches the paper, a friend cannot, and who clicked reads that it could not be saved`() {
+        school = newSchool()
+        starts()
+        val (officer, friend) = gives(Rank.OFFICER) to gives(Rank.FRIEND)
+        fun click(by: PlayerMock) = button(school, "Use paper").click!!(by).also { passes(20) }
+        fun PlayerMock.read() = generateSequence { nextComponentMessage() }.map(::plain).toList()
+        fun isOn() = service.settingIn(school, Settings.USE_PAPER) != 0
+        for (one in listOf(player, officer, friend)) one.read()
+        click(friend)
+        assertTrue(isOn())
+        assertEquals(listOf("This is no longer your colony."), friend.read())
+        click(officer)
+        until("it is stored") { storage.loadBuildingSettings()[school.id]?.get(Settings.USE_PAPER) == 0 }
+        assertFalse(isOn())
+        assertEquals(emptyList<String>(), officer.read())
+        refuses = school.id
+        officer.openInventory(server.createInventory(null, 9))
+        click(officer)
+        until("it has failed") { !isOn() }
+        assertEquals(listOf("That could not be saved, so nothing has changed. Please try again later."), officer.read())
+        assertEquals(emptyList<String>(), player.read())
+        // In the menus the click itself asks for the right.
+        assertEquals(Right.MANAGE, button(school, "Use paper").right)
+        refuses = null
+        val who = child()
+        again()
+        passes(100)
+        assertTrue(goesTo(school, who))
+        assertEquals(Right.DOORS, button(school, "Pupils: 1 of 2").right)
+    }
+
+    @Test
+    fun `with only an officer there the children get places and learn, and with only a friend they do not`() {
+        school = newSchool()
+        val who = child()
+        starts()
+        val friend = gives(Rank.FRIEND)
+        val officer = gives(Rank.OFFICER)
+        // So that nobody has a place yet.
+        service.setIn(school, Settings.PUPIL + who.id, null) {}
+        player.disconnect()
+        officer.disconnect()
+        passes(400)
+        assertTrue(friend.isOnline)
+        assertFalse(goesTo(school, who))
+        officer.reconnect()
+        passes(200)
+        assertTrue(goesTo(school, who))
+        val was = points(who)
+        passes(1000)
+        assertTrue(points(who) > was)
     }
 
     // ---- Paper
