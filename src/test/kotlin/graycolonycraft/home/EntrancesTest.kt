@@ -36,7 +36,8 @@ internal class EntrancesTest {
     private inner class Walker(var at: Location) : Body {
         private var steps = ArrayDeque<Location>()
         var puts = 0
-        override val location get() = at.clone()
+        var isGone = false
+        override val location get() = at.clone().takeUnless { isGone }
         override val walking get() = steps.isNotEmpty()
 
         override fun walkTo(place: Location, slowly: Boolean) {
@@ -291,6 +292,37 @@ internal class EntrancesTest {
         ends(body, middle(standAt("crafting_table", body).place))
         server.scheduler.performTicks(40)
         assertTrue(isOpen())
+    }
+
+    @Test
+    fun `nothing is remembered of a building that is gone, nor of a body`() {
+        begin()
+        val walker = walker()
+        standAt("crafting_table", entrances.guided(walker))
+        assertEquals(1 to 1, entrances.remembered)
+        walker.isGone = true
+        service.remove(mill) {}
+        val end = System.nanoTime() + 10_000_000_000
+        while (service.buildingsOf(service.all().single()).isNotEmpty() && System.nanoTime() < end) {
+            server.scheduler.performOneTick()
+            Thread.sleep(1)
+        }
+        server.scheduler.performTicks(1300)
+        assertEquals(0 to 0, entrances.remembered)
+    }
+
+    @Test
+    fun `who flees out of a house finds the door open`() {
+        begin()
+        val walker = walker()
+        val body = entrances.guided(walker)
+        walker.at = middle(standAt("crafting_table", body).place)
+        assertFalse(isOpen())
+        body.leaveTo(Location(world, 0.5, 70.0, -9.5))
+        assertTrue(isOpen())
+        server.scheduler.performTicks(300)
+        assertFalse(house().holds(walker.at))
+        assertFalse(isOpen())
     }
 
     @Test

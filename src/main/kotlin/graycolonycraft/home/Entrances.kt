@@ -67,11 +67,35 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
     init {
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::look), LOOK_TICKS, LOOK_TICKS)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::write), LOG_TICKS, LOG_TICKS)
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable(::tidyUp), TIDY_TICKS, TIDY_TICKS)
     }
 
     private val now get() = plugin.server.currentTick
 
     private fun all(): List<Building> = colonies.all().flatMap(colonies::buildingsOf)
+
+    /** What stood somewhere at the begin of this tick: for the walks, of which there can be many in one. */
+    private var nearby = emptyList<Building>()
+    private var nearbyAt = -1
+
+    private fun allOfThisTick(): List<Building> {
+        if (nearbyAt != now) {
+            nearby = all()
+            nearbyAt = now
+        }
+        return nearby
+    }
+
+    /** Nothing stays of buildings that are gone, nor of bodies. */
+    private fun tidyUp() {
+        val there = all().mapTo(HashSet()) { it.id }
+        known.keys.retainAll(there)
+        shut.entries.removeIf { (id, until) -> id !in there || until <= now }
+        forgetWhoLeft()
+    }
+
+    /** For the tests: how many buildings and how many bodies it remembers. */
+    internal val remembered: Pair<Int, Int> get() = known.size to taken.size
 
     /** Null: this version does not know its design. */
     private fun knownOf(building: Building): Known? {
@@ -84,7 +108,7 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
     private fun around(place: Location): Known? {
         val world = place.world.key.toString()
         val at = BlockPosition(world, place.blockX, floor(place.y + SUNK).toInt(), place.blockZ)
-        return all().filter { it.corner.world == world && abs(it.corner.x - at.x) <= LARGEST && abs(it.corner.z - at.z) <= LARGEST }
+        return allOfThisTick().filter { it.corner.world == world && abs(it.corner.x - at.x) <= LARGEST && abs(it.corner.z - at.z) <= LARGEST }
             .firstNotNullOfOrNull { building -> knownOf(building)?.takeIf { it.isInside(at) && it.house.isLoaded(place.world) } }
     }
 
@@ -206,11 +230,15 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
     }
 
     private fun others(who: Body?): Set<BlockPosition> {
+        forgetWhoLeft()
+        return taken.filterKeys { it !== who }.values.mapTo(HashSet()) { it.place }
+    }
+
+    private fun forgetWhoLeft() {
         taken.entries.removeIf { (body, it) ->
             val here = body.location
             here == null || now - it.since > TAKEN_TICKS && max(abs(here.x - it.place.x - 0.5), abs(here.z - it.place.z - 0.5)) > 1
         }
-        return taken.filterKeys { it !== who }.values.mapTo(HashSet()) { it.place }
     }
 
     // ---- For the log
@@ -240,6 +268,8 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         /** So long nobody tries to get into a building where somebody has failed: a minute. */
         const val SHUT_TICKS = 1200
 
+        const val TIDY_TICKS = 1200L
+
         /** So long a place is kept for who is on the way to it. */
         const val TAKEN_TICKS = 400
 
@@ -256,6 +286,12 @@ internal class Guided(private val body: Body, private val entrances: () -> Entra
     override fun walkTo(place: Location, slowly: Boolean) {
         val first = location?.let { entrances()?.firstTo(this, it, place) }
         body.walkTo(first ?: place, slowly && first == null)
+    }
+
+    /** What hurts it may be inside, behind a shut door. */
+    override fun leaveTo(place: Location) {
+        location?.let { entrances()?.firstTo(this, it, place) }
+        body.leaveTo(place)
     }
 
     override fun frontOf(place: Location): Location = entrances()?.frontOf(place) ?: place
