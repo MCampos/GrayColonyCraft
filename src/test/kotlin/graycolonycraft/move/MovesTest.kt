@@ -136,7 +136,7 @@ class MovesTest : HallTest() {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            HOUSE, "residence", "builders_hut", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "lumberjacks_hut", "fishers_hut", "guard_tower",
+            HOUSE, "residence", "builders_hut", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "crusher", "lumberjacks_hut", "fishers_hut", "guard_tower",
         ],
     )
     fun `each kind goes over with its id, and every item that lay in it`(type: String) {
@@ -398,7 +398,7 @@ class MovesTest : HallTest() {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [HOUSE, "residence", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "lumberjacks_hut", "fishers_hut", "guard_tower"])
+    @ValueSource(strings = [HOUSE, "residence", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "crusher", "lumberjacks_hut", "fishers_hut", "guard_tower"])
     fun `the old place is taken down to the ground, its blocks come back, and it is free again`(type: String) {
         val (old, new) = move(type, things = false)
         fun dropped() = world.entities.filterIsInstance<Item>().size

@@ -26,6 +26,8 @@ internal class Promise(
     internal var workedAt: Int,
     /** See [Request.isForStore]. */
     val isForStore: Boolean = false,
+    /** It is made out of what is over. No request counts on it. */
+    val isUnasked: Boolean = false,
 ) {
     /** How many are still to come. */
     var count = count
@@ -109,6 +111,12 @@ internal class Wanted(private val shared: Shared) {
         return if (some <= 0) null else Promise(maker, request.what, some, who, now, request.isForStore).also { promises += it }
     }
 
+    /** Whoever works in [maker] makes [count] of [item] out of what is over, without a request. Null: nobody works there. For the rest it is as [promise]. */
+    fun promiseUnasked(maker: Building, item: String, count: Int): Promise? {
+        val who = shared.colonies.workerOf(maker)?.id ?: return null
+        return Promise(maker, "$item out of what is over", count, who, now, isUnasked = true).also { promises += it }
+    }
+
     /** One step of the work for it is done. False: the word has ended meanwhile, and another one may have given his. */
     fun goesOn(promise: Promise): Boolean {
         if (!isOn(promise)) return false
@@ -139,6 +147,7 @@ internal class Wanted(private val shared: Shared) {
     fun stillWanted(promise: Promise): Int {
         val colony = shared.colonies.all().find { it.id == promise.maker.colony } ?: return 0
         if (!isOn(promise)) return 0
+        if (promise.isUnasked) return promise.count
         val before = promises.takeWhile { it !== promise }.filter { it.maker.colony == colony.id && it.what == promise.what }.sumOf { it.count }
         return (notThere(colony).filter { it.what == promise.what }.sumOf { it.count } - before).coerceIn(0, promise.count)
     }

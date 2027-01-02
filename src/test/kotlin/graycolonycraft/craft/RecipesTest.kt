@@ -5,6 +5,7 @@ import graycolonycraft.building.designs.BLACKSMITHS_HUT_LEVELS
 import graycolonycraft.building.designs.SAWMILL_LEVELS
 import graycolonycraft.building.designs.SMELTERY_LEVELS
 import graycolonycraft.building.designs.STONEMASONS_HUT_LEVELS
+import graycolonycraft.crusher.CRUSHER
 import graycolonycraft.feature.Features
 import graycolonycraft.smelt.IN_BLAST
 import graycolonycraft.smelt.SMELTERY
@@ -15,10 +16,13 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** The table of what the trades make, held against the recipes of the game itself: game_recipes.tsv is read out of the server's own jar. */
+/**
+ * The table of what the trades make, held against the recipes of the game itself: game_recipes.tsv is read out of the server's own jar. What a [CRUSHER] makes
+ * the game does not know, so that has a list of its own here.
+ */
 internal class RecipesTest {
     private val trades = listOf(SAWMILL, STONEMASONS_HUT, SMELTERY, BLACKSMITHS_HUT)
-    private val all = trades.flatMap { it.recipes }
+    private val all = (trades + CRUSHER).flatMap { it.recipes }
 
     /** The product and how many, what it takes: how many of one of which. */
     private class Row(val type: String, val product: String, val makes: Int, val needs: Map<Set<String>, Int>)
@@ -62,7 +66,22 @@ internal class RecipesTest {
     }
 
     @Test
-    fun `the ways go in one direction only, and at most four deep`() {
+    fun `a Crusher makes gravel, sand and clay, each one out of two`() {
+        val table = CRUSHER.recipes.map { recipe -> recipe.needs.single().let { Triple(it.any.single().key.key, it.count, recipe.makes) } to recipe.product.key.key }
+        assertEquals(listOf(Triple("cobblestone", 2, 1) to "gravel", Triple("gravel", 2, 1) to "sand", Triple("sand", 2, 1) to "clay"), table)
+        assertTrue(CRUSHER.recipes.all { it.from == 1 && it.precious == null } && CRUSHER.knowsAll)
+        assertEquals(listOf(1, 2, 4, 8, 16), (1..5).map { CRUSHER.atOnce(CRUSHER.recipes.first(), it) })
+        assertTrue(trades.none { it.knowsAll })
+    }
+
+    @Test
+    fun `no trade that players can build is left out here`() {
+        assertEquals((trades + CRUSHER).map { it.type }.toSet(), Features.standard.filterIsInstance<TradeFeature>().map { it.trade.type }.toSet())
+    }
+
+    /** Whoever makes something, and out of that something else, never comes back to where he began, with more of it or with less. */
+    @Test
+    fun `the ways of all trades together go in one direction only, and at most four deep`() {
         val made = all.associateBy { it.product }
         assertEquals(all.size, made.size, "two trades make the same")
         fun depth(type: Material, above: Set<Material>): Int {
@@ -78,7 +97,7 @@ internal class RecipesTest {
     fun `it is known for each item of all designs who makes it`() {
         val designs = Features.designs.values.flatten() + SAWMILL_LEVELS + STONEMASONS_HUT_LEVELS + SMELTERY_LEVELS + BLACKSMITHS_HUT_LEVELS + Blueprints.all.values
         val items = designs.flatMap { design -> design.steps.filter { it !== design.core }.map { it.item } }.toSet()
-        val makers = items.groupBy { item -> trades.find { it.recipeFor(item) != null }?.type }
+        val makers = items.groupBy { item -> (trades + CRUSHER).find { it.recipeFor(item) != null }?.type }
         assertEquals(NOBODY, makers[null].orEmpty().toSortedSet())
         assertTrue(makers.getValue("sawmill").size >= 20 && makers.getValue("stonemasons_hut").size >= 4, "$makers")
     }
@@ -93,7 +112,7 @@ internal class RecipesTest {
     private companion object {
         /** What is grown, dug, or made by the owner. */
         val NOBODY = sortedSetOf(
-            "blue_wool", "campfire", "carved_pumpkin", "cobblestone", "dark_oak_log", "dirt",
+            "andesite", "blue_wool", "campfire", "carved_pumpkin", "cobblestone", "dark_oak_log", "dirt",
             "grindstone", "hay_block", "oak_leaves", "oak_log", "red_wool", "smoker", "spruce_log", "water_bucket",
         )
     }

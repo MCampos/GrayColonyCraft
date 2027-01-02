@@ -13,6 +13,9 @@ object Settings {
     /** Of a building: so many of an item stay in the store when [USE_UP] is on. */
     const val USE_UP_ABOVE = "use_up_above"
 
+    /** Of a Crusher: what it makes out of what is over. 0 is gravel, 1 sand, and 2 clay. */
+    const val USE_UP_FOR = "use_up_for"
+
     /** Of a building, a switch: its worker uses bone meal. */
     const val BONE_MEAL = "bone_meal"
 
