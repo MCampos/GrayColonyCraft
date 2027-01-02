@@ -189,11 +189,13 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
 
     /**
      * Takes up [recipe] out of what is over, though nobody has asked for it: so many [times] at most, each time out of [takes]. So many of them stay as [above] says.
-     * It has to be its turn, see [isItsTurn].
+     * It has to be its turn, see [isItsTurn]. With a [wish] it is for that one, and still only out of what is over. Where it takes more than one of these times to get
+     * one of the product, [each] says how many.
      */
-    fun useUp(recipe: Recipe, takes: Map<Material, Int>, times: Int, above: Int) {
+    fun useUp(recipe: Recipe, takes: Map<Material, Int>, times: Int, above: Int, wish: Request? = null, each: Int = 1) {
         val some = minOf(times, trade.load * trade.atOnce(recipe, hut.workingLevel))
-        val promise = shared.wanted.promiseUnasked(hut, recipe.product.item, some * recipe.makes) ?: return
+        val count = (some * recipe.makes + each - 1) / each
+        val promise = (if (wish == null) shared.wanted.promiseUnasked(hut, recipe.product.item, count) else shared.wanted.promise(hut, wish, count)) ?: return
         task = Task(recipe, takes, some, promise, takes.mapValues { (type, _) -> lackedOf(type) }, Purpose.SURPLUS, above)
     }
 

@@ -16,6 +16,9 @@ object Settings {
     /** Of a Crusher: what it makes out of what is over. 0 is gravel, 1 sand, and 2 clay. */
     const val USE_UP_FOR = "use_up_for"
 
+    /** Of a Composter, a switch for each kind that could become bone meal: this and the name of the item, as in "composts minecraft:oak_sapling". */
+    const val COMPOSTS = "composts "
+
     /** Of a building, a switch: its worker uses bone meal. */
     const val BONE_MEAL = "bone_meal"
 

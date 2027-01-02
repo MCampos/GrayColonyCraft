@@ -19,6 +19,7 @@ import graycolonycraft.colony.MemoryStorage
 import graycolonycraft.colony.Settings
 import graycolonycraft.cook.CookTest
 import graycolonycraft.cook.OvenMarks
+import graycolonycraft.craft.UseUp
 import graycolonycraft.feature.Hint
 import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
@@ -476,6 +477,7 @@ internal class CrusherTest {
         assertEquals("A Crusher makes gravel out of cobblestone, and there is none yet. Build one, or bring some gravel.", hint(Material.GRAVEL)!!.words)
         assertEquals("A Crusher makes sand out of gravel, and there is none yet. Build one, or bring some sand.", hint(Material.SAND)!!.words)
         assertEquals("A Crusher makes clay out of sand, and there is none yet. Build one, or bring some clay.", hint(Material.CLAY)!!.words)
+        assertEquals("A Crusher makes clay balls out of clay, and there is none yet. Build one, or bring some clay balls.", hint(Material.CLAY_BALL)!!.words)
         assertNull(hint(COBBLE))
         ends()
         service.close()

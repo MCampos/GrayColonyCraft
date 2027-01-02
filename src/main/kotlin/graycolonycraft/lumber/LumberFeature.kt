@@ -10,10 +10,13 @@ import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
 import graycolonycraft.command.refuse
+import graycolonycraft.composter.BoneMeal
+import graycolonycraft.composter.fertilize
 import graycolonycraft.feature.ByHand
 import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.MenuEntry
+import graycolonycraft.feature.Request
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.placing.ClickMenu
@@ -24,6 +27,7 @@ import graycolonycraft.placing.picture
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.Tag
+import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import org.bukkit.inventory.RecipeChoice
 
@@ -39,18 +43,25 @@ internal object LumberFeature : Feature {
 
     override fun recipes() = listOf(CoreRecipe(Blueprints.LUMBERJACKS_HUT, RecipeChoice.MaterialChoice(Tag.LOGS)))
 
-    override fun start(shared: Shared): Running {
+    override fun start(shared: Shared): Running = start(shared, ::fertilize)
+
+    /** [gives] uses a piece of bone meal on a block, see [fertilize]. */
+    fun start(shared: Shared, gives: (Block) -> Boolean): Running {
+        val about = "The lumberjack uses it on saplings that he has planted where the tree has room, and asks for more when he has few."
+        val boneMeal = BoneMeal(shared, Blueprints.LUMBERJACKS_HUT.name, about, gives)
         val workers = ByHand(shared)
         val all = Lumberjacks(
-            shared.plugin, shared.colonies, shared.stores, workers::add, shared.atWork, shared.entrances, lacking = { lackingLeaves(shared, it) },
+            shared.plugin, shared.colonies, shared.stores, workers::add, shared.atWork, shared.entrances, boneMeal = boneMeal, lacking = { lackingLeaves(shared, it) },
         ) { shared.people.workerOf(it) }
         val crew = workers.with(all.also { it.start() })
         return object : Running by crew {
             override fun keeps(building: Building, item: Material): Int =
-                if (building.type == Blueprints.LUMBERJACKS_HUT.name && TreeKind.entries.any { it.sapling == item }) SAPLINGS else 0
+                if (building.type == Blueprints.LUMBERJACKS_HUT.name && TreeKind.entries.any { it.sapling == item }) SAPLINGS else boneMeal.keeps(building, item)
+
+            override fun requests(colony: Colony): List<Request> = crew.requests(colony) + boneMeal.requests(colony)
 
             override fun menuOf(building: Building): List<MenuEntry> =
-                if (building.type == Blueprints.LUMBERJACKS_HUT.name && building.isInUse) listOf(nestSwitch(shared, building)) else emptyList()
+                if (building.type == Blueprints.LUMBERJACKS_HUT.name && building.isInUse) listOf(nestSwitch(shared, building), boneMeal.entry(building)) else emptyList()
         }
     }
 

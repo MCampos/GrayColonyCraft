@@ -47,6 +47,10 @@ With nothing wanted a `Crafter` asks `usesUp` whether there is something to do a
 - `Desk.useUp` makes a `Task` of it with a word that no request counts on (`Wanted.promiseUnasked`). When it takes, the same is asked again, so two of them never go
   below the number together.
 - `Desk.canMakeWanted` and `Desk.wanted` say that somebody wants something now. Then that load ends.
+- `UseUp` and `UseUpPage` in `craft/` are what the owner sets for it and the page for that. Each kind of building adds its own buttons.
+
+A Composter takes only what is over, also for what somebody asks for: its `recipesFor` is empty, so the list is never planned for it and nobody is asked for seeds or
+saplings. `composter/Gardener.kt` looks for wishes itself and hands them to `Desk.useUp`. How full a composter is stands in the world alone, and is read at each step.
 
 ## Who does what
 
@@ -62,7 +66,7 @@ With nothing wanted a `Crafter` asks `usesUp` whether there is something to do a
 
 - Only what somebody asks for is made. What is over stays in the hut, where everybody can have it.
 - What a trade lacks is itself a request. So planks for stairs come out of the same list, and a trade may work for another one. That goes in one
-  direction only and at most four deep; a test sees to it.
+  direction only; a test sees to it, and holds the longest way, seven steps from cobblestone to stairs of bricks.
 - `Running.requests` must never ask `Demand`, `Goods.free` or `Wanted`: they ask it.
 - The word for a task (`Promise`) is given before anything is fetched. While it is on, what the task still has to fetch stays in the hut.
 - To work out what is wanted costs milliseconds. Whoever calls `Wanted.promise` or `Wanted.stillWanted`, or looks at the free material, asks `Demand.turn` first (`begin`, `look` and `timesLeft` do it themselves): one

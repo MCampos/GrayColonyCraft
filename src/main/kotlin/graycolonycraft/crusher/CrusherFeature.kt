@@ -15,15 +15,15 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Workshop
 import org.bukkit.Material
 
-/** Gravel, sand and clay out of cobblestone. */
+/** Gravel, sand and clay out of cobblestone, and clay balls. */
 internal object CrusherFeature : TradeFeature(CRUSHER, CRUSHER_LEVELS, Material.COBBLESTONE) {
-    private lateinit var useUp: UseUp
+    private lateinit var useUp: CrushUp
 
     override fun newWorker(place: Workshop, shared: Shared, desk: Desk): Labourer = Grinder(place, shared, desk, useUp)
 
     override fun start(shared: Shared): Running {
-        useUp = UseUp(shared.colonies)
-        val page = UseUpPage(shared, useUp)
+        useUp = CrushUp(shared.colonies)
+        val page = CrushUpPage(shared, useUp)
         val running = super.start(shared)
         return object : Running by running {
             override fun menuOf(building: Building): List<MenuEntry> = if (building.type == CRUSHER.type) listOf(page.entry(building)) else emptyList()

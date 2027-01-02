@@ -136,7 +136,7 @@ class MovesTest : HallTest() {
     @ParameterizedTest
     @ValueSource(
         strings = [
-            HOUSE, "residence", "builders_hut", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "crusher", "lumberjacks_hut", "fishers_hut", "guard_tower",
+            HOUSE, "residence", "builders_hut", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "crusher", "composter", "lumberjacks_hut", "fishers_hut", "guard_tower",
         ],
     )
     fun `each kind goes over with its id, and every item that lay in it`(type: String) {
@@ -398,7 +398,7 @@ class MovesTest : HallTest() {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = [HOUSE, "residence", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "crusher", "lumberjacks_hut", "fishers_hut", "guard_tower"])
+    @ValueSource(strings = [HOUSE, "residence", "couriers_hut", "cookhouse", "sawmill", "stonemasons_hut", "smeltery", "blacksmiths_hut", "crusher", "composter", "lumberjacks_hut", "fishers_hut", "guard_tower"])
     fun `the old place is taken down to the ground, its blocks come back, and it is free again`(type: String) {
         val (old, new) = move(type, things = false)
         fun dropped() = world.entities.filterIsInstance<Item>().size
@@ -698,7 +698,7 @@ class MovesTest : HallTest() {
     @Test
     fun `each kind says whether it can move, and every kind there is has an answer`() {
         for (type in Features.designs.keys) assertEquals(type in movableTypes(), whyItStays(type) == null, type)
-        assertEquals(13, movableTypes().size)
+        assertEquals(14, movableTypes().size)
         begin()
         val sawmill = building(design("sawmill", 2), spot)
         // Level 1 and what level 2 has besides, and never less than the whole of level 2 in kinds.

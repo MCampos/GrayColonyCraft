@@ -10,9 +10,9 @@ import org.bukkit.World
 
 /**
  * Who works in a Crusher. It makes what is wanted as every [Crafter] does. When there is nothing of that to make, and the owner has switched it on, it crushes what
- * is over in the colony, see [UseUp], one load at a time. A new wish ends that load. Server thread only.
+ * is over in the colony, see [CrushUp], one load at a time. A new wish ends that load. Server thread only.
  */
-internal class Grinder(at: Workshop, private val shared: Shared, private val desk: Desk, private val useUp: UseUp) : Crafter(at, shared, desk) {
+internal class Grinder(at: Workshop, private val shared: Shared, private val desk: Desk, private val useUp: CrushUp) : Crafter(at, shared, desk) {
     /** Until then it does not count again what is over. */
     private var restsUntil = 0
 

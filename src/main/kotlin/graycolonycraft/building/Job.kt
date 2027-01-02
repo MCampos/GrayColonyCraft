@@ -23,6 +23,7 @@ data class Job(val id: String, val title: String, val above: String, val icon: M
         val SMELTER = Job("smelter", "Smelter", "Smelter ", Material.BLAST_FURNACE)
         val BLACKSMITH = Job("blacksmith", "Blacksmith", "Smith ", Material.ANVIL)
         val GRINDER = Job("grinder", "Grinder", "Grinder ", Material.GRINDSTONE)
+        val GARDENER = Job("gardener", "Gardener", "Garden ", Material.COMPOSTER)
         val HERDER = Job("herder", "Herder", "Herder ", Material.LEAD)
 
         // Nobody has one of these two stored. They are what the others are shown as.
