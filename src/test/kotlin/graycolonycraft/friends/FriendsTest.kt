@@ -179,6 +179,24 @@ class FriendsTest : HallTest() {
     }
 
     @Test
+    fun `the right is asked again after the click, before anything is done`() {
+        orderHall()
+        say("friends set Ada officer")
+        settle()
+        openFriends(ada)
+        click("Add a player", ada)
+        click("Ben", ada)
+        quiet()
+        val at = ada.openInventory.topInventory.contents.indexOfFirst { it != null && words(it) == "Friend" }
+        ada.simulateInventoryClick(ada.openInventory, ClickType.LEFT, at)
+        friends.give(alpha, ada.uniqueId, "Ada", Rank.NEUTRAL) { }
+        tick(1)
+        assertEquals("You may no longer do this in \"Colony of Player0\".", next(ada))
+        settle()
+        assertEquals(Rank.NEUTRAL, friends.rankOf(ben.uniqueId, alpha))
+    }
+
+    @Test
     fun `who is away reads it when he comes, once, and a changed name does not matter`() {
         found()
         ada.disconnect()
