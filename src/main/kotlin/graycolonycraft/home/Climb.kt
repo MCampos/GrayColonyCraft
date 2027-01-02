@@ -28,8 +28,12 @@ internal class Rungs(private val world: World, private val at: (Int) -> BlockPos
     fun isFree(place: Location): Boolean {
         val (x, y, z) = Triple(place.blockX, floor(place.y + SUNK).toInt(), place.blockZ)
         if (x == to.x && z == to.z) return world.isRoom(to)
+        // To the foot he only walks.
+        if (!isAtColumn(place)) return true
         return (y..y + 1).map { world.getBlockAt(x, it, z) }.none { it.type.isSolid && !Tag.CLIMBABLE.isTagged(it.type) || it.type == Material.LAVA || Tag.FIRE.isTagged(it.type) }
     }
+
+    fun isAtColumn(place: Location) = at(0).let { it.x == place.blockX && it.z == place.blockZ }
 
     fun holdsAt(y: Int) = Tag.CLIMBABLE.isTagged(world.blockAt(at(y)).type)
 
@@ -54,7 +58,8 @@ internal class Rungs(private val world: World, private val at: (Int) -> BlockPos
 internal class Climb(private val body: Body, private val rungs: Rungs, here: Location, private var to: BlockPosition) {
     /** Where it was put last: the game lets it sink between two steps. */
     private var last = here
-    private var points = pointsFrom(here)
+    /** First before the ladder: straight to it he would cut the corner of what stands beside it. */
+    private var points = pointsFrom(here).apply { if (!rungs.isAtColumn(here)) addFirst(rungs.beside(rungs.from).apply { y = here.y }) }
     private var isBack = false
 
     private fun pointsFrom(here: Location): ArrayDeque<Location> = ArrayDeque(listOf(rungs.on(here.y), rungs.on(to.y.toDouble()), rungs.beside(to)))

@@ -5,6 +5,7 @@ import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
+import graycolonycraft.building.Rooms
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.placeFor
 import graycolonycraft.colony.BlockPosition
@@ -535,6 +536,39 @@ internal class EntrancesTest {
         repeat(300) { server.scheduler.performOneTick() }
         assertEquals(1, walker.failed)
         assertTrue(walker.at.y < 71.1)
+    }
+
+    @Test
+    fun `he also gets onto the ladder when he does not stand right before it`() {
+        for ((type, level) in listOf("warehouse" to 3, "warehouse" to 4, "warehouse" to 5, "guard_tower" to 4, "sawmill" to 3)) {
+            val (house, box) = upstairs(type, level)
+            begin(mill, house)
+            val rooms = Rooms.of(house.blueprint!!)
+            val place = entrances.standFor(world, box, house, null, null)!!.place
+            val floor = rooms.floors.indexOfFirst { cells -> cells.any { house.site.at(it) == place } }
+            val out = Location(world, -24.5, 70.0, -9.5)
+            var tried = 0
+            for ((hop, goal) in listOf(rooms.hop(floor, 0)!! to out, rooms.hop(0, floor)!! to middle(place))) for (x in -1..1) for (z in -1..1) {
+                val start = middle(house.site.at(hop.from.cell)).add(x * 0.85, 0.0, z * 0.85)
+                if (!isFree(start) || start.block.type == Material.LADDER) continue
+                tried++
+                val walker = walker(-25).also { it.at = start }
+                var deepest = 0.0
+                var last = walker.at
+                assertEquals(Arrival.THERE, ends(entrances.guided(walker), goal) {
+                    deepest = maxOf(deepest, abs(walker.at.y - last.y))
+                    last = walker.at
+                }, "$type $level from $start")
+                assertEquals(0, walker.failed, "$type $level from $start")
+                assertTrue(deepest <= 1.0, "$type $level from $start: $deepest at once")
+                walkers.clear()
+            }
+            assertTrue(tried >= 4, "$type $level: $tried")
+            service.close()
+            server.scheduler.cancelTasks(plugin)
+            house.blueprint!!.parts.keys.forEach { world.blockAt(house.site.at(it)).type = Material.AIR }
+            for (cell in house.blueprint!!.parts.keys) if (cell.y == 0) world.blockAt(house.site.at(cell).copy(y = 69)).type = Material.GRASS_BLOCK
+        }
     }
 
     @Test
