@@ -255,6 +255,10 @@ internal class Goods(private val shared: Shared) {
         /** Whether the builder still needs some of [type]. */
         fun isForBuilder(type: Material): Boolean = (ordered[type] ?: 0) > 0
 
+        /** Whether somebody else than [building] needs some of [type] for his work. */
+        fun isForWork(building: Building, type: Material): Boolean =
+            shortOf(lacking, building, type) > 0 || requests.any { it.isNeeded && it.item == type.key.key && it.to!!.id != building.id }
+
         /** As [Goods.free]. */
         fun free(building: Building, type: Material, purpose: Purpose = Purpose.NEED, isWish: Boolean = false): Int =
             maxOf(0, inReach(building, type) - spokenFor(building, type, ordered, purpose, isWish))

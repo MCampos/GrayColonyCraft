@@ -8,7 +8,6 @@ import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.refuse
 import graycolonycraft.craft.Demand
 import graycolonycraft.feature.MenuEntry
-import graycolonycraft.feature.Purpose
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Wanted
 import graycolonycraft.feature.readyOf
@@ -226,8 +225,9 @@ internal class PostboxPage(private val shared: Shared) {
         /** Some of it is neither there for the owner nor made. */
         private fun whyNobody(type: Material, one: Wanted.Standing): String {
             val tally = tally
-            if (tally != null && tally.free(box, type, Purpose.SURPLUS) == 0 && tally.isThere(box, type)) {
-                return if (tally.isForBuilder(type)) "the builder needs it first" else "the workers need it first"
+            if (tally != null && tally.isThere(box, type)) {
+                if (tally.isForBuilder(type)) return "the builder needs it first"
+                if (tally.isForWork(box, type)) return "the workers need it first"
             }
             shared.running.firstNotNullOfOrNull { it.hintFor(colony, one.request) }?.let { return it.words.replace(CLICKS, "") }
             val recipe = demand.knownFor(colony, type) ?: return "nobody can make it. Bring some to a Warehouse."
