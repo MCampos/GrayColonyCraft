@@ -28,6 +28,9 @@ object Settings {
     /** Of a Town Hall: the traveler who waits there, as [graycolonycraft.skill.Traveler.number]. */
     const val TRAVELER = "traveler"
 
+    /** Of a building: up to this level it goes again by itself after a move, one level after another. */
+    const val GOES_UP_TO = "goes_up_to"
+
     /** Of a player, a switch: buildings that are not finished are shown in outline. */
     const val OUTLINE = "outline"
 }

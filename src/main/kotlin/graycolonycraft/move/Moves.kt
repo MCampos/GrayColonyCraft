@@ -1,7 +1,6 @@
 package graycolonycraft.move
 
 import graycolonycraft.building.Blueprint
-import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Cell
@@ -12,14 +11,12 @@ import graycolonycraft.colony.Colony
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Feature
-import graycolonycraft.feature.Features
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.home.HomeFeature
 import graycolonycraft.home.bedsOf
 import graycolonycraft.mine.workingLevel
-import graycolonycraft.warehouse.WAREHOUSE
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Chunk
@@ -41,19 +38,22 @@ internal object MoveFeature : Feature {
  * [Building.replaces], so after a stop it goes on by itself. The building keeps its id, and so its workers, what they have learnt, its recipes and its settings.
  * Server thread only.
  */
-internal class Moves(private val shared: Shared, private val pages: MovePages = MovePages(shared)) : Running, PicksPlace by pages {
+internal class Moves(private val shared: Shared, private val raises: Raises = Raises(shared), private val pages: MovePages = MovePages(shared, raises)) : Running, PicksPlace by pages {
     private val plugin = shared.plugin
     private val server = plugin.server
     private val colonies = shared.colonies
     private val builds = shared.builds
 
     /** Why a new place that is finished has not taken over yet, by the id of its row. */
-    private class Waiting(val reason: String, val needsOwner: Boolean)
+    private class Waiting(val reason: String, val needsOwner: Boolean, val brief: String, val isFar: Boolean)
 
     private val waiting = HashMap<UUID, Waiting>()
 
     /** The reasons that the owner has read, by the id of the row. */
     private val told = HashMap<UUID, String>()
+
+    /** The level of a finished new place about which the owner has read how long it waits, by the id of the row. */
+    private val announced = HashMap<UUID, Int>()
 
     /** The rows of old places where everybody knows by now that the building is elsewhere. */
     private val settled = HashMap<UUID, Set<Chunk>>()
@@ -106,8 +106,10 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
 
     private fun look() {
         val ids = HashSet<UUID>()
+        val inUse = HashSet<UUID>()
         for (colony in colonies.all()) {
             val all = colonies.buildingsOf(colony)
+            all.mapTo(inUse) { it.id }
             for (row in all.filter { it.replaces != null }) {
                 ids += row.id
                 val moving = all.find { it.id == row.replaces } ?: continue
@@ -117,10 +119,17 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
                     if (failed.add(row.id)) plugin.logger.log(Level.SEVERE, "The move of the building ${moving.id} cannot go on. It is tried again; further errors are not logged", e)
                 }
             }
+            try {
+                raises.look(colony, all)
+            } catch (e: Exception) {
+                if (failed.add(colony.id)) plugin.logger.log(Level.SEVERE, "The next levels of a building that has moved cannot be ordered in the colony ${colony.id}. It is tried again; further errors are not logged", e)
+            }
+            ids += colony.id
         }
+        raises.retain(inUse)
         // What was carried is no question any more.
         for ((id, chunks) in settled.filterKeys { it !in ids }) Carried.forget(chunks.filter { it.isLoaded }.map { it.world.getChunkAt(it.x, it.z) }, id)
-        for (known in listOf(waiting.keys, told.keys, settled.keys, saves.keys, failed, warned)) known.retainAll(ids)
+        for (known in listOf(waiting.keys, told.keys, announced.keys, settled.keys, saves.keys, failed, warned)) known.retainAll(ids)
     }
 
     private fun look(colony: Colony, moving: Building, row: Building) {
@@ -132,8 +141,9 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
         // The owner reads in the chat what happens, and without him nobody works.
         if (server.getPlayer(colony.owner) == null) return waits(colony, row, "you are not on the server")
         val world = worldOf(row) ?: return waits(colony, row, "its world is not loaded")
-        if (!isLoaded(world, moving) || !isLoaded(world, row)) return waits(colony, row, "nobody is near one of the two places")
-        if (!builds.isWritten(row) || !builds.isWritten(moving)) return waits(colony, row, "the server saves the new place first")
+        if (!builds.isWritten(row) || !builds.isWritten(moving)) return waitsForSaving(world, colony, moving, row)
+        val far = if (!isLoaded(world, moving)) "old" else if (!isLoaded(world, row)) "new" else null
+        if (far != null) return waits(colony, row, "nobody is near the $far place. Go there, and it moves", brief = "Go to $far place", isFar = true)
         if (moving.state != BuildingState.FINISHED) return waits(colony, row, "the builder is at the old place")
         val lost = world.damageOf(row.site, row.blueprint!!.steps).lost
         if (lost.isNotEmpty()) return waits(colony, row, "the new place is damaged. Order its repair at the Town Hall, under Repairs", needsOwner = true)
@@ -142,20 +152,33 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
         waits(colony, row, lacks, needsOwner = true)
     }
 
+    /** The world is saved by the server at its own pace. The owner reads once how long that takes, and what he can do. */
+    private fun waitsForSaving(world: World, colony: Colony, moving: Building, row: Building) {
+        // Then no time runs, see [Builds.isWritten].
+        if (!world.isAutoSave) return waits(colony, row, "the server has to save the new place first, but its automatic saving is off. Whoever runs the server can turn it on with /save-on")
+        val minutes = listOfNotNull(builds.minutesUntilWritten(row), builds.minutesUntilWritten(moving)).maxOrNull()
+        val about = minutes?.let { if (it == 1) " in about 1 minute" else " in about $it minutes" }.orEmpty()
+        waits(colony, row, "the server saves the new place first, and then it moves$about", brief = if (minutes == null) "Moves soon" else "Moves in $minutes min")
+        if (minutes == null || announced[row.id] == row.level) return
+        val words = "The new place of the ${builds.title(moving)} is ready. The server has to save the world first, so everything is carried over$about. " +
+            "The old one stays in use until then. Both places have to be loaded at that moment: stay on the server, and in or near your colony."
+        tell(colony, words, NamedTextColor.GREEN) ?: return
+        announced[row.id] = row.level
+    }
+
     private fun isWhole(building: Building): Boolean =
         worldOf(building)?.takeIf { isLoaded(it, building) }?.damageOf(building.site, building.blueprint!!.steps)?.lost?.isEmpty() == true
 
     private fun isLoaded(world: World, building: Building) = world.key.toString() == building.corner.world && building.blueprint?.let { world.hasLoaded(building.site, it) } == true
 
     /** To which level the new place may go up: that of the old one, or the last one of its design. */
-    private fun levelFor(moving: Building, row: Building): Int =
-        (moving.workingLevel downTo 1).first { it == 1 || Blueprints.of(row.type, it, row.style) != null }
+    private fun levelFor(moving: Building, row: Building): Int = levelIn(row.type, row.style, moving.workingLevel)
 
     /** What the new place still lacks to take over. Null: nothing. */
     private fun lackOf(world: World, colony: Colony, moving: Building, row: Building): String? {
         val design = row.blueprint!!
         val level = levelFor(moving, row)
-        if (row.type in Features.workplaces && row.type != WAREHOUSE && row.level < level) return "it has to reach level $level first"
+        if (risesFirst(row.type) && row.level < level) return "it has to reach level $level first"
         if (row.type == HomeFeature.RESIDENCE) {
             val people = colonies.colonistsOf(colony).count { colonies.lifeOf(it).home == moving.id }
             val beds = bedsOf(design).size
@@ -181,8 +204,8 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
         }
     }
 
-    private fun waits(colony: Colony, row: Building, reason: String, needsOwner: Boolean = false) {
-        waiting[row.id] = Waiting(reason, needsOwner)
+    private fun waits(colony: Colony, row: Building, reason: String, needsOwner: Boolean = false, brief: String = "Waits to move", isFar: Boolean = false) {
+        waiting[row.id] = Waiting(reason, needsOwner, if (needsOwner) "Cannot move yet" else brief, isFar)
         if (!needsOwner) return
         val what = withoutNumbers(reason).filterNot(Char::isDigit)
         if (told[row.id] == what) return
@@ -312,9 +335,16 @@ internal class Moves(private val shared: Shared, private val pages: MovePages = 
 
     override fun menuOf(building: Building): List<MenuEntry> = pages.menuOf(building)
 
-    override fun callsOf(building: Building): List<Call> = listOfNotNull(
+    override fun callsOf(building: Building): List<Call> = if (building.replaces == null) waitsToMove(building) else listOfNotNull(
         waiting[building.id]?.takeIf { it.needsOwner }?.let { Call("${builds.title(building)}: cannot take over", "The ${builds.title(building)} cannot take over yet: ${it.reason}.", stops = false) },
     )
+
+    /** At the building itself, which is in use until then: how long the move still waits, and why. It is urgent only when the owner has to go somewhere. */
+    private fun waitsToMove(building: Building): List<Call> {
+        val why = colonies.otherPlaceOf(building)?.let { waiting[it.id] } ?: return emptyList()
+        val title = builds.title(building)
+        return listOf(Call("$title: ${why.brief}", "The new place of the $title is ready, but it waits: ${why.reason}.", stops = why.isFar, over = "The $title no longer waits to move"))
+    }
 
     override fun calls(colony: Colony): List<Call> = colonies.buildingsOf(colony).filter { it.replaces != null }.flatMap(::callsOf)
 
