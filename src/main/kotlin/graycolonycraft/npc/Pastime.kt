@@ -10,7 +10,7 @@ import org.bukkit.inventory.ItemStack
 /** Places where colonists spend the time in which they have nothing to do. Who has some adds itself to [Population.pastimes]. Server thread only. */
 internal interface Pastime {
     /**
-     * Where [who] goes now. Null: it knows nothing for him, and the next one is asked. Every second for each one who is free, so be quick and give the same
+     * Where [who] goes now. Null: it knows nothing for him, and the next one is asked. Before each walk, and give the same
      * [Haunt] as long as it is the same place. All of that place must be loaded.
      */
     fun hauntOf(who: Colonist, colony: Colony, world: World): Haunt?

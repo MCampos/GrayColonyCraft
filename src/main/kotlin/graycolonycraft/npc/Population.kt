@@ -85,6 +85,12 @@ class Population internal constructor(
         var isClose = false
         var showsTool = false
 
+        /**
+         * A walk to somewhere near says nothing when it ends a bit early. But after a miss a place far away was looked for: when the goal is near all the same,
+         * there is none, and then such a walk counts too. At a building the goals are often near, so there it takes more of them.
+         */
+        val isNearAll get() = astray > 0 && (spot == null || astray >= MISSES)
+
         /** Where it was when the first of these [misses] set off. */
         var missesFrom: Location? = null
 
@@ -371,7 +377,9 @@ class Population internal constructor(
         resident.inTheWay = 0
         val isNear = around.isWatched(here.x, here.z)
         if (!isNear && !around.isWatched) return
-        val haunt = pastimes.firstNotNullOfOrNull { it.hauntOf(resident.colonist, around.colony, around.world) }
+        // Who is on his way or stands a while is not asked about before he wants to go on.
+        val haunt = resident.haunt?.takeIf { resident.goal != null || resident.pause > 0 }
+            ?: pastimes.firstNotNullOfOrNull { it.hauntOf(resident.colonist, around.colony, around.world) }
         if (haunt !== resident.haunt) {
             resident.leaveHaunt()
             // Who is there already stands a while first: often there is work again in a moment.
@@ -429,8 +437,7 @@ class Population internal constructor(
             // Who has got away from where it was is not shut in, and tries another place.
             val from = resident.missesFrom
             if (there || from == null || from.world != here.world || from.distance(here) > SHUT_IN) resident.misses = 0
-            // A walk to somewhere near says nothing when it ends a bit early. At a small building nothing is far, so there many of them say it too.
-            else if (from.isFarFrom(it) || resident.haunt != null && resident.astray >= MISSES) resident.misses++
+            else if (from.isFarFrom(it) || resident.isNearAll) resident.misses++
             resident.astray = if (there) 0 else resident.astray + 1
             resident.pause = if (resident.haunt == null) pause() else STAY.random()
             if (there) arrives(resident, body) else resident.leaveSpot()

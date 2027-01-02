@@ -391,6 +391,27 @@ internal class AtWorkplaceTest {
         assertTrue(body.walks.size > 15)
     }
 
+    private fun wallIn(pit: Location) {
+        for (x in -1..1) for (z in -1..1) for (y in 0..2) if (x != 0 || z != 0) pit.clone().add(x.toDouble(), y.toDouble(), z.toDouble()).block.type = Material.STONE
+        for (y in 0..1) pit.clone().add(0.0, y.toDouble(), 0.0).block.type = Material.AIR
+    }
+
+    @Test
+    fun `who has no job and is walled in gets out too where all other places are near`() {
+        begin()
+        // Nobody can stand on the water.
+        for (x in -12..12) for (z in -12..12) if (abs(x) > 4 || abs(z) > 4) world.getBlockAt(x, 69, z).type = Material.WATER
+        val who = service.colonistsOf(home).first()
+        val body = bodyOf(who)
+        val pit = Location(world, 0.5, 70.0, 0.5)
+        wallIn(pit)
+        body.putAt(pit)
+        val puts = body.puts
+        looks(600)
+        assertTrue(body.puts > puts)
+        assertTrue(body.at!!.distance(pit) > 1.5)
+    }
+
     @Test
     fun `who is walled in at his building gets out`() {
         val mill = building("sawmill", 30, 20)
@@ -398,8 +419,7 @@ internal class AtWorkplaceTest {
         looks(100)
         val body = bodyOf(workerOf(mill))
         val pit = mill.site.at(mill.blueprint!!.cells.first()).let { Location(world, it.x + 0.5, 70.0, it.z + 4.5) }
-        for (x in -1..1) for (z in -1..1) for (y in 0..2) if (x != 0 || z != 0) pit.clone().add(x.toDouble(), y.toDouble(), z.toDouble()).block.type = Material.STONE
-        for (y in 0..1) pit.clone().add(0.0, y.toDouble(), 0.0).block.type = Material.AIR
+        wallIn(pit)
         body.putAt(pit)
         val puts = body.puts
         looks(400)
