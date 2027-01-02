@@ -45,6 +45,9 @@ import graycolonycraft.fisher.FisherFeature
 import graycolonycraft.guard.GuardFeature
 import graycolonycraft.guard.Weapons
 import graycolonycraft.npc.Population
+import graycolonycraft.postbox.POSTBOX
+import graycolonycraft.postbox.PostboxFeature
+import graycolonycraft.postbox.orderedIn
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
 import graycolonycraft.skill.Skill
@@ -302,7 +305,7 @@ internal class CouriersTest {
         val stores = Stores(service)
         stores.brought = { _, type, count -> brought += "$type $count" }
         shared = Shared(plugin, service, Builds(plugin, service, { 6000 }, stores) { _, _, _ -> builder }, stores, people, { running }) { _, _ -> }
-        running = listOf(Sheds, SmallHut, GuardFeature, FisherFeature, CookFeature, Features.all.single { it is WarehouseWith }).plus(more).map { it.start(shared)!! }
+        running = listOf(Sheds, SmallHut, GuardFeature, FisherFeature, CookFeature, PostboxFeature, Features.all.single { it is WarehouseWith }).plus(more).map { it.start(shared)!! }
         stores.instead = { building, own -> running.fold(own) { store, one -> one.storeFor(building, store) } }
         people.start()
     }
@@ -2013,5 +2016,162 @@ internal class CouriersTest {
         ticks(1000)
         assertEquals(2, visits.size)
         assertEquals(emptyList<String>(), shared.wanted.toMake(colony).map { it.item })
+    }
+
+    // ---- What the owner orders into his box
+
+    private val box by lazy { building(POSTBOX, -20, 20) }
+
+    /** It counts at once. */
+    private fun order(type: Material, count: Int, into: Building = box) = service.order(into, type.key.toString(), count) { assertEquals(StoreResult.STORED, it) }
+
+    private fun open(of: Building = box) = service.orderedIn(of)
+
+    @Test
+    fun `what the owner orders comes into his box in one load, and nobody takes it out again`() {
+        begin(mill, warehouse, hut, box)
+        give(warehouse, Material.OAK_LOG, 100)
+        give(warehouse, Material.STONE, 40)
+        // His own things, which the colony never counts.
+        give(box, Material.BREAD, 7)
+        counted()
+        order(Material.OAK_LOG, 70)
+        order(Material.STONE, 10)
+        order(Material.OAK_LOG, 5)
+        until("all is there") { open().isEmpty() }
+        assertEquals(listOf(75, 10, 7), listOf(Material.OAK_LOG, Material.STONE, Material.BREAD).map { counts(box, it) })
+        // Two containers, once each.
+        assertEquals(listOf(places(warehouse)[0], places(box)[0]), visits.map { it.second }.distinct())
+        assertTrue(visits.size <= 3, "$visits")
+        val before = visits.size
+        Sheds.asked = listOf(Request("bread", 7, "the smith", mill))
+        ticks(3000)
+        assertEquals(before, visits.size)
+        assertEquals(listOf("bread"), shared.wanted.toMake(colony).map { it.item })
+        assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `an order goes below the minimum stock, but behind what somebody needs`() {
+        storage.minimumStock[colony.id] = mapOf("minecraft:oak_log" to 50)
+        begin(mill, forge, warehouse, hut, box)
+        give(warehouse, Material.OAK_LOG, 50)
+        counted()
+        Sheds.asked = listOf(Request("oak_log", 30, "the smith", forge))
+        order(Material.OAK_LOG, 40)
+        until("the smith has it") { counts(forge, Material.OAK_LOG) == 30 }
+        // He uses it up.
+        Sheds.asked = emptyList()
+        boxes(forge).forEach { it.clear() }
+        counted()
+        until("the rest is in the box") { counts(box, Material.OAK_LOG) == 20 && handsOf(hut).isEmpty }
+        assertEquals(mapOf(Material.OAK_LOG to 20), open())
+        // What lacks is to be made for him before the stock is filled again.
+        assertEquals(listOf(true to 20, false to 50), shared.wanted.toMake(colony).filter { it.item == "oak_log" }.map { it.isWish to it.count })
+        assertEquals(emptyList<Any>(), shared.wanted.lackingIn(colony, box, 0))
+    }
+
+    @Test
+    fun `an order never takes what the builder still needs`() {
+        val site = site(Blueprints.LUMBERJACKS_HUT, -40, 30)
+        // His hut has no room, so that it stays in the Warehouse.
+        begin(warehouse, hut, builders, box, site)
+        fill(site, 30)
+        boxes(builders).forEach { it.fill() }
+        give(warehouse, Material.DIRT, 40)
+        counted()
+        order(Material.DIRT, 40)
+        until("what is over is there") { counts(box, Material.DIRT) == 10 }
+        ticks(3000)
+        assertEquals(30 to 10, counts(warehouse, Material.DIRT) + counts(builders, Material.DIRT) to counts(box, Material.DIRT))
+    }
+
+    @Test
+    fun `a full box waits without a courier on the way, and gets the rest when there is room`() {
+        begin(mill, warehouse, hut, box)
+        boxes(box)[0].fill(Material.SHIELD)
+        boxes(box)[0].setItem(5, ItemStack.of(Material.STONE, 60))
+        give(warehouse, Material.STONE, 30)
+        give(warehouse, Material.OAK_LOG, 30)
+        counted()
+        order(Material.STONE, 20)
+        order(Material.OAK_LOG, 30)
+        until("as much as fits is there") { counts(box, Material.STONE) == 64 }
+        ticks(2000)
+        assertEquals(mapOf(Material.STONE to 16, Material.OAK_LOG to 30), open())
+        assertEquals(2, visits.size, "$visits")
+        boxes(box)[0].setItem(6, null)
+        boxes(box)[0].setItem(7, null)
+        counted()
+        until("the rest is there") { open().isEmpty() }
+        assertEquals(80 to 30, counts(box, Material.STONE) to counts(box, Material.OAK_LOG))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["cancelled", "partly cancelled", "box filled", "box gone", "box broken"])
+    fun `what is on its way when something happens goes back to a Warehouse`(what: String) {
+        begin(mill, warehouse, hut, box)
+        give(warehouse, Material.STONE, 30)
+        give(warehouse, Material.OAK_LOG, 30)
+        counted()
+        order(Material.STONE, 30)
+        order(Material.OAK_LOG, 30)
+        until("it is on its way") { handsOf(hut).let { it.count(Material.STONE) == 30 && it.count(Material.OAK_LOG) == 30 } }
+        ticks(20)
+        val (stone, logs) = service.ordersIn(box)
+        when (what) {
+            "cancelled" -> listOf(stone, logs).forEach { order -> stored { service.cancel(box, order, it) } }
+            "partly cancelled" -> stored { service.cancel(box, stone, it) }
+            "box filled" -> boxes(box)[0].fill(Material.SHIELD)
+            "box gone" -> world.blockAt(places(box)[0]).type = Material.AIR
+            else -> {
+                world.blockAt(places(box)[0]).type = Material.AIR
+                stored { service.remove(box, it) }
+            }
+        }
+        counted()
+        val coming = if (what == "partly cancelled") 30 else 0
+        until("all is put away") { handsOf(hut).isEmpty }
+        assertEquals(30 to 30 - coming, counts(warehouse, Material.STONE) to counts(warehouse, Material.OAK_LOG))
+        ticks(1500)
+        assertTrue(handsOf(hut).isEmpty)
+        assertEquals(60 - coming, counts(warehouse, Material.STONE) + counts(warehouse, Material.OAK_LOG))
+        if (what == "box filled") assertEquals(2, open().size) else if (what != "partly cancelled") assertEquals(emptyMap<Material, Int>(), open())
+        if (what == "box gone") assertEquals(listOf("Your Postbox is gone. 2 open orders have ended. What was on the way goes back to a Warehouse."), messages())
+    }
+
+    @Test
+    fun `after a start orders and load are there once, and the rest still comes`() {
+        begin(mill, warehouse, hut, box)
+        give(warehouse, Material.STONE, 30)
+        counted()
+        order(Material.STONE, 50)
+        until("it is on its way") { handsOf(hut).count(Material.STONE) == 30 }
+        ticks(20)
+        running.forEach { it.close() }
+        people.close()
+        service.close()
+        server.scheduler.cancelTasks(plugin)
+        bodies.clear()
+        begin(mill, warehouse, hut, box)
+        // It gets its load back when it comes.
+        repeat(600) { if (handsOf(hut).count(Material.STONE) != 30) server.scheduler.performOneTick() }
+        assertEquals(30, handsOf(hut).count(Material.STONE))
+        give(warehouse, Material.STONE, 20)
+        counted()
+        until("all of it has come") { counts(box, Material.STONE) == 50 }
+        assertEquals(emptyMap<Material, Int>(), open())
+    }
+
+    @Test
+    fun `four boxes with ten orders each get all of it, and what is not ordered into is never looked at`() {
+        val others = (0..2).map { building(POSTBOX, -20 + 4 * it, 28) }
+        begin(mill, warehouse, hut, box, *others.toTypedArray())
+        val types = Material.entries.filter { it.name.endsWith("_WOOL") && !it.name.startsWith("LEGACY_") }.take(10)
+        for (type in types) give(warehouse, type, 40)
+        counted()
+        for (one in others + box) for (type in types) order(type, 10, one)
+        until("all is there", 600) { (others + box).all { open(it).isEmpty() } }
+        for (one in others + box) for (type in types) assertEquals(10, counts(one, type))
     }
 }
