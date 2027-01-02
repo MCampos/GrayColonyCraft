@@ -25,10 +25,10 @@ import org.bukkit.Material
 /** What a Crusher makes out of what is over. */
 internal class CrushUp(colonies: ColonyService) : UseUp(colonies) {
     /** What is made out of it in the end: gravel, when nothing else is chosen. */
-    fun goal(crusher: Building): Recipe = CRUSHER.recipes.let { it.getOrNull(colonies.settingIn(crusher, Settings.USE_UP_FOR) ?: 0) ?: it.first() }
+    fun goal(crusher: Building): Recipe = CRUSHER.outOfSurplus.let { it.getOrNull(colonies.settingIn(crusher, Settings.USE_UP_FOR) ?: 0) ?: it.first() }
 
     /** All that leads to the [goal], the last step first. */
-    fun steps(crusher: Building): List<Recipe> = CRUSHER.recipes.let { it.take(it.indexOf(goal(crusher)) + 1).reversed() }
+    fun steps(crusher: Building): List<Recipe> = CRUSHER.outOfSurplus.let { it.take(it.indexOf(goal(crusher)) + 1).reversed() }
 }
 
 /** The page for it: it has one button more for each thing that can be made. */
@@ -48,11 +48,11 @@ internal class CrushUpPage(private val shared: Shared, private val useUp: CrushU
 
     override fun stays(hut: Building) = "So much ${useUp.steps(hut).reversed().map { it.raw.many }.inOneList()} always stays in the colony."
 
-    override fun more(hut: Building): List<MenuEntry> = CRUSHER.recipes.mapIndexed { i, recipe -> choice(hut, i, recipe) }
+    override fun more(hut: Building): List<MenuEntry> = CRUSHER.outOfSurplus.mapIndexed { i, recipe -> choice(hut, i, recipe) }
 
     private fun choice(crusher: Building, index: Int, recipe: Recipe): MenuEntry {
         val isChosen = useUp.goal(crusher) === recipe
-        val from: List<Component> = "Out of ${CRUSHER.recipes.take(index + 1).map { it.raw.many }.inOneList()}, 1 from 2 each time".inLines()
+        val from: List<Component> = "Out of ${CRUSHER.outOfSurplus.take(index + 1).map { it.raw.many }.inOneList()}, 1 from 2 each time".inLines()
         val lines = from + if (isChosen) line("Chosen", NamedTextColor.GREEN) else line("Click to choose it", NamedTextColor.YELLOW)
         return MenuEntry(picture(recipe.product, "Make ${recipe.product.words}", lines)) { set(it, crusher, Settings.USE_UP_FOR, index) }
     }

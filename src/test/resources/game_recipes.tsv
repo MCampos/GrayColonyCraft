@@ -317,6 +317,7 @@ shaped	yellow_carpet	3	2 yellow_wool
 shaped	anvil	1	3 iron_block + 4 iron_ingot
 shaped	blast_furnace	1	5 iron_ingot + 1 furnace + 3 smooth_stone
 smelting	brick	1	1 clay_ball
+shaped	clay	1	4 clay_ball
 shaped	bricks	1	4 brick
 shaped	bucket	1	3 iron_ingot
 shaped	cauldron	1	7 iron_ingot

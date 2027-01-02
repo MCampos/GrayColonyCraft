@@ -69,9 +69,12 @@ internal class RecipesTest {
     }
 
     @Test
-    fun `a Crusher makes gravel, sand and clay, each one out of two`() {
+    fun `a Crusher makes gravel, sand and clay, each one out of two, and four clay balls out of a clay block`() {
         val table = CRUSHER.recipes.map { recipe -> recipe.needs.single().let { Triple(it.any.single().key.key, it.count, recipe.makes) } to recipe.product.key.key }
-        assertEquals(listOf(Triple("cobblestone", 2, 1) to "gravel", Triple("gravel", 2, 1) to "sand", Triple("sand", 2, 1) to "clay"), table)
+        assertEquals(listOf(Triple("cobblestone", 2, 1) to "gravel", Triple("gravel", 2, 1) to "sand", Triple("sand", 2, 1) to "clay", Triple("clay", 1, 4) to "clay_ball"), table)
+        assertEquals(CRUSHER.recipes.take(3), CRUSHER.outOfSurplus)
+        // In the game four balls make a block again: nothing is gained by it.
+        assertEquals(mapOf(setOf("clay_ball") to 4), game.getValue("clay").single().needs)
         assertTrue(CRUSHER.recipes.all { it.from == 1 && it.precious == null } && CRUSHER.knowsAll)
         assertEquals(listOf(1, 2, 4, 8, 16), (1..5).map { CRUSHER.atOnce(CRUSHER.recipes.first(), it) })
         assertTrue(trades.none { it.knowsAll })
@@ -82,9 +85,13 @@ internal class RecipesTest {
         assertEquals((trades + CRUSHER + COMPOSTER).map { it.type }.toSet(), Features.standard.filterIsInstance<TradeFeature>().map { it.trade.type }.toSet())
     }
 
-    /** Whoever makes something, and out of that something else, never comes back to where he began, with more of it or with less. */
+    /**
+     * Whoever makes something, and out of that something else, never comes back to where he began, with more of it or with less. Nothing in the code stops at a
+     * depth. But each step asks for its material only when it is its turn, so each makes the wait longer: the longest way of all goes from cobblestone to
+     * stairs of bricks. Who makes it longer should know it.
+     */
     @Test
-    fun `the ways of all trades together go in one direction only, and at most four deep`() {
+    fun `the ways of all trades together go in one direction only, and at most seven deep`() {
         val made = all.associateBy { it.product }
         assertEquals(all.size, made.size, "two trades make the same")
         fun depth(type: Material, above: Set<Material>): Int {
@@ -93,7 +100,7 @@ internal class RecipesTest {
             return 1 + recipe.needs.flatMap { it.any }.maxOf { depth(it, above + type) }
         }
         val deepest = made.keys.maxOf { depth(it, emptySet()) }
-        assertTrue(deepest <= 4, "$deepest")
+        assertEquals(7, deepest)
     }
 
     /**

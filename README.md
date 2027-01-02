@@ -16,7 +16,8 @@ This is an early version. Back up your world before you try it.
   gardener and herders. They need a bed and food, and the colony grows.
 - **Goods move by themselves.** Couriers carry what is needed between the Warehouses and the huts, and craftspeople make what somebody
   asks for, once you have taught them how.
-- **A Crusher** makes gravel out of cobblestone, sand out of gravel and clay out of sand, one out of two each time. Nobody has to teach its worker. At its
+- **A Crusher** makes gravel out of cobblestone, sand out of gravel and clay out of sand, one out of two each time, and clay balls out of clay
+  when somebody needs them. Nobody has to teach its worker. At its
   sign you can let it use up what the colony has too much of, and say how much stays.
 - **A Composter** makes bone meal at real composters, out of the seeds, saplings, leaves and plants that are over, and never out of food. You choose the
   kinds. At the signs of a farm and of a Lumberjack's Hut you can let the workers use bone meal on their crops and on the saplings that they have planted.

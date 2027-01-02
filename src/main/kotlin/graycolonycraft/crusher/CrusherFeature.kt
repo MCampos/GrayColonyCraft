@@ -15,7 +15,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Workshop
 import org.bukkit.Material
 
-/** Gravel, sand and clay out of cobblestone. */
+/** Gravel, sand and clay out of cobblestone, and clay balls. */
 internal object CrusherFeature : TradeFeature(CRUSHER, CRUSHER_LEVELS, Material.COBBLESTONE) {
     private lateinit var useUp: CrushUp
 

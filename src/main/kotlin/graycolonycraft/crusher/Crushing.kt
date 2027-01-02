@@ -8,17 +8,21 @@ import graycolonycraft.skill.Act
 import org.bukkit.Material
 import org.bukkit.Sound
 
+/** Each of these comes out of two of the one before it. */
 private fun crush(raw: Material, product: Material) = Recipe(product, 1, listOf(Need(2, listOf(raw))))
 
 /**
- * What a Crusher makes, each out of two of the one before it. The game itself has no such recipes. Two go in for one that comes out, so that nobody gains
- * anything by it, whatever else is made out of these.
+ * What a Crusher makes. Gravel, sand and clay come out of two of the one before, for which the game has no recipe: so nobody gains anything by it, whatever else
+ * is made out of these. A clay block falls apart into the four balls that it is made of, as it does in the game when somebody digs it.
  */
 internal object CRUSHER : Trade(
     "crusher", Job.GRINDER, "grindstone",
-    listOf(crush(Material.COBBLESTONE, Material.GRAVEL), crush(Material.GRAVEL, Material.SAND), crush(Material.SAND, Material.CLAY)),
+    listOf(crush(Material.COBBLESTONE, Material.GRAVEL), crush(Material.GRAVEL, Material.SAND), crush(Material.SAND, Material.CLAY), Recipe(Material.CLAY_BALL, 4, listOf(Need(1, listOf(Material.CLAY))))),
 ) {
     override val knowsAll get() = true
+
+    /** What may be made out of what is over, each out of the one before. Clay balls are only made when somebody needs them. */
+    val outOfSurplus: List<Recipe> = recipes.filter { it.product != Material.CLAY_BALL }
 
     /**
      * In a working day 64 pieces are to come out at level 1, and twice as many with each level, at the usual speed. The steps for them take three quarters of it.

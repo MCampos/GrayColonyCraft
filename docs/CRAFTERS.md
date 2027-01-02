@@ -66,7 +66,7 @@ saplings. `composter/Gardener.kt` looks for wishes itself and hands them to `Des
 
 - Only what somebody asks for is made. What is over stays in the hut, where everybody can have it.
 - What a trade lacks is itself a request. So planks for stairs come out of the same list, and a trade may work for another one. That goes in one
-  direction only and at most four deep; a test sees to it.
+  direction only; a test sees to it, and holds the longest way, seven steps from cobblestone to stairs of bricks.
 - `Running.requests` must never ask `Demand`, `Goods.free` or `Wanted`: they ask it.
 - The word for a task (`Promise`) is given before anything is fetched. While it is on, what the task still has to fetch stays in the hut.
 - To work out what is wanted costs milliseconds. Whoever calls `Wanted.promise` or `Wanted.stillWanted`, or looks at the free material, asks `Demand.turn` first (`begin`, `look` and `timesLeft` do it themselves): one
