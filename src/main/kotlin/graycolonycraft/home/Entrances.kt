@@ -6,8 +6,8 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Cell
 import graycolonycraft.building.Rooms
 import graycolonycraft.building.blockAt
-import graycolonycraft.building.harmBeside
 import graycolonycraft.building.gateway
+import graycolonycraft.building.harmBeside
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.hasSightOf
 import graycolonycraft.building.holdsLiquid

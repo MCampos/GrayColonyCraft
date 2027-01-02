@@ -42,7 +42,8 @@ internal class Crossing(
         if (gate.gateway() != gate) return fails()
         if (isBehind(here)) return Step.THROUGH.also { ends() }
         if (isOpen) {
-            if (isInGate(here) || !isCrowded()) return walksTo(behind)
+            // Who fills the gate already goes on: if he stood still there, it could not be shut.
+            if (alongFrom(here) > -CLEAR || !isCrowded()) return walksTo(behind)
             // An animal comes: it is shut again before that is there.
             rests()
             body.walkTo(before)
@@ -81,10 +82,13 @@ internal class Crossing(
 
     private fun isNear(here: Location, place: Location) = max(abs(here.x - place.x), abs(here.z - place.z)) < THERE && abs(here.y - place.y) < HIGH
 
+    /** How far past the middle of the gate. Less than zero: before it. */
+    private fun alongFrom(here: Location) = (here.x - gate.x - 0.5) * (behind.x - gate.x - 0.5) + (here.z - gate.z - 0.5) * (behind.z - gate.z - 0.5)
+
     /** Past the gate with all of the body. */
     private fun isBehind(here: Location): Boolean {
         val (x, z) = behind.x - gate.x - 0.5 to behind.z - gate.z - 0.5
-        val along = (here.x - gate.x - 0.5) * x + (here.z - gate.z - 0.5) * z
+        val along = alongFrom(here)
         val beside = abs((here.x - gate.x - 0.5) * z) + abs((here.z - gate.z - 0.5) * x)
         return along > CLEAR && beside < 1.0 && abs(here.y - behind.y) < HIGH || isNear(here, behind) && along > CLEAR
     }

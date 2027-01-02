@@ -35,8 +35,8 @@ internal object Overland {
     private val nothing = HashMap<List<Any>, Int>()
 
     /**
-     * Looks for the way from [start] to about [goal], each step one column further: around water and slopes, over bridges and through what stands open or a hand opens.
-     * It is a rough one, and the pathfinder finds the way between two of its points. None of the [shut] columns is on it. What was not found is not
+     * Looks for the way from [start] to about [goal], each step one column further: around water and slopes, over bridges and through what
+     * stands open or a hand opens. It is a rough one, and the pathfinder finds the way between two of its points. None of the [shut] columns is on it. What was not found is not
      * looked for again within [PAUSE].
      */
     fun search(start: Location, goal: Location, shut: Set<Column>): OverlandSearch {
@@ -144,7 +144,13 @@ internal class OverlandSearch(
 
     private fun wayTo(last: Spot) = generateSequence(last) { before[it] }.toList().asReversed().map { Location(world, it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
 
-    private fun priceOf(spot: Spot) = if (spot in water) WATER else if (!isLoaded(spot.x, spot.z)) 1.0 else if (!world.getBlockAt(spot.x, spot.y, spot.z).letsThrough()) GATE else if (world.getBlockAt(spot.x, spot.y - 1, spot.z).type == Material.FARMLAND) FIELD else 1.0
+    private fun priceOf(spot: Spot) = when {
+        spot in water -> WATER
+        !isLoaded(spot.x, spot.z) -> 1.0
+        !world.getBlockAt(spot.x, spot.y, spot.z).letsThrough() -> GATE
+        world.getBlockAt(spot.x, spot.y - 1, spot.z).type == Material.FARMLAND -> FIELD
+        else -> 1.0
+    }
 
     /** Where who comes from the height [y] stands in [column]. Null: nowhere, or it is not loaded. */
     private fun spotAt(column: Column, y: Int): Spot? {
