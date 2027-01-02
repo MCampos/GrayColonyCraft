@@ -4,17 +4,18 @@ import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.Store
 import graycolonycraft.building.Tool
+import graycolonycraft.building.Trip
 import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isBeside
 import graycolonycraft.building.isUsable
 import graycolonycraft.building.placeFor
 import graycolonycraft.building.placeWith
-import graycolonycraft.building.Trip
 import graycolonycraft.building.putSafely
 import graycolonycraft.building.worth
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
+import graycolonycraft.colony.runnerOf
 import graycolonycraft.feature.Arrival
 import graycolonycraft.feature.Day
 import graycolonycraft.feature.LOOK_TICKS
@@ -89,7 +90,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
 
     /** It could work now. */
     private fun world(): World? {
-        if (at.plugin.server.getPlayer(at.colony.owner) == null) return null
+        if (shared.colonies.runnerOf(at.colony, at.plugin.server) == null) return null
         val building = building
         val world = at.plugin.server.worlds.find { it.key.toString() == building.corner.world } ?: return null
         return world.takeIf { building.design?.let { design -> it.hasLoaded(building.site, design) } == true }
@@ -274,7 +275,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
             isTold = true
             val why = tooGood?.let { " $it." }.orEmpty()
             val message = "Your guard has no weapon, and can only patrol and raise the alarm.$why Put a sword, or a bow with arrows, into the chest of $house."
-            owner.sendMessage(text(message, NamedTextColor.YELLOW))
+            at.says(text(message, NamedTextColor.YELLOW))
         }
         return false
     }

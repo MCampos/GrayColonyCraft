@@ -536,7 +536,7 @@ internal class LoadsTest {
         fun wood() = listOf(hands.count(Material.OAK_PLANKS), store.count("oak_planks"), lying())
         var done = false
         val job = BuildJob(
-            plugin, player.uniqueId, Pump.level2, corner, { Supply.From(store) }, { _, _, _ -> Carrier(hands) }, {}, { done = true }, Pump.level1,
+            plugin, Runs(UUID.randomUUID(), { player }), Pump.level2, corner, { Supply.From(store) }, { _, _, _ -> Carrier(hands) }, {}, { done = true }, Pump.level1,
         )
         job.start()
         var ticks = 0

@@ -4,6 +4,8 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
 import graycolonycraft.building.changedOver
+import graycolonycraft.road.Road
+import graycolonycraft.road.StoredRoads
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -60,6 +62,11 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     val buildings = CopyOnWriteArrayList<Building>()
 
     override fun loadAll() = stored.toList()
+    val roads = CopyOnWriteArrayList<Road>()
+    override fun loadRoads() = StoredRoads(roads.toList(), 0)
+    override fun add(road: Road) = late().run { roads += road }
+    override fun update(road: Road) = late().run { roads.replaceAll { if (it.id == road.id) road else it } }
+    override fun remove(road: Road) = late().run { roads.removeAll { it.id == road.id }; Unit }
     val colonists = CopyOnWriteArrayList<Colonist>()
 
     override fun loadBuildings() = buildings.toList()
@@ -75,10 +82,10 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
         late()
         if (it == null) stored.replaceAll { old -> if (old.id == colony.id) old.copy(name = colony.name) else old }
     }
-    override fun grow(colony: UUID, hall: Int): Int {
+    override fun grow(colony: UUID, hall: Int, towers: Collection<TowerLand>): Colony {
         late()
         val now = stored.single { it.id == colony }
-        return Colonies(stored).levelFor(now, hall).also { level -> stored.replaceAll { if (it.id == colony) it.copy(level = level) else it } }
+        return Colonies(stored).grown(now, hall, towers).also { larger -> stored.replaceAll { if (it.id == colony) larger else it } }
     }
     override fun restyle(colony: UUID, style: String) = late().run { stored.replaceAll { if (it.id == colony) it.copy(style = style) else it } }
     val deadNames = ConcurrentHashMap<UUID, Set<String>>()
@@ -189,6 +196,17 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     }
     override fun loadPlayerSettings() = playerSettings.toMap()
     override fun setForPlayer(player: UUID, name: String, value: Int?) = late().run { playerSettings.change(player, name, value) }
+    val members = HashMap<UUID, MutableMap<UUID, Member>>()
+    val rights = HashMap<UUID, MutableMap<RightOfRank, Boolean>>()
+
+    override fun loadMembers() = members.mapValues { it.value.toMap() }
+    override fun setMember(colony: UUID, player: UUID, member: Member?) = late().run {
+        members.getOrPut(colony, ::HashMap).let { if (member == null) it -= player else it[player] = member }
+    }
+    override fun loadRights() = rights.mapValues { it.value.toMap() }
+    override fun setRight(colony: UUID, of: RightOfRank, allowed: Boolean?) = late().run {
+        rights.getOrPut(colony, ::HashMap).let { if (allowed == null) it -= of else it[of] = allowed }
+    }
     val noSlaughter: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
     override fun loadNoSlaughter() = noSlaughter.toSet()

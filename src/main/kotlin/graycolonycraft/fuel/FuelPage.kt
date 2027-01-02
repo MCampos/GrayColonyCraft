@@ -8,6 +8,7 @@ import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.building.some
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
 import graycolonycraft.command.refuse
@@ -45,7 +46,7 @@ internal class FuelPage(private val shared: Shared, private val fuels: Fuels) {
         val all = Fuel.all.sortedBy { if (fuels.stateOf(building, it) != Burns.NOTHING) 0 else if (there != null && there.count(it.type.item) > 0) 1 else 2 }
         val pages = all.chunked(A_PAGE)
         var shown = 0
-        shared.open(player, ClickMenu(player.server, fuelTitle(shared.builds.title(building)), colony.owner) {
+        shared.open(player, ClickMenu(player.server, fuelTitle(shared.builds.title(building)), colony) {
             val now = there(colony)
             val head = state(building) + "Coal burns first, then charcoal, then what burns shortest.".inLines() + "Of all else, workers burn only what nobody needs.".inLines()
             listOf(MenuEntry(picture(Material.FURNACE, TITLE, head))) + pages[shown].map { entry(building, it, now) } + turnPage(shown, pages.size) { shown = it }
@@ -78,7 +79,7 @@ internal class FuelPage(private val shared: Shared, private val fuels: Fuels) {
 
     /** To what the picture has offered, whatever has been clicked since. */
     private fun set(player: Player, building: Building, fuel: Fuel, burns: Burns) {
-        val colony = shared.colonies.ownedBy(player.uniqueId)?.takeIf { it.id == building.colony } ?: return player.refuse("This is no longer your colony.")
+        val colony = shared.colonies.where(player.uniqueId, Right.MANAGE, building.colony) ?: return player.refuse("This is no longer your colony.")
         if (shared.colonies.buildingsOf(colony).none { it.id == building.id }) return player.refuse("This building is no longer there.")
         fuels.set(building, fuel, burns) { result ->
             if (result == StoreResult.SWITCHED_OFF) player.refuse(SWITCHED_OFF)

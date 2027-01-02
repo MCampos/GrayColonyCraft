@@ -1,15 +1,15 @@
 package graycolonycraft.feature
 
+import graycolonycraft.board.BoardFeature
 import graycolonycraft.border.BorderFeature
 import graycolonycraft.border.LandNewsFeature
-import graycolonycraft.board.BoardFeature
 import graycolonycraft.building.Blueprint
 import graycolonycraft.building.BuilderFeature
 import graycolonycraft.building.Job
 import graycolonycraft.building.Styles
 import graycolonycraft.building.Workplace
-import graycolonycraft.cook.CookFeature
 import graycolonycraft.composter.ComposterFeature
+import graycolonycraft.cook.CookFeature
 import graycolonycraft.courier.CourierFeature
 import graycolonycraft.craft.SawmillFeature
 import graycolonycraft.craft.StonemasonFeature
@@ -17,6 +17,7 @@ import graycolonycraft.crusher.CrusherFeature
 import graycolonycraft.farm.FarmFeature
 import graycolonycraft.fisher.FisherFeature
 import graycolonycraft.food.FoodFeature
+import graycolonycraft.friends.FriendsFeature
 import graycolonycraft.growth.GrowthFeature
 import graycolonycraft.guard.GuardFeature
 import graycolonycraft.herd.HerdFeature
@@ -31,6 +32,8 @@ import graycolonycraft.placing.StyleFeature
 import graycolonycraft.postbox.PostboxFeature
 import graycolonycraft.repair.RepairFeature
 import graycolonycraft.request.RequestFeature
+import graycolonycraft.road.RoadFeature
+import graycolonycraft.school.SchoolFeature
 import graycolonycraft.skill.SkillFeature
 import graycolonycraft.smelt.SmeltFeature
 import graycolonycraft.smith.SmithFeature
@@ -44,9 +47,9 @@ internal object Features {
         BuilderFeature, LumberFeature, WarehouseFeature, HomeFeature, FarmFeature, FoodFeature, MineFeature, UpgradeFeature, RequestFeature,
         GrowthFeature, LifeFeature, ShelterFeature, StyleFeature,
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
-        RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, ComposterFeature, HerdFeature, WorkFeature,
+        RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, ComposterFeature, SchoolFeature, HerdFeature, WorkFeature,
         SkillFeature,
-        HutSignFeature, LandNewsFeature, MoveFeature, PostboxFeature,
+        HutSignFeature, FriendsFeature, LandNewsFeature, MoveFeature, PostboxFeature, RoadFeature,
     )
 
     var all: List<Feature> = emptyList()

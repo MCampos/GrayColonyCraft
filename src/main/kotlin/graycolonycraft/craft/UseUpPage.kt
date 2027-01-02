@@ -1,6 +1,7 @@
 package graycolonycraft.craft
 
 import graycolonycraft.building.Building
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
@@ -45,7 +46,7 @@ internal abstract class UseUpPage(private val shared: Shared, private val useUp:
 
     protected fun open(player: Player, hut: Building) {
         val colony = shared.builds.colonyOf(hut)
-        shared.open(player, ClickMenu(player.server, useUpTitle(shared.builds.title(hut)), colony.owner) {
+        shared.open(player, ClickMenu(player.server, useUpTitle(shared.builds.title(hut)), colony) {
             listOf(head(hut), switch(hut), number(hut)) + STEPS.map { change(hut, it) } + more(hut)
         })
     }
@@ -72,7 +73,7 @@ internal abstract class UseUpPage(private val shared: Shared, private val useUp:
 
     /** To what the picture has offered, whatever has been clicked since. It counts at once: the page that is drawn next shows it. Null: as at first. */
     protected fun set(player: Player, hut: Building, name: String, value: Int?) {
-        val colony = colonies.ownedBy(player.uniqueId)?.takeIf { it.id == hut.colony } ?: return player.refuse("This is no longer your colony.")
+        val colony = colonies.where(player.uniqueId, Right.MANAGE, hut.colony) ?: return player.refuse("This is no longer your colony.")
         val now = colonies.buildingsOf(colony).find { it.id == hut.id } ?: return player.refuse("This building is no longer there.")
         colonies.setIn(now, name, value) { result ->
             if (result == StoreResult.SWITCHED_OFF) player.refuse(SWITCHED_OFF)

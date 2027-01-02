@@ -196,6 +196,8 @@ internal class Surveyor(
     private val blueprint: Blueprint,
     private val others: List<Building>,
     private val claim: Claim,
+    /** A road of the colony: it gives way, and its blocks come back. */
+    private val isRoad: (Block) -> Boolean = { false },
 ) {
     val work = Groundwork()
     private val floor = site.corner.y
@@ -277,6 +279,10 @@ internal class Surveyor(
         // The upper half goes with the lower one, and only that one drops.
         if (isUpper && lower.type == block.type) return take(lower)
         if (block.at() in work.clear) return null
+        if (isRoad(block)) {
+            work.clear[block.at()] = Taken(block.type, yours = false)
+            return takeCarried(block)
+        }
         val tree = treeOf(block)
         if (tree != null) {
             tree.filter { it == block || it.at() in box || claim.containsBlock(site.world, it.x, it.z) && otherAt(it.x, it.z) == null }

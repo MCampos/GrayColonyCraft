@@ -178,7 +178,7 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         if (!hasTold) {
             val what = if (untaught.isEmpty()) "." else ". The colony needs: ${untaught.inWords()}."
             val why = if (knowsNothing) "The ${at.title} in the $title does not know any recipes yet$what" else "Nobody has taught the $title what the colony needs: ${untaught.inWords()}."
-            owner.sendMessage(text("$why You can teach recipes at the sign beside the door or at the Town Hall, under \"$title: recipes\" or under \"Requests\".", NamedTextColor.YELLOW))
+            at.says(text("$why You can teach recipes at the sign beside the door or at the Town Hall, under \"$title: recipes\" or under \"Requests\".", NamedTextColor.YELLOW))
             hasTold = true
         }
         waits(if (untaught.isEmpty()) "no recipes have been taught yet" else "these recipes have not been taught yet: ${untaught.inWords()}", brief = "needs recipes")

@@ -1,14 +1,19 @@
 package graycolonycraft.colony
 
+import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Cell
 import graycolonycraft.building.Job
+import graycolonycraft.building.Site
 import graycolonycraft.building.Styles
 import graycolonycraft.building.changedOver
 import graycolonycraft.building.posts
 import graycolonycraft.feature.Features
+import graycolonycraft.guard.GuardFeature
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.road.RoadList
 import graycolonycraft.skill.Learning
 import graycolonycraft.skill.Skills
 import graycolonycraft.skill.skillsFor
@@ -17,9 +22,11 @@ import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -82,11 +89,23 @@ class ColonyService(
 
     private val playerSettings = Settled(storage.loadPlayerSettings())
 
+    /** Who may do what in which colony. */
+    val friends = Friends(storage, ::write)
+
+    /** The roads of all colonies. */
+    val roads = RoadList(storage, logger, ::write)
+
     /** By the id of the building, the oldest first. */
     private val orders = storage.loadOrders().mapValuesTo(HashMap()) { (_, all) -> all.map { Open(it.id, it.item, it.left) }.toMutableList() }
 
     /** An order as it is now. [cancels] are on their way to the storage, and while there is one nobody brings any more. */
-    private class Open(val id: UUID, val item: String, var left: Int, var cancels: Int = 0)
+    private class Open(val id: UUID, val item: String, var left: Int, var cancels: Int = 0) {
+        /** What the storage has instead of [left]: never less, see [brought]. */
+        var stored = left
+
+        /** In ticks: when [left] has changed, or storing it was tried. */
+        var changedAt = 0
+    }
 
     /** What the owner has switched and is on its way to the storage, the oldest first: the id of the building, and whether it is on. */
     private val switches = mutableListOf<Pair<UUID, Boolean>>()
@@ -165,15 +184,18 @@ class ColonyService(
         begun = true
     }
 
-    /** Hears of a colony whose Town Hall has just been finished, when the land has the size that it gets by that. */
-    internal var landSettled: (Colony) -> Unit = {}
+    /**
+     * Hears of a colony whose Town Hall or one of whose towers has just been finished, when the land has the size that it gets by that. First the colony as it was
+     * before, and then whether it was the Town Hall.
+     */
+    internal var landSettled: (Colony, Boolean) -> Unit = { _, _ -> }
 
     init {
-        // Also colonies from before land could grow, and those whose land could not be stored the last time. The oldest first.
+        // Also colonies from before land could grow or towers won any, and those whose land could not be stored the last time. The oldest first.
         for (colony in colonies.all()) {
             if (!mayGrow(colony)) continue
             try {
-                hasGrown(colony, storage.grow(colony.id, hallLevelOf(colony)))
+                hasGrown(storage.grow(colony.id, hallLevelOf(colony), towersOf(colony)))
             } catch (e: PassingStorageException) {
                 logger.log(Level.SEVERE, "How large the land of the colony ${colony.id} is could not be stored. The next start tries it again", e)
             }
@@ -187,25 +209,48 @@ class ColonyService(
     /** Whose land keeps that of [colony] from being as large as its Town Hall allows, or null. */
     fun inTheWayOf(colony: Colony): Colony? = now(colony).let { if (it.level < hallLevelOf(it)) colonies.inTheWay(it, it.level + 1) else null }
 
-    private fun mayGrow(colony: Colony) = colonies.levelFor(colony, hallLevelOf(colony)) > colony.level
+    /** What the finished towers of [colony] add to its land, each at the level that it has reached. */
+    private fun towersOf(colony: Colony): List<TowerLand> = buildings
+        .filter { it.colony == colony.id && it.type == GuardFeature.TYPE && it.isInUse && it.corner.world == colony.centre.world }
+        .mapNotNull { tower -> tower.design?.let { landOf(tower.site, it, tower.workingLevel) } }
 
-    private fun hasGrown(colony: Colony, level: Int) {
-        val now = now(colony)
-        if (level <= now.level) return
-        colonies.replace(now.copy(level = level))
-        logger.info("The land of the colony ${colony.id} has grown to ${colony.claimAt(level).run { "$blocks x $blocks" }} blocks")
+    private fun landOf(site: Site, design: Blueprint, level: Int): TowerLand {
+        val (one, two) = site.at(Cell(0, 0, 0)) to site.at(Cell(design.width - 1, 0, design.depth - 1))
+        return TowerLand.around(minOf(one.x, two.x)..maxOf(one.x, two.x), minOf(one.z, two.z)..maxOf(one.z, two.z), level)
     }
 
-    /** The land gets the size that the Town Hall allows now. It counts when it is stored: until then a neighbour may be the first. */
-    private fun grow(colony: Colony) {
-        val hall = hallLevelOf(colony)
-        var level = colony.level
-        write("How large the land of the colony ${colony.id} is", { level = storage.grow(colony.id, hall) }) { result ->
+    /** How many chunks [colony] would win by a tower of this [design] at [site], with its neighbours and its square as they are now. */
+    internal fun landByTower(colony: Colony, site: Site, design: Blueprint): Int {
+        val now = now(colony)
+        val hall = hallLevelOf(now)
+        fun with(towers: List<TowerLand>) = colonies.grown(now, hall, towers).won.chunks.size
+        return towersOf(now).let { with(it + landOf(site, design, design.level)) - with(it) }
+    }
+
+    private fun mayGrow(colony: Colony) = colonies.grown(colony, hallLevelOf(colony), towersOf(colony)) != colony
+
+    private fun hasGrown(larger: Colony) {
+        val now = now(larger)
+        colonies.replace(now.copy(level = maxOf(now.level, larger.level), won = now.won + larger.won.chunks))
+        val claim = now(larger).claim
+        if (claim != now.claim) logger.info("The land of the colony ${now.id} has grown to ${claim.blocks} x ${claim.blocks} blocks and ${claim.outer.size} chunks around that")
+    }
+
+    /** The land gets the size that the Town Hall and the towers allow now. It counts when it is stored: until then a neighbour may be the first. */
+    private fun grow(colony: Colony, byHall: Boolean) {
+        val (hall, towers) = hallLevelOf(colony) to towersOf(colony)
+        var larger = colony
+        write("How large the land of the colony ${colony.id} is", { larger = storage.grow(colony.id, hall, towers) }) { result ->
             // When it is not stored the next start tries it again.
             if (result != StoreResult.STORED) return@write
-            hasGrown(colony, level)
-            landSettled(now(colony))
+            val before = now(colony)
+            hasGrown(larger)
+            landSettled(before, byHall)
         }
+    }
+
+    private fun growByTower(building: Building) {
+        if (building.type == GuardFeature.TYPE) colonyOf(building)?.takeIf(::mayGrow)?.let { grow(it, byHall = false) }
     }
 
     /** Everybody but those who [have] some gets skills. [hadWork] is what the storage says of that, by the id of the colonist. */
@@ -411,6 +456,12 @@ class ColonyService(
     fun all(): List<Colony> = colonies.all()
 
     fun ownedBy(owner: UUID): Colony? = colonies.ownedBy(owner)
+
+    /** The colony with this [id] as it is now, when the [player] may do this there. Else null. */
+    fun where(player: UUID, right: Right, id: UUID): Colony? = colonies.find(id)?.takeIf { friends.may(player, right, it) }
+
+    /** The colony that a [player] means who is [at] this block: the one whose land it is, when he may do this there, else his own. */
+    fun meantBy(player: UUID, right: Right, at: BlockPosition): Colony? = at(at.world, at.x, at.z)?.takeIf { friends.may(player, right, it) } ?: ownedBy(player)
 
     /** The colony whose claim holds the block, at any height. */
     fun at(world: String, x: Int, z: Int): Colony? = colonies.at(world, x, z)
@@ -624,17 +675,65 @@ class ColonyService(
     }
 
     /**
-     * [number] pieces of [order] lie in [building] now and are no longer to come; with the last one the order is gone. That counts at once and stays so until
-     * the server stops, also when it cannot be stored: nobody brings the same twice. Nothing when the order is gone already.
+     * [number] pieces of [order] lie in [building] since the tick [now] and are no longer to come. That counts at once and stays so until the server stops, also
+     * when it cannot be stored: nobody brings the same twice. Nothing when the order is gone already.
+     *
+     * It is stored only by [storeBrought], when the pieces are on the disk too: after a crash they may not be there, and then they are still to come. Until
+     * then the caller keeps what is [leftIn] the building in the same place as the pieces.
      */
-    fun brought(building: Building, order: PostOrder, number: Int) {
+    fun brought(building: Building, order: PostOrder, number: Int, now: Int) {
         require(number > 0) { "$number of ${order.item}" }
         val open = openOf(building, order)?.takeIf { it.left > 0 } ?: return
         open.left = maxOf(0, open.left - number)
-        // The whole number and not the difference, so that the next time makes good what could not be stored this time.
-        val left = open.left
-        write("What was brought of the order ${order.id} to the ${building.type} ${building.id}", { storage.leave(order.id, left) }) { result ->
-            if (left == 0 && result == StoreResult.STORED) close(building, order)
+        open.changedAt = now
+    }
+
+    /** What is still to come of each order for [building], by its id. Also of those of which all has come, until that is stored. */
+    internal fun leftIn(building: Building): Map<UUID, Int> = orders[building.id].orEmpty().associate { it.id to it.left }
+
+    /**
+     * Stores what was [brought] to the buildings that are [there] and has not changed for [ticks]: by now it is on the disk. With its last piece an order is gone.
+     * What cannot be stored is tried again as long after that. The answer is how many writes that takes; each calls [done] on the storage thread when it is stored.
+     */
+    internal fun storeBrought(now: Int, ticks: Int, done: () -> Unit = {}, there: (Building) -> Boolean): Int {
+        var writes = 0
+        for (building in buildings.filter { it.id in orders && there(it) }) {
+            val some = orders.getValue(building.id).filter { it.left != it.stored && now - it.changedAt >= ticks }.onEach { it.changedAt = now }.associateWith { it.left }
+            if (some.isEmpty()) continue
+            writes++
+            write("What was brought to the ${building.type} ${building.id}", { some.forEach { (open, left) -> storage.leave(open.id, left) }; done() }) { result ->
+                if (result != StoreResult.STORED) return@write
+                some.forEach { (open, left) -> open.stored = left }
+                orders[building.id]?.removeAll { it.left == 0 && it.stored == 0 }
+            }
+        }
+        return writes
+    }
+
+    /** As [storeBrought], all of it, and waits until it is stored, for [limit] at most. False: it is not, or nobody knows. */
+    internal fun hasStoredBrought(now: Int, limit: Duration = Duration.ofSeconds(10), there: (Building) -> Boolean): Boolean {
+        val stored = AtomicInteger()
+        val writes = storeBrought(now, 0, { stored.incrementAndGet() }, there)
+        if (writes == 0) return true
+        if (storageThread.isShutdown) return false
+        val end = CountDownLatch(1)
+        storageThread.execute(end::countDown)
+        return end.await(limit.toMillis(), TimeUnit.MILLISECONDS) && stored.get() == writes
+    }
+
+    /**
+     * After a crash: [building] is as it was when this was [left] of its orders, by their ids. One that is not in there had got nothing since it was stored the
+     * last time. Of what had come, [gone] was taken out again, by the items.
+     */
+    internal fun isAsItWas(building: Building, left: Map<UUID, Int>, gone: Map<String, Int>, now: Int) {
+        val rest = HashMap(gone)
+        // The newest first: it was filled last.
+        for (open in orders[building.id].orEmpty().reversed()) {
+            val before = minOf(left[open.id] ?: open.stored, open.stored)
+            val again = minOf(rest[open.item] ?: 0, open.stored - before)
+            rest.merge(open.item, -again, Int::plus)
+            open.left = before + again
+            open.changedAt = now
         }
     }
 
@@ -707,6 +806,7 @@ class ColonyService(
                 val (moved, left) = old.changedOver(new, at)
                 buildings.replaceAll { if (it.id == moved.id) moved else if (it.id == left.id) left else it }
                 colonyOf(moved)?.let(::giveJobs)
+                growByTower(moved)
             } else if (result == StoreResult.FAILED) {
                 // It may be finished only in memory, because storing that has failed. Everything that was written before has been answered by now.
                 buildings.filter { it.id in ids && it.state == BuildingState.FINISHED }.forEach(::storeFinished)
@@ -727,12 +827,15 @@ class ColonyService(
         }
     }
 
-    /** It is finished at once, but only in memory: until [storeFinished] the next start still has it unfinished. */
+    /**
+     * It is finished at once, but only in memory: until [storeFinished], which waits minutes for the blocks to be on the disk, the next start still has it
+     * unfinished. Its land does not wait for that, for a Town Hall as for a tower: all of its blocks stood, and after a crash the work goes on.
+     */
     fun finish(building: Building) {
         buildings.replaceAll { if (it.id == building.id) building.copy(state = BuildingState.FINISHED) else it }
         val colony = colonyOf(building) ?: return
         giveJobs(colony)
-        if (building.type == Blueprints.TOWN_HALL.name && hallLevelOf(colony) > colony.level) grow(colony)
+        if (building.type == Blueprints.TOWN_HALL.name && hallLevelOf(colony) > colony.level) grow(colony, byHall = true) else growByTower(building)
     }
 
     /** For a building that was given to [finish]. If it cannot be stored, the log says so. */

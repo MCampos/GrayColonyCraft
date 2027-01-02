@@ -7,12 +7,14 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
+import graycolonycraft.command.refuse
+import graycolonycraft.cook.COOKHOUSE
 import graycolonycraft.courier.CourierFeature
 import graycolonycraft.feature.Features
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Shared
 import graycolonycraft.fisher.FisherFeature
-import graycolonycraft.cook.COOKHOUSE
 import graycolonycraft.guard.GuardFeature
 import graycolonycraft.home.HomeFeature
 import graycolonycraft.mine.workingLevel
@@ -20,7 +22,6 @@ import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
-import graycolonycraft.command.refuse
 import graycolonycraft.warehouse.WAREHOUSE
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -85,9 +86,9 @@ internal class MovePages(private val shared: Shared, private val raises: Raises)
     fun menu(colony: Colony): List<MenuEntry> {
         if (all(colony).isEmpty()) return emptyList()
         val lines = "Shows each building that can stand somewhere else, and what that costs.".inLines()
-        return listOf(MenuEntry(picture(Material.ENDER_PEARL, "Move a building", lines)) { player ->
+        return listOf(MenuEntry(picture(Material.ENDER_PEARL, "Move a building", lines), Right.BUILD) { player ->
             val choice = Choice()
-            shared.open(player, ClickMenu(server, "Move a building", colony.owner) {
+            shared.open(player, ClickMenu(server, "Move a building", colony) {
                 all(colony).map { entry(colony, it, choice, builds.title(it)) } + all(colony).mapNotNull { raises.entry(it, "${builds.title(it)}: ") }
             })
         })
@@ -98,9 +99,9 @@ internal class MovePages(private val shared: Shared, private val raises: Raises)
         val colony = builds.colonyOf(building)
         whyItStays(building.type)?.let { return listOf(MenuEntry(picture(Material.ENDER_PEARL, NAME, it.inLines()))) }
         val about = colonies.otherPlaceOf(building)?.let { progressOf(it) } ?: "Shows what happens then, and what it costs."
-        return listOfNotNull(MenuEntry(picture(Material.ENDER_PEARL, NAME, about.inLines())) { player ->
+        return listOfNotNull(MenuEntry(picture(Material.ENDER_PEARL, NAME, about.inLines()), Right.BUILD) { player ->
             val choice = Choice()
-            shared.open(player, ClickMenu(server, NAME, colony.owner) { listOfNotNull(now(colony, building.id)?.let { entry(colony, it, choice, builds.title(it)) }) })
+            shared.open(player, ClickMenu(server, NAME, colony) { listOfNotNull(now(colony, building.id)?.let { entry(colony, it, choice, builds.title(it)) }) })
         }, raises.entry(building))
     }
 
@@ -131,7 +132,7 @@ internal class MovePages(private val shared: Shared, private val raises: Raises)
         val gain = Blueprints.of(building.type, 1, building.style)?.let { offer(building, it) }
         val lines = QUESTION.flatMap { it.inLines() } + gain?.lines.orEmpty().flatMap { it.inLines() } + costs(building) +
             (if (isChosen) line("Click again to choose the new place.", NamedTextColor.GREEN) else line("Click to move it.", NamedTextColor.YELLOW))
-        return MenuEntry(picture(icon, name, lines)) { player ->
+        return MenuEntry(picture(icon, name, lines), Right.BUILD) { player ->
             confirmed(choice, building.id) {
                 val moving = now(colony, building.id) ?: return@confirmed player.refuse("The $name is no longer there.")
                 builds.whyNotMove(moving)?.let { return@confirmed player.refuse(it) }
@@ -149,7 +150,7 @@ internal class MovePages(private val shared: Shared, private val raises: Raises)
         val offer = if (isGoing) "leave what is left there as ordinary blocks" else "call the move off. What stands at the new place is taken down then"
         val isChosen = choice.what == other
         val last = if (isChosen) line("Click again to do it.", NamedTextColor.GREEN) else line("You can end that.", NamedTextColor.YELLOW)
-        return MenuEntry(picture(icon, name, progressOf(other).inLines() + "Click to $offer.".inLines() + last)) { player ->
+        return MenuEntry(picture(icon, name, progressOf(other).inLines() + "Click to $offer.".inLines() + last), Right.BUILD) { player ->
             confirmed(choice, other) { builds.callOff(colonies.otherPlaceOf(building)?.takeIf { it.id == other.id } ?: other)?.let(player::refuse) }
         }
     }
@@ -172,8 +173,7 @@ internal class MovePages(private val shared: Shared, private val raises: Raises)
 
     override fun pickedBy(player: Player): Building? {
         val its = picked[player.uniqueId] ?: return null
-        val colony = colonies.ownedBy(player.uniqueId)
-        val building = colony?.let { now(it, its.building) }
+        val building = colonies.all().filter { colonies.friends.may(player.uniqueId, Right.BUILD, it) }.firstNotNullOfOrNull { now(it, its.building) }
         if (building == null || server.currentTick > its.until) {
             picked -= player.uniqueId
             return null

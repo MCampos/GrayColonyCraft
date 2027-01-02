@@ -11,6 +11,7 @@ import graycolonycraft.command.STEP
 import graycolonycraft.command.STEPS
 import graycolonycraft.storage.SqliteColonyStorage
 import org.bukkit.Material
+import graycolonycraft.guard.GuardFeature
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -93,5 +94,30 @@ class LandNewsTest : HutTest() {
         drain()
         tick(STEP * (STEPS + 1))
         assertTrue("Your hut is finished." in drain())
+    }
+
+    private fun tower(x: Int, level: Int) = SqliteColonyStorage(file).use {
+        val id = it.loadAll().first { one -> one.owner == player.uniqueId }.id
+        it.add(Building(UUID.randomUUID(), id, GuardFeature.TYPE, level, BlockPosition(world.key.toString(), x, 70, -20), Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH))
+    }
+
+    @Test
+    fun `what towers have won is told once and info names it`() {
+        found()
+        restart { tower(180, 1) }
+        // The tower stands in the last chunks of the square, two along z.
+        val first = colony.won.chunks.size
+        assertTrue(first in 3..4)
+        assertEquals(listOf("Your Guard Towers have added $first squares of 16 x 16 blocks to the land of your colony."), aboutLand())
+        assertEquals("Claim: 176 x 176 blocks and $first squares of 16 x 16 blocks around it. With the Town Hall at level 2: 208 x 208 blocks", claim())
+        restart()
+        assertEquals(emptyList<String>(), aboutLand())
+        // The square grows over all of it: then only that is told.
+        addHall(2)
+        assertEquals(0, colony.claim.outer.size - colony.won.chunks.size + first)
+        val told = aboutLand()
+        assertTrue(told.first().startsWith("The land of your colony has grown to 208 x 208 blocks"), "$told")
+        restart()
+        assertEquals(emptyList<String>(), aboutLand())
     }
 }

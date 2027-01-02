@@ -48,7 +48,7 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
             (if (untaught.isEmpty()) emptyList() else "Needed, but not taught: ${untaught.inWords()}".inLines().map { it.color(NamedTextColor.RED) }) +
             line("Click to choose one", NamedTextColor.YELLOW)
         return MenuEntry(picture(trade.job.icon, title, lines)) { player ->
-            shared.open(player, ClickMenu(player.server, title, colony.owner) { demand.hutsOf(colony, trade).map { entry(colony, it) } })
+            shared.open(player, ClickMenu(player.server, title, colony) { demand.hutsOf(colony, trade).map { entry(colony, it) } })
         }
     }
 
@@ -67,7 +67,7 @@ internal class Lessons(private val shared: Shared, private val trade: Trade) {
         val all = trade.recipes.sortedBy { if (it in wanted) 0 else if (it.key in taught) 1 else 2 }
         val pages = all.chunked(A_PAGE)
         var shown = 0
-        shared.open(player, ClickMenu(player.server, recipesTitle(hut.title()), colony.owner) {
+        shared.open(player, ClickMenu(player.server, recipesTitle(hut.title()), colony) {
             val head = "Workers here only make what you have taught them, and only when somebody needs it. The next level has room for twice as many recipes.".inLines()
             val more = if (pages.size > 1) turnPage(shown, pages.size) { shown = it } else null
             listOf(MenuEntry(picture(trade.job.icon, "Taught: ${colonies.taughtIn(hut).size} of ${roomIn(now(hut) ?: hut)}", head))) +

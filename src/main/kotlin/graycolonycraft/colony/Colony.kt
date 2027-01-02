@@ -23,12 +23,13 @@ data class Colony(
     val createdAt: Instant,
     /** The id of the [graycolonycraft.building.Style] in which its owner is offered new buildings. Ask [ColonyService.styleOf]: this may be older. */
     val style: String = Blueprint.STYLE,
+    /** What its Guard Towers have added around the square. It stays when a tower goes, and when the square has grown over it. */
+    val won: WonLand = WonLand.NONE,
 ) {
-    val claim: Claim
-        get() = claimAt(level)
+    val claim: Claim = claimAt(level)
 
-    /** Its land when it has the size of this [level]. */
-    fun claimAt(level: Int) = Claim(centre.world, centre.x shr 4, centre.z shr 4, Claim.radiusAt(level))
+    /** Its land when the square has the size of this [level]. */
+    fun claimAt(level: Int) = Claim(centre.world, centre.x shr 4, centre.z shr 4, Claim.radiusAt(level), won)
 }
 
 /** All blocks with x in [xs] and z in [zs]. */
@@ -42,22 +43,106 @@ internal data class Square(val xs: IntRange, val zs: IntRange) {
     private fun between(one: IntRange, other: IntRange) = max(other.first - one.last, one.first - other.last) - 1
 }
 
-/** The square of [side] x [side] chunks around the centre chunk, from the bottom of the world to its top. */
-data class Claim(val world: String, val chunkX: Int, val chunkZ: Int, val radius: Int = radiusAt(1)) {
+/** A chunk of a world that is known from elsewhere. */
+data class LandChunk(val x: Int, val z: Int) {
+    internal val beside: List<LandChunk> get() = listOf(LandChunk(x + 1, z), LandChunk(x - 1, z), LandChunk(x, z + 1), LandChunk(x, z - 1))
+}
+
+/** A set of chunks that does not change. Whether one is in it is asked for many blocks in every tick, so that makes no object and looks at a few numbers only. */
+class WonLand(chunks: Collection<LandChunk>) {
+    val chunks: Set<LandChunk> = chunks.toSet()
+    private val sorted = LongArray(this.chunks.size).also { keys -> this.chunks.forEachIndexed { i, it -> keys[i] = keyOf(it.x, it.z) } }.apply { sort() }
+
+    // Nearly everything that is asked for lies outside of these. Without any chunk nothing lies within them.
+    private val west = chunks.minOfOrNull { it.x } ?: 1
+    private val east = chunks.maxOfOrNull { it.x } ?: 0
+    private val north = chunks.minOfOrNull { it.z } ?: 1
+    private val south = chunks.maxOfOrNull { it.z } ?: 0
+
+    fun contains(x: Int, z: Int): Boolean = x in west..east && z in north..south && sorted.binarySearch(keyOf(x, z)) >= 0
+
+    operator fun plus(more: Collection<LandChunk>) = if (chunks.containsAll(more)) this else WonLand(chunks + more)
+
+    override fun equals(other: Any?) = other is WonLand && sorted.contentEquals(other.sorted)
+    override fun hashCode() = sorted.contentHashCode()
+    override fun toString() = "WonLand($chunks)"
+
+    companion object {
+        val NONE = WonLand(emptyList())
+
+        private fun keyOf(x: Int, z: Int) = (x.toLong() shl 32) or (z.toLong() and 0xffffffffL)
+    }
+}
+
+/** The chunks with x in [xs] and z in [zs]: what one tower adds to the land when nothing is in the way. */
+data class TowerLand(val xs: IntRange, val zs: IntRange) {
+    internal val chunks: List<LandChunk> get() = xs.flatMap { x -> zs.map { z -> LandChunk(x, z) } }
+
+    companion object {
+        /** So many chunks it reaches from those of the tower, at the levels 1 to 5. */
+        private val REACHES = listOf(1, 1, 2, 2, 3)
+
+        /** That of a tower at [level] whose walls stand on the blocks with x in [xs] and z in [zs]. */
+        fun around(xs: IntRange, zs: IntRange, level: Int): TowerLand {
+            val reach = REACHES[level.coerceIn(1, REACHES.size) - 1]
+            fun chunks(blocks: IntRange) = (blocks.first shr 4) - reach..(blocks.last shr 4) + reach
+            return TowerLand(chunks(xs), chunks(zs))
+        }
+    }
+}
+
+/**
+ * The land of a colony, from the bottom of the world to its top: the square of [side] x [side] chunks around the centre chunk, and what was [won] around it. So it
+ * can have gaps, and corners that point inwards: that two places are in it says nothing about those between them.
+ */
+data class Claim(val world: String, val chunkX: Int, val chunkZ: Int, val radius: Int = radiusAt(1), val won: WonLand = WonLand.NONE) {
     val side: Int get() = 2 * radius + 1
 
-    /** The length of an edge in blocks. */
+    /** The length of an edge of the square in blocks. */
     val blocks: Int get() = 16 * side
 
     internal val square: Square get() = Square(blocksOf(chunkX), blocksOf(chunkZ))
 
     private fun blocksOf(chunk: Int) = (chunk - radius shl 4)..(chunk + radius shl 4) + 15
 
-    fun containsBlock(world: String, x: Int, z: Int): Boolean =
-        world == this.world && abs((x shr 4) - chunkX) <= radius && abs((z shr 4) - chunkZ) <= radius
+    private fun isInSquare(x: Int, z: Int) = abs(x - chunkX) <= radius && abs(z - chunkZ) <= radius
 
-    fun overlaps(other: Claim): Boolean =
-        world == other.world && max(abs(chunkX - other.chunkX), abs(chunkZ - other.chunkZ)) <= radius + other.radius
+    /** What was won and is not in the square. */
+    val outer: List<LandChunk> get() = won.chunks.filter { !isInSquare(it.x, it.z) }
+
+    /** All of it, each chunk once. */
+    fun chunks(): List<LandChunk> =
+        (chunkX - radius..chunkX + radius).flatMap { x -> (chunkZ - radius..chunkZ + radius).map { z -> LandChunk(x, z) } } + outer
+
+    fun containsChunk(x: Int, z: Int): Boolean = isInSquare(x, z) || won.contains(x, z)
+
+    fun containsBlock(world: String, x: Int, z: Int): Boolean = containsChunk(x shr 4, z shr 4) && world == this.world
+
+    /** Whether every block with x in [xs] and z in [zs] is in it. */
+    fun containsAll(world: String, xs: IntRange, zs: IntRange): Boolean =
+        world == this.world && ((xs.first shr 4)..(xs.last shr 4)).all { x -> ((zs.first shr 4)..(zs.last shr 4)).all { z -> containsChunk(x, z) } }
+
+    fun overlaps(other: Claim): Boolean = world == other.world && (
+        max(abs(chunkX - other.chunkX), abs(chunkZ - other.chunkZ)) <= radius + other.radius ||
+            won.chunks.any { other.containsChunk(it.x, it.z) } || other.won.chunks.any { containsChunk(it.x, it.z) }
+        )
+
+    /** As [Square.distanceTo], from the nearest part of it. */
+    internal fun distanceTo(square: Square): Int = minOf(
+        this.square.distanceTo(square),
+        outer.minOfOrNull { Square((it.x shl 4)..(it.x shl 4) + 15, (it.z shl 4)..(it.z shl 4) + 15).distanceTo(square) } ?: Int.MAX_VALUE,
+    )
+
+    /** How many blocks of the straight line between two places of it, [x], [z] and [toX], [toZ], lie outside. */
+    internal fun outsideBetween(x: Int, z: Int, toX: Int, toZ: Int): Int {
+        // Two places in a square have only the square between them.
+        if (won === WonLand.NONE || isInSquare(x shr 4, z shr 4) && isInSquare(toX shr 4, toZ shr 4)) return 0
+        val steps = max(abs(toX - x), abs(toZ - z))
+        return (1..steps).count { i ->
+            val (atX, atZ) = x + (toX - x).toLong() * i / steps to z + (toZ - z).toLong() * i / steps
+            !containsChunk(atX.toInt() shr 4, atZ.toInt() shr 4)
+        }
+    }
 
     companion object {
         /** So many chunks it reaches from the centre chunk, at the levels 1 to 5. */
@@ -68,6 +153,9 @@ data class Claim(val world: String, val chunkX: Int, val chunkZ: Int, val radius
 
         /** A new colony needs so many blocks between its land and that of every other one. */
         const val APART = 200
+
+        /** So many chunks beyond the square towers can win at most. */
+        const val BEYOND = 3
 
         fun radiusAt(level: Int): Int = RADII[level.coerceIn(LEVELS) - 1]
     }

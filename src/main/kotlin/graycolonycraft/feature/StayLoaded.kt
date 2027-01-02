@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.Cell
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.runnersOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.World
@@ -74,20 +75,20 @@ internal class Stays(private val shared: Shared, private val lasts: Int = LASTS)
     }
 
     private fun look(colony: Colony) {
-        val owner = server.getPlayer(colony.owner)
+        val there = shared.colonies.runnersOf(colony, server)
         val world = server.worlds.find { it.key.toString() == colony.centre.world }
-        if (owner == null || world == null) return end(colony.id)
+        if (there.isEmpty() || world == null) return end(colony.id)
         // The world was unloaded and is there again.
         if (stays[colony.id]?.let { it.world !== world } == true) end(colony.id)
         val buildings = nearestFirst(shared.colonies.buildingsOf(colony)).map { it to chunksOf(it) }
         val now = server.currentTick
-        if (buildings.any { (_, chunks) -> chunks.any { isThere(owner, world, it) } }) stays.getOrPut(colony.id) { Stay(world, now) }.seen = now
+        if (buildings.any { (_, chunks) -> chunks.any { isThere(there, world, it) } }) stays.getOrPut(colony.id) { Stay(world, now) }.seen = now
         val stay = stays[colony.id] ?: return
         if (now - stay.seen >= lasts) {
             end(colony.id)
             shared.running.forEach { it.letGo(colony) }
             val message = "Nobody has been at ${colony.name} for a while, so it pauses now. It goes on where it was as soon as you are back."
-            return owner.sendMessage(text(message, NamedTextColor.YELLOW))
+            return there.forEach { it.sendMessage(text(message, NamedTextColor.YELLOW)) }
         }
         stay.buildings = buildings.map { (building, chunks) -> building to chunks.flatMap { it.around(1) }.toSet() }
         // Land may have been made since.
@@ -95,8 +96,8 @@ internal class Stays(private val shared: Shared, private val lasts: Int = LASTS)
         hold(colony.id, stay)
     }
 
-    /** The server has this chunk loaded because of the [owner]. What is only held here does not count: a player is sent what is near him. */
-    private fun isThere(owner: Player, world: World, chunk: Spot) = world.getPlayersSeeingChunk(chunk.x, chunk.z).any { it.uniqueId == owner.uniqueId }
+    /** The server has this chunk loaded because of the owner or an officer: one of [those]. What is only held here does not count: a player is sent what is near him. */
+    private fun isThere(those: List<Player>, world: World, chunk: Spot) = world.getPlayersSeeingChunk(chunk.x, chunk.z).any { seen -> those.any { it.uniqueId == seen.uniqueId } }
 
     private fun nearestFirst(buildings: List<Building>): List<Building> {
         val hall = buildings.find { it.type == Blueprints.TOWN_HALL.name }?.corner ?: return buildings
@@ -176,7 +177,7 @@ internal class Stays(private val shared: Shared, private val lasts: Int = LASTS)
         const val LOOKS_FOR_LAND = 60
 
         /**
-         * So many chunks at most for one colony. A colony of nine buildings needs about 50. The claim has 121 to 441, and a player has 441 around him at
+         * So many chunks at most for one colony. A colony of nine buildings needs about 50. The claim has 121 to 729, and a player has 441 around him at
          * the usual distance.
          */
         const val MOST = 80

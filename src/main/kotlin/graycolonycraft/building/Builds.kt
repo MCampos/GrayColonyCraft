@@ -5,10 +5,14 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.feature.Features
+import graycolonycraft.protection.OwnWork
 import graycolonycraft.repair.damageOf
 import graycolonycraft.repair.stepsLeft
 import graycolonycraft.repair.wordsOfOthers
+import graycolonycraft.road.Roadworks
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
@@ -80,12 +84,14 @@ class Builds internal constructor(
     /** Places that are taken down, or left as they are, with the ticks until that is on the disk. Only then the database forgets them. */
     private val leaving = mutableMapOf<Building, Long>()
 
+    internal val roadworks = Roadworks(plugin, colonies, this)
+
     /** The core that is taken away at this moment. */
     private var coreGoing: Block? = null
 
     /** By the id of the building. */
     private val jobs = mutableMapOf<UUID, BuildJob>()
-    private val missing: MissingCounts = MissingCounts(plugin.server, colonies, jobs, ::inTurn) { building, turn -> orders.waits(building, colonyOf(building), turn) }.also { plugin.server.pluginManager.registerEvents(it, plugin) }
+    private val missing: MissingCounts = MissingCounts(plugin.server, colonies, jobs, ::inTurn, { building, turn -> orders.waits(building, colonyOf(building), turn) }, { if (it.isRoad) roadworks.later(it) else emptyList() }).also { plugin.server.pluginManager.registerEvents(it, plugin) }
     private val watch = GroundWatch(::watchAgain, ::cameIn).also { plugin.server.pluginManager.registerEvents(it, plugin) }
 
     init {
@@ -127,7 +133,7 @@ class Builds internal constructor(
     private fun postAt(site: Site): BuildPost? {
         asked?.let { return it }
         val colony = site.corner.run { colonies.at(site.world, x, z) } ?: return null
-        val building = colonies.buildingsOf(colony).find { it.corner == site.corner }
+        val building = colonies.buildingsOf(colony).find { it.corner == site.corner } ?: roadworks.inTurn(colony).find { it.corner == site.corner }
         return building?.let { orders.holderOf(it, colony) } ?: orders.postsOf(colony).find { it.hut != null && it.hut.id == building?.id } ?: orders.manned(colony).first()
     }
 
@@ -197,11 +203,11 @@ class Builds internal constructor(
      * given up. Only a Builder's Hut that is not in use yet goes before all others, because it pays for them. Last what this version does not know.
      */
     internal fun inTurn(colony: Colony): List<Building> =
-        colonies.buildingsOf(colony).filter(::isUnfinished).sortedWith(compareBy<Building>(::rankOf, Building::orderedAt))
+        (colonies.buildingsOf(colony).filter(::isUnfinished) + roadworks.inTurn(colony)).sortedWith(compareBy<Building>(::rankOf, Building::orderedAt))
 
-    private fun rankOf(building: Building) = if (isFirstHut(building)) 0 else if (building.type in Features.designs) 1 else 2
+    private fun rankOf(building: Building) = if (isFirstHut(building)) 0 else if (building.isRoad || building.type in Features.designs) 1 else 2
 
-    private var lastOrder: Instant = colonies.all().flatMap(colonies::buildingsOf).maxOfOrNull { it.orderedAt } ?: Instant.EPOCH
+    private var lastOrder: Instant = colonies.all().flatMap { colony -> colonies.buildingsOf(colony).map { it.orderedAt } + colonies.roads.of(colony).map { it.orderedAt } }.maxOrNull() ?: Instant.EPOCH
 
     /** When an order counts as given that is given now: after all others, also when two come at once or somebody has set the clock back. */
     internal fun timeOfOrder(): Instant =
@@ -236,7 +242,8 @@ class Builds internal constructor(
     /** The unfinished buildings of [colony] and how far they are: first those that a builder is at, then the others in the order in which one takes them. */
     internal fun progress(colony: Colony): List<Progress> = orders.of(colony).map { (building, post) ->
         val job = jobs[building.id]
-        Progress(building, job?.done, job?.blueprint?.steps?.size, job?.waiting ?: idle[building.id], job?.lacks, job?.needsOwner ?: (building.id in idle), job?.doing, post)
+        val (done, all) = if (building.isRoad) roadworks.progress(building, job) else job?.done to job?.blueprint?.steps?.size
+        Progress(building, done, all, job?.waiting ?: idle[building.id], job?.lacks, job?.needsOwner ?: (building.id in idle), job?.doing, post)
     }
 
     /** What the builder of [post] does while he builds nothing: he brings back what is left. Null: he does nothing. */
@@ -267,12 +274,18 @@ class Builds internal constructor(
         }
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(::storeWritten), 1, 1)
         plugin.server.scheduler.runTaskTimer(plugin, Runnable(missing::tick), 1, 1)
-        plugin.server.scheduler.runTaskTimer(plugin, Runnable { colonies.all().forEach(orders::look) }, 1, LOOK_TICKS)
+        plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+            colonies.all().forEach {
+                roadworks.look(it)
+                orders.look(it)
+            }
+        }, 1, LOOK_TICKS)
         loads.start()
     }
 
     private fun storeWritten() {
         forgetLeft()
+        roadworks.tick()
         if (unwritten.isEmpty()) return
         // Each tick is looked at: while saving is off or the world is not loaded the server writes nothing, so that does not count.
         unwritten.replaceAll { building, ticks -> if (worldOf(building)?.isAutoSave == true) ticks - 1 else ticks }
@@ -448,11 +461,26 @@ class Builds internal constructor(
     private fun resume(building: Building, colony: Colony) {
         val blueprint = building.blueprint
             ?: return leave(building, colony, "this version of the plugin does not know this type of building")
-        if (outsideClaim(building.site, blueprint, colony) != null) {
+        if (if (building.isRoad) !roadworks.isOnLand(building) else outsideClaim(building.site, blueprint, colony) != null) {
             return leave(building, colony, "its place is no longer inside your claim")
         }
         jobs[building.id] = newJob(building, colony, blueprint).also { it.start() }
         plugin.logger.info("${name(building, colony)} goes on")
+    }
+
+    /** The work at a road goes on at [building], which is the next part of it. With [stocked] the same builder comes from the part before. */
+    internal fun goOn(building: Building, stocked: Boolean) {
+        val colony = colonyOf(building)
+        idle.remove(building.id)
+        jobs.remove(building.id)?.stop()
+        if (!roadworks.isOnLand(building)) return leave(building, colony, "its place is no longer inside your claim")
+        jobs[building.id] = newJob(building, colony, building.own!!, stocked).also { it.start() }
+    }
+
+    /** Nobody works there any more. */
+    internal fun dropJob(id: UUID) {
+        jobs.remove(id)?.stop()
+        idle.remove(id)
     }
 
     private fun leave(building: Building, colony: Colony, reason: String) {
@@ -509,7 +537,7 @@ class Builds internal constructor(
         val job = newJob(building, colony, blueprint)
         job.prepare(owner.world)
         if (blueprint.core != null && moves == null) {
-            owner.world.putCoreDown(site, blueprint, owner)?.let {
+            OwnWork.of(colony.id) { owner.world.putCoreDown(site, blueprint, owner) }?.let {
                 job.stop()
                 Groundwork.forget(owner.world, building.id)
                 return refused(it)
@@ -554,7 +582,7 @@ class Builds internal constructor(
     internal fun putDown(owner: Player, colony: Colony, blueprint: Blueprint, site: Site, refused: (String) -> Unit, done: (Building) -> Unit) {
         require(blueprint.isOwnersBox) { blueprint.name }
         refusal(owner.world, site, blueprint, colony)?.let { return refused(it) }
-        owner.world.putCoreDown(site, blueprint, owner)?.let { return refused(it) }
+        OwnWork.of(colony.id) { owner.world.putCoreDown(site, blueprint, owner) }?.let { return refused(it) }
         // The player first, as for every building: after a crash he must not have the item as well. Then the block, before the database has the building: in between lie
         // only the two saves of this very tick, and a crash right there takes the item.
         owner.saveData()
@@ -668,27 +696,28 @@ class Builds internal constructor(
      * with its contents too: nothing moves between the world and a player, which the server saves at different times. The answer
      * is the reason when nothing can be cancelled, otherwise null.
      */
-    fun cancel(colony: Colony): String? = cancel(colony, null)
+    fun cancel(colony: Colony): String? = cancel(colony, null, colony.owner)
 
     /**
-     * When a builder may have gone to another building a moment ago, the owner has to say which one: [number] is that of the last list that he has read.
+     * When a builder may have gone to another building a moment ago, the player [by] has to say which one: [number] is that of the last list that he has read.
      * So nothing else is ever cancelled because a building was left or finished meanwhile. The answer is the list when it takes one.
      */
-    internal fun cancel(colony: Colony, number: Int?): String? {
+    internal fun cancel(colony: Colony, number: Int?, by: UUID): String? {
         // A new place that is finished but has not taken over is no order any more, and can still be given up.
         val ready = colonies.buildingsOf(colony).filter { it.replaces != null && it.state == BuildingState.FINISHED }.map { Order(it, null) }
         val all = (orders.of(colony) + ready).ifEmpty { return "Nothing is being built in your colony." }
         val building = if (number == null) {
-            if (all.size > 1 && !orders.isByTheList(colony)) return list(colony, all)
+            if (all.size > 1 && !orders.isByTheList(colony)) return list(colony, all, by)
             // One that is just being cancelled, or could not be, is at nobody's any more. It is still the first: nobody ends the next one by asking twice.
             inTurn(colony).firstOrNull() ?: all.first().building
         } else {
-            val shown = listed[colony.id] ?: return list(colony, all)
-            all.find { it.building.id == shown.getOrNull(number - 1) }?.building ?: return "There is no number $number any more, so nothing was cancelled. ${list(colony, all)}"
+            val shown = listed[colony.id to by] ?: return list(colony, all, by)
+            all.find { it.building.id == shown.getOrNull(number - 1) }?.building ?: return "There is no number $number any more, so nothing was cancelled. ${list(colony, all, by)}"
         }
+        if (building.isRoad) return roadworks.cancel(building, by)
         if (building.replaces != null) return callOff(building)
         if (building.isInUse) {
-            stayAsItIs(building, colony)
+            stayAsItIs(building, colony, by)
             orders.look(colony)
             return null
         }
@@ -707,33 +736,33 @@ class Builds internal constructor(
             if (result == StoreResult.STORED) {
                 idle.remove(building.id)
                 worldOf(building)?.let { Groundwork.forget(it, building.id) }
-                plugin.logger.info("${name(building, colony)} $stopped: its owner cancelled it")
+                plugin.logger.info("${name(building, colony)} $stopped: it was cancelled")
                 val back = Blueprints.all[building.type]?.let(::howToGetBack).orEmpty()
-                tell(colony, "Building the $title $stopped: you cancelled it.$rest$back", NamedTextColor.RED)
+                tell(colony, "Building the $title $stopped: it was cancelled.$rest$back", NamedTextColor.RED, by)
             } else if (result == StoreResult.SWITCHED_OFF) {
                 // Nobody knows whether it is in the database: the removal may have taken effect, or the order may not.
-                idle[building.id] = "you cancelled it, but the colony database cannot be used"
+                idle[building.id] = "it was cancelled, but the colony database cannot be used"
                 plugin.logger.warning("${name(building, colony)} $stopped, but may go on after the next start")
                 val message = "Building the $title $stopped, but the colony database cannot be used: it may go on after " +
                     "the next server restart. Please tell an administrator.$rest"
-                tell(colony, message, NamedTextColor.RED)
+                tell(colony, message, NamedTextColor.RED, by)
             } else {
-                idle[building.id] = "you cancelled it, but that could not be saved"
+                idle[building.id] = "it was cancelled, but that could not be saved"
                 plugin.logger.warning("${name(building, colony)} $stopped, but goes on after the next start")
                 val message = "Building the $title $stopped, but that could not be saved: it goes on after the next " +
                     "server restart. Cancel it again to end it for good.$rest"
-                tell(colony, message, NamedTextColor.RED)
+                tell(colony, message, NamedTextColor.RED, by)
             }
         }
         orders.look(colony)
         return null
     }
 
-    /** What the owner has read last, by the id of the colony: the ids of the buildings. */
-    private val listed = HashMap<UUID, List<UUID>>()
+    /** What a player has read last, by the ids of the colony and of him: the ids of the buildings. */
+    private val listed = HashMap<Pair<UUID, UUID>, List<UUID>>()
 
-    private fun list(colony: Colony, all: List<Order>): String {
-        listed[colony.id] = all.map { it.building.id }
+    private fun list(colony: Colony, all: List<Order>, by: UUID): String {
+        listed[colony.id to by] = all.map { it.building.id }
         val lines = all.mapIndexed { i, (building, post) -> "${i + 1}: ${title(building)}" + post?.worker?.let { " (${it.name} is there)" }.orEmpty() }
         return "Type /colony build cancel and the number of the building: ${lines.inOneList()}."
     }
@@ -743,20 +772,20 @@ class Builds internal constructor(
      * upgrade the database hears only when these are on the disk, see [unwritten]: until then the next start goes on with the work, so that no hole
      * stays. Of a repair it hears at once: a hole that a crash brings back is damage again, and the owner has ended the order.
      */
-    private fun stayAsItIs(building: Building, colony: Colony) {
+    private fun stayAsItIs(building: Building, colony: Colony, by: UUID) {
         jobs.remove(building.id)?.stop()
         idle.remove(building.id)
         val now = if (building.isUpgraded) building.copy(level = building.level - 1) else building
         if (building.isUpgraded) rememberHigher(building)
         colonies.finish(now)
         val (work, doing) = if (building.isUpgraded) "upgrade" to "Building" else "repair" to "Repairing"
-        plugin.logger.info("${name(building, colony)} stays at level ${now.level}: its owner cancelled the $work")
-        val message = "$doing the ${title(building)} stopped: you cancelled it. The blocks that are already placed stay there. It stays at level ${now.level}."
+        plugin.logger.info("${name(building, colony)} stays at level ${now.level}: the $work was cancelled")
+        val message = "$doing the ${title(building)} stopped: it was cancelled. The blocks that are already placed stay there. It stays at level ${now.level}."
         // Also for a repair, and before its answer: an order that comes in between takes it out, see [order], so nothing old is stored after that.
         unwritten[now] = ticksUntilWritten()
         fun tellIt() {
             val until = unwritten[now]?.let { " If the server stops in the next ${it / (20 * 60) + 1} minutes, the work goes on; then cancel it again." }
-            tell(colony, message + until.orEmpty(), NamedTextColor.RED)
+            tell(colony, message + until.orEmpty(), NamedTextColor.RED, by)
         }
         if (building.isUpgraded) return tellIt()
         colonies.replace(now.copy(state = BuildingState.FINISHED)) {
@@ -766,7 +795,7 @@ class Builds internal constructor(
     }
 
     /** A changed chunk is written when its last writing is one interval ago. Twice that, to be on the safe side. */
-    private fun ticksUntilWritten() = 2L * autosaveTicks() + QUEUE_TICKS
+    internal fun ticksUntilWritten() = 2L * autosaveTicks() + QUEUE_TICKS
 
     /** Where the block is that [building] began with. Null when it began with none, or nobody knows its type. */
     fun coreOf(building: Building): BlockPosition? =
@@ -816,8 +845,8 @@ class Builds internal constructor(
         val hut = withCore(block)?.takeIf(::isBuildersHut) ?: return null
         val colony = colonyOf(hut)
         val post = orders.postsOf(colony).find { it.hut?.id == hut.id }
-        if (post != null) orders.heldBy(post)?.takeIf { coreOf(it) != null }?.let { return it }
-        return inTurn(colony).find { it.id == hut.id || post != null && coreOf(it) != null }
+        if (post != null) orders.heldBy(post)?.takeIf { it.isPaid }?.let { return it }
+        return inTurn(colony).find { it.id == hut.id || post != null && it.isPaid }
     }
 
     fun colonyOf(building: Building): Colony = colonies.all().single { it.id == building.colony }
@@ -836,7 +865,7 @@ class Builds internal constructor(
     }
 
     private fun whyNobodyIsAt(building: Building, colony: Colony, turn: List<Building>): String {
-        val others = orders.of(colony, turn).filter { it.post != null && it.building.id != building.id }.map { "the ${title(it.building)}" }
+        val others = orders.of(colony, turn).filter { it.post != null && it.building.id != building.id }.map { named(it.building) }
         val now = if (others.size > 1) "the builders are building ${others.inOneList()}" else "the builder is building ${others.firstOrNull() ?: "something else"}"
         // In the order of the list he would not be there yet anyway.
         if (!orders.wasLeft(building) || orders.wasPassedOver(building) && turn.takeWhile { it.id != building.id }.any { orders.holderOf(it, colony) != null }) return "$now first"
@@ -849,7 +878,7 @@ class Builds internal constructor(
     private fun lacking(post: BuildPost, building: Building): Set<Material>? {
         val world = worldOf(building) ?: return null
         val blueprint = building.blueprint ?: return null
-        if (plugin.server.getPlayer(post.colony.owner) == null || !world.hasLoaded(building.site, blueprint)) return null
+        if (colonies.runnerOf(post.colony, plugin.server) == null || !world.hasLoaded(building.site, blueprint)) return null
         val store = when (val from = payerOf(world, building, post)) {
             is Supply.None -> return null
             is Supply.Free -> return emptySet()
@@ -866,7 +895,7 @@ class Builds internal constructor(
     /** All that [building] still needs, its dirt too. Null: its place is not loaded. */
     private fun neededAt(building: Building): Map<Material, Int>? {
         val world = worldOf(building) ?: return null
-        if (coreOf(building) == null || building.blueprint?.let { world.hasLoaded(building.site, it) } != true) return null
+        if (!building.isPaid || building.blueprint?.let { world.hasLoaded(building.site, it) } != true) return null
         val steps = stillMissing(world, building).byType
         val dirt = dirtFor(world, building)
         return if (dirt == 0) steps else steps + (Material.DIRT to dirt + (steps[Material.DIRT] ?: 0))
@@ -874,7 +903,7 @@ class Builds internal constructor(
 
     /** What pays for [building], which is in [world], when the builder of [post] is at it. It loads nothing but the chest of the building itself. */
     private fun payerOf(world: World, building: Building, post: BuildPost): Supply {
-        if (coreOf(building) == null) return Supply.Free
+        if (!building.isPaid) return Supply.Free
         if (isFirstHut(building) || building.id == post.hut?.id) return from(building, stores.of(world, building, name = "its chest")!!, building, post)
         val colony = colonyOf(building)
         val hut = post.hut ?: payingHut(colony) ?: return Supply.None(
@@ -900,10 +929,13 @@ class Builds internal constructor(
 
     fun title(building: Building): String = colonies.titleOf(building)
 
+    /** In the middle of a sentence: "the Sawmill", but "Road 2". */
+    internal fun named(building: Building): String = if (building.isRoad) title(building) else "the ${title(building)}"
+
     /** One line for the owner: what it is, where it stands and how far it is. */
     fun describe(building: Building): String {
         val place = middleOf(building)
-        return "${title(building)}, level ${building.level}, at ${place.x}, ${place.y}, ${place.z} in ${place.world}: ${state(building)}"
+        return "${title(building)}${if (building.isRoad) "" else ", level ${building.level}"}, at ${place.x}, ${place.y}, ${place.z} in ${place.world}: ${state(building)}"
     }
 
     private fun middleOf(building: Building) = building.design?.let(building.site::middle) ?: building.corner
@@ -942,14 +974,15 @@ class Builds internal constructor(
         loads.close()
     }
 
-    private fun newJob(building: Building, colony: Colony, blueprint: Blueprint) = BuildJob(
-        plugin, colony.owner, blueprint, building.site, { supplyOf(it, building) },
+    private fun newJob(building: Building, colony: Colony, blueprint: Blueprint, stocked: Boolean = false) = BuildJob(
+        plugin, Runs(colony.id, { colonies.runnerOf(colony, plugin.server) }, { colonies.tell(colony, plugin.server, it) }), blueprint, building.site, { supplyOf(it, building) },
         { world, site, design -> builderOf(world, site, design, orders.holderOf(building, colony) ?: orders.manned(colony).first()) },
         waits = { reason ->
             plugin.logger.info("${name(building, colony)} waits. The owner was told: $reason")
-            tell(colony, "The ${title(building)} waits: $reason. Work goes on by itself as soon as possible.", NamedTextColor.YELLOW)
+            tell(colony, "${named(building).replaceFirstChar(Char::uppercase)} waits: $reason. Work goes on by itself as soon as possible.", NamedTextColor.YELLOW)
         },
         finished = finished@{
+            if (building.isRoad) return@finished roadworks.stretchDone(building)
             if (building.state == BuildingState.TAKEN_DOWN) return@finished isTakenDown(building, colony)
             val job = jobs.remove(building.id)
             colonies.finish(building)
@@ -963,11 +996,13 @@ class Builds internal constructor(
             tell(colony, "Your ${title(building)} is ${if (isRepair) "repaired" else "finished$level"}.$rest", NamedTextColor.GREEN)
             orders.look(colony)
         },
-        old = if (building.isUpgraded) Blueprints.of(building.type, building.level - 1, building.style) else null,
+        old = if (building.isRoad) roadworks.stretchOf(building).old else if (building.isUpgraded) Blueprints.of(building.type, building.level - 1, building.style) else null,
         // A repair takes nothing away.
-        ground = if (building.state == BuildingState.UNDER_REPAIR || building.state == BuildingState.TAKEN_DOWN) null else GroundJob(building.id, building.site, blueprint, loads::keepTools),
+        ground = if (building.isRoad) GroundJob(building.id, building.site, blueprint, loads::keepTools, roadworks.bedOf(building)) else if (building.state == BuildingState.UNDER_REPAIR || building.state == BuildingState.TAKEN_DOWN) null else GroundJob(building.id, building.site, blueprint, loads::keepTools),
         isRepair = building.state == BuildingState.UNDER_REPAIR,
         down = if (building.state == BuildingState.TAKEN_DOWN) takingDown(building, blueprint) else null,
+        later = { if (building.isRoad) roadworks.later(building) else emptyList() },
+        stocked = stocked,
     )
 
     private fun isTakenDown(building: Building, colony: Colony) {
@@ -989,13 +1024,13 @@ class Builds internal constructor(
         return listOfNotNull(others, fell).joinToString("") { " $it" }
     }
 
-    private fun tell(colony: Colony, message: String, colour: NamedTextColor) {
-        plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, colour))
+    internal fun tell(colony: Colony, message: String, colour: NamedTextColor, also: UUID? = null) {
+        colonies.tell(colony, plugin.server, text(message, colour), also?.let(plugin.server::getPlayer))
     }
 
     private fun name(building: Building, colony: Colony) = building.corner.run {
         // It may have another name by now.
-        val now = colonies.ownedBy(colony.owner) ?: colony
+        val now = colonies.now(colony)
         "The ${title(building)} of the colony \"${now.name}\" (${now.owner}) at $x, $y, $z in $world"
     }
 
@@ -1016,7 +1051,7 @@ class Builds internal constructor(
         (moves?.let(::whyNotMove) ?: whyNoPlace(world, site, blueprint, colony, moves))?.let { return it to Groundwork() }
         if (blueprint.isOwnersBox) return (whyNotFree(world, site, blueprint) ?: whyNoBox(world, site, blueprint)) to Groundwork()
         if (blueprint.core == null) return whyNotFree(world, site, blueprint) to Groundwork()
-        val surveyor = Surveyor(world, site, blueprint, colonies.buildingsOf(colony), colony.claim)
+        val surveyor = Surveyor(world, site, blueprint, colonies.buildingsOf(colony), colony.claim) { roadworks.owns(colony, it) }
         return surveyor.refusal() to surveyor.work
     }
 
@@ -1095,14 +1130,15 @@ class Builds internal constructor(
         blueprint.surroundings.map { site.at(it) }.filter { it.y < world.maxHeight }.map(world::blockAt).find { it.holdsLiquid() }
 
     private fun outsideClaim(site: Site, blueprint: Blueprint, colony: Colony): String? {
-        // The claim is a rectangle too, so the corners speak for the whole site.
-        fun corners(margin: Int) = listOf(-margin, blueprint.width - 1 + margin)
-            .flatMap { x -> listOf(-margin, blueprint.depth - 1 + margin).map { z -> site.at(Cell(x, 0, z)) } }
-        corners(0).firstNotNullOfOrNull { at -> colonies.at(at.world, at.x, at.z)?.takeIf { it.id != colony.id } }?.let {
+        val (one, two) = site.at(Cell(0, 0, 0)) to site.at(Cell(blueprint.width - 1, 0, blueprint.depth - 1))
+        val (xs, zs) = minOf(one.x, two.x)..maxOf(one.x, two.x) to minOf(one.z, two.z)..maxOf(one.z, two.z)
+        // One block of each chunk: land can have a gap between the corners.
+        fun inEachChunk(blocks: IntRange) = (blocks step 16) + blocks.last
+        inEachChunk(xs).firstNotNullOfOrNull { x -> inEachChunk(zs).firstNotNullOfOrNull { z -> colonies.at(site.world, x, z)?.takeIf { it.id != colony.id } } }?.let {
             return "This place belongs to the colony \"${it.name}\"."
         }
         // Blocks beside a new block react to it. With one block between, none of them is ever somebody else's.
-        if (!corners(1).all { colony.claim.containsBlock(it.world, it.x, it.z) }) {
+        if (!colony.claim.containsAll(site.world, xs.first - 1..xs.last + 1, zs.first - 1..zs.last + 1)) {
             return "The ${blueprint.title} must stand inside your claim, with at least one block between it and the edge."
         }
         return null

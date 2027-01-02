@@ -21,7 +21,9 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.LandChunk
 import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.WonLand
 import graycolonycraft.colony.untilStored
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
@@ -68,6 +70,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.entity.CreeperMock
@@ -506,9 +509,10 @@ internal class GuardTest {
 
     @Test
     fun `a guard that rests strikes nobody who has just left the claim`() {
-        // The claim ends in the middle of the tower.
+        // The claim ends in the middle of the tower, and the land of others begins there.
         home = home.copy(centre = at(-88, -8))
         storage.stored[0] = home
+        storage.stored += Colony(UUID.randomUUID(), UUID.randomUUID(), "Beta", at(88, -8), 1, Instant.EPOCH)
         player.location = Location(world, -44.5, 70.0, -8.5)
         begin()
         put(ItemStack.of(Material.IRON_SWORD))
@@ -1853,5 +1857,24 @@ internal class GuardTest {
         press("Follow me", other)
         assertEquals("Patrol (now)", buttons().first())
         assertNull(other.nextMessage())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `nobody goes after a foe through a gap in the land`(isGap: Boolean) {
+        // The square and what the tower has won end at z 31, and there is more land from 48 on.
+        val won = listOfNotNull(LandChunk(0, 2).takeUnless { isGap }, LandChunk(0, 3))
+        home = home.copy(centre = at(0, -60), won = WonLand(won))
+        storage.stored[0] = home
+        begin(level = 2)
+        put(ItemStack.of(Material.IRON_SWORD))
+        until("it has its sword") { bodyOf().held != null }
+        Foe(0.5, 49.5)
+        val before = bodyOf().sent.size
+        if (isGap) repeat(20) {
+            seconds(1)
+            assertFalse(isAlarm(), state)
+        } else until("alarm") { isAlarm() }
+        if (isGap) assertEquals(emptyList<Location>(), bodyOf().sent.drop(before).filter { it.z > 32 })
     }
 }

@@ -14,6 +14,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.CreateResult
+import graycolonycraft.colony.Right
 import graycolonycraft.command.BuildCommand
 import graycolonycraft.command.CreateCommand
 import graycolonycraft.command.NO_COLONY
@@ -22,7 +23,9 @@ import graycolonycraft.command.describe
 import graycolonycraft.command.explain
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Running
+import graycolonycraft.mine.workingLevel
 import graycolonycraft.move.PicksPlace
+import graycolonycraft.move.levelIn
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -204,7 +207,7 @@ internal class Placing(
         val outline = old ?: run {
             if (place == null) return player.sendActionBar(text("Use the ${blueprint.title} on the ground", NamedTextColor.YELLOW))
             end(player)
-            val first = if (moves != null) blueprint else Blueprints.toOrder(blueprint.name, defaultStyle(player)) ?: blueprint
+            val first = if (moves != null) blueprint else Blueprints.toOrder(blueprint.name, defaultStyle(player, place)) ?: blueprint
             Outline(plugin, player, first, place, moves).also {
                 it.rises = moves != null && picks()?.rises(moves) == true
                 outlines[player.uniqueId] = it
@@ -216,8 +219,13 @@ internal class Placing(
         player.openInventory(outline.inventory)
     }
 
-    /** The style of the colony of [player], which is the first to be picked. */
-    private fun defaultStyle(player: Player): String = colonies!!.ownedBy(player.uniqueId)?.let(colonies::styleOf) ?: Blueprint.STYLE
+    /** The style of the colony that builds at [place], which is the first to be picked. */
+    private fun defaultStyle(player: Player, place: BlockPosition): String = colonies!!.meantBy(player.uniqueId, Right.BUILD, place)?.let(colonies::styleOf) ?: Blueprint.STYLE
+
+    private fun defaultStyle(outline: Outline) = defaultStyle(outline.player, placeOf(outline))
+
+    /** Where its block is to stand: that decides whose land it is for. */
+    private fun placeOf(outline: Outline): BlockPosition = outline.site.run { outline.blueprint.core?.let { at(it.cell) } ?: corner }
 
     /** The game lets nobody else place a block. */
     private fun canPlace(player: Player) = player.gameMode == GameMode.SURVIVAL || player.gameMode == GameMode.CREATIVE
@@ -229,15 +237,19 @@ internal class Placing(
         else -> null
     }
 
-    /** The colony of the player, or the one that begins with this Town Hall. Null when there is none, and another building needs one. */
+    /**
+     * The colony on whose land the outline is, when the player may build there, else his own, or the one that begins with this Town Hall. What moves stays in its
+     * colony. Null when there is none, and another building needs one.
+     */
     private fun colonyFor(outline: Outline): Colony? {
         val player = outline.player
-        colonies!!.ownedBy(player.uniqueId)?.let { return it }
+        outline.moves?.let { return colonies!!.where(player.uniqueId, Right.BUILD, it.colony) }
+        colonies!!.meantBy(player.uniqueId, Right.BUILD, placeOf(outline))?.let { return it }
         if (outline.blueprint.name != Blueprints.TOWN_HALL.name) return null
         return colonies.plan(player.uniqueId, player.name, outline.site.at(outline.blueprint.core!!.cell))
     }
 
-    private fun isFounded(colony: Colony) = colonies!!.ownedBy(colony.owner) != null
+    private fun isFounded(colony: Colony) = colonies!!.all().any { it.id == colony.id }
 
     /** Why the building cannot be there, or what has to be done to the ground first. */
     private fun look(outline: Outline, colony: Colony?): Pair<String?, Groundwork> {
@@ -258,7 +270,14 @@ internal class Placing(
         val warning = if (refusal == null) warning(outline, colony) else null
         outline.stays = colonies!!.seesOutlines(outline.player.uniqueId)
         outline.offer = outline.moves?.let { picks()?.offer(it, outline.blueprint) }
-        outline.fillMenu(refusal, defaultStyle(outline.player), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null }, colony?.let { builds!!.hasHut(it) } == true)
+        outline.fillMenu(refusal, defaultStyle(outline), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null }, colony?.let { builds!!.hasHut(it) } == true, promise(outline, colony))
+    }
+
+    /** What moves gets to its old level again. */
+    private fun promise(outline: Outline, colony: Colony?): String? {
+        val (design, moves) = outline.blueprint to outline.moves
+        val last = moves?.let { Blueprints.of(it.type, levelIn(it.type, design.style, it.workingLevel), design.style) } ?: design
+        return colony?.let { features().firstNotNullOfOrNull { it.promise(outline.site, last, colony) } }
     }
 
     private fun warning(outline: Outline, colony: Colony?): String? =
@@ -282,7 +301,8 @@ internal class Placing(
         event.isCancelled = true
         if (event.click != ClickType.LEFT && event.click != ClickType.RIGHT) return
         if (holder is Clickable) return clicked(event.whoClicked as Player, holder) {
-            if (event.rawSlot < event.view.topInventory.size) holder.at(event.rawSlot) else event.clickedInventory?.getItem(event.slot)?.takeUnless { it.isEmpty }?.let { holder.atOwn(it.clone()) }
+            if (event.rawSlot < event.view.topInventory.size) holder.at(event.rawSlot)?.let { it to holder.rightAt(event.rawSlot) }
+            else event.clickedInventory?.getItem(event.slot)?.takeUnless { it.isEmpty }?.let { holder.atOwn(it.clone()) }?.let { it to Right.MANAGE }
         }
         val outline = holder as? Outline ?: return
         if (outline.clicked) return
@@ -300,9 +320,10 @@ internal class Placing(
     }
 
     /** Once for each menu that is drawn: it is drawn again after the click. */
-    private fun clicked(player: Player, menu: Clickable, what: () -> ((Player) -> Unit)?) {
-        if (player.uniqueId != menu.owner) return
-        val work = what() ?: return
+    private fun clicked(player: Player, menu: Clickable, what: () -> Pair<(Player) -> Unit, Right>?) {
+        val (work, right) = what() ?: return
+        fun may() = colonies!!.friends.may(player.uniqueId, right, menu.colony)
+        if (!may()) return
         if (!used.add(menu)) return
         plugin.server.scheduler.runTask(
             plugin,
@@ -310,6 +331,8 @@ internal class Placing(
                 used -= menu
                 // It was closed meanwhile, for example because the player has died.
                 if (!isOpen(player, menu)) return@Runnable
+                // His rank may be another one since the click.
+                if (!may()) return@Runnable player.refuse("You may no longer do this in \"${menu.colony.name}\".")
                 work(player)
                 if (isOpen(player, menu)) open(player, menu.again())
             },
@@ -345,7 +368,7 @@ internal class Placing(
         // It may still be refused later, when it cannot be stored. The outline goes all the same.
         if (refusal == null) return end(player)
         player.refuse(refusal)
-        outline.fillMenu(refusal, defaultStyle(player))
+        outline.fillMenu(refusal, defaultStyle(outline))
     }
 
     /**

@@ -1,6 +1,8 @@
 package graycolonycraft.worlddata
 
+import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.NamespacedKey
@@ -253,7 +255,10 @@ internal class WorldCopies(
     fun on(event: PlayerJoinEvent) = tell(event.player)
 
     private fun tell(player: Player) {
-        val colony = colonies?.ownedBy(player.uniqueId) ?: return
+        for (colony in colonies?.run { all().filter { friends.may(player.uniqueId, Right.MESSAGES, it) } }.orEmpty()) tell(player, colony)
+    }
+
+    private fun tell(player: Player, colony: Colony) {
         val world = plugin.server.worlds.find { it.key.toString() == colony.centre.world } ?: return
         for ((key, words) in listOf(PUT_BACK to TOLD_PUT_BACK, NOT_PUT_BACK to TOLD_LOST)) {
             val since = world.persistentDataContainer.get(key, PersistentDataType.LONG) ?: continue

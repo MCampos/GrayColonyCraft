@@ -177,6 +177,26 @@ internal class PostboxTest : ClaimTest() {
         assertEquals(0, boxes().size)
     }
 
+    @Test
+    fun `what was brought is stored when the server stops`() {
+        val box = placed()
+        // Only now the plugin finds the world there when it starts.
+        restart()
+        colonies.order(box, "minecraft:stone", 5) {}
+        colonies.order(box, "minecraft:dirt", 5) {}
+        colonies.hasBrought(world, box, Material.STONE, 5)
+        colonies.hasBrought(world, box, Material.DIRT, 2)
+        restart()
+        assertEquals(mapOf(Material.DIRT to 3), colonies.orderedIn(box))
+        SqliteColonyStorage(file).use { assertEquals(listOf(3), it.loadOrders()[box.id]?.map { order -> order.left }) }
+        // And what the chunk says goes with the box.
+        fun notes() = spot.chunk.persistentDataContainer.keys.filter { it.key.startsWith("orders_") }
+        assertEquals(1, notes().size)
+        breaks(player)
+        assertTrue(next(player).startsWith("Your Postbox is gone."))
+        assertEquals(emptyList<Any>(), notes())
+    }
+
     // ---- The sign and the page
 
     private fun sign(box: Building): Block? = listOf(BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST).map(spot::getRelative).singleOrNull { it.hutOfSign() == box.id }

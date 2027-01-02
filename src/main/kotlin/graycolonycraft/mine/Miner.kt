@@ -134,7 +134,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         if (obstacle != null && toldOf.add(obstacle)) {
             val y = at.building.corner.y - depth
             val message = "The shaft of the mine ends at height $y: $end. Remove what is in the way and the miner will dig on after a while, or build the mine somewhere else."
-            owner.sendMessage(text(message, NamedTextColor.YELLOW))
+            at.says(text(message, NamedTextColor.YELLOW))
         }
     }
 

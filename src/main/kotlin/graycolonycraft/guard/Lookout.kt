@@ -46,7 +46,7 @@ internal class Lookout(private val shared: Shared) {
         val here = being.location
         val doors = doorsOf(colony, here)
         fun isAtDoor(mob: Mob) = doors.any { it.distance(mob.location) <= AT_DOOR }
-        val next = world.getNearbyEntities(area.centre, area.range, HEIGHT, area.range) { it is Mob && isFoe(it) && mayBe(it, colony, area) }
+        val next = world.getNearbyEntities(area.centre, area.range, HEIGHT, area.range) { it is Mob && isFoe(it) && mayBe(it, colony, area, here) }
             .map { it as Mob }.sortedWith(compareBy({ !isAtDoor(it) }, { it != foe }, { it.location.distanceSquared(here) }))
             .find { counts(it, being, shoots, isAtDoor(it)) }
         if (next != null && next != foe) {
@@ -65,11 +65,14 @@ internal class Lookout(private val shared: Shared) {
         foe = null
     }
 
-    private fun mayBe(mob: Mob, colony: Colony, area: Area): Boolean {
+    private fun mayBe(mob: Mob, colony: Colony, area: Area, being: Location): Boolean {
         val at = mob.location
         if (at.toVector().setY(0).distance(area.centre.toVector().setY(0)) > area.range) return false
-        return isInClaim(mob, colony) && (area.alsoBelow || at.block.lightFromSky > 0)
+        return isInClaim(mob, colony) && !isBeyondGap(mob, colony, being) && (area.alsoBelow || at.block.lightFromSky > 0)
     }
+
+    /** Land can have gaps, and nobody goes after a foe through one. Who only cuts a corner does. */
+    private fun isBeyondGap(mob: Mob, colony: Colony, from: Location) = mob.location.let { colony.claim.outsideBetween(from.blockX, from.blockZ, it.blockX, it.blockZ) > CORNER }
 
     fun isInClaim(mob: Mob, colony: Colony): Boolean = mob.location.let { colony.claim.containsBlock(it.world.key.toString(), it.blockX, it.blockZ) }
 
@@ -109,6 +112,7 @@ internal class Lookout(private val shared: Shared) {
         const val SHOT = 16.0
         const val FAR = 14.0
         const val PART = 6.0
+        const val CORNER = 8
         const val MOVED = 8.0
     }
 }

@@ -34,6 +34,10 @@ internal fun Site.isBeside(blueprint: Blueprint, x: Double, z: Double, half: Dou
 internal fun Site.placesAround(blueprint: Blueprint): List<BlockPosition> {
     val (xs, zs) = sides(blueprint)
     val floor = at(Cell(0, 0, 0))
+    // On a road he stands on what he has laid already, or there would be no way over water.
+    if (blueprint.isOnLand) return (xs.first - EDGE..xs.last + EDGE).flatMap { x ->
+        (zs.first - EDGE..zs.last + EDGE).flatMap { z -> (-UNEVEN..blueprint.height).map { floor.copy(x = x, y = floor.y + it, z = z) } }
+    }
     return (xs.first - EDGE..xs.last + EDGE).flatMap { x ->
         (zs.first - EDGE..zs.last + EDGE).filter { z -> x !in xs || z !in zs }.flatMap { z ->
             (-UNEVEN..UNEVEN).map { floor.copy(x = x, y = floor.y + it, z = z) }
@@ -51,16 +55,19 @@ internal fun Site.placesToReach(block: BlockPosition, blueprint: Blueprint): Lis
         val up = block.y + 0.5 - (it.y + EYES)
         it.away(block) + up * up <= REACH * REACH
     }
-    return if (near.any { it.y == floor }) near else near + far
+    return if (near.any { it.y == floor } && !blueprint.isOnLand) near else near + far
 }
 
 /** Whether [block] would come to the feet or the head of who stands here. */
 private fun BlockPosition.isBuriedBy(block: BlockPosition) = x == block.x && z == block.z && block.y - y in 0..1
 
+/** Whether who stands here has [block] under the feet. It would fall with it, and on a dirt path, which is a little lower, it is in the way of what comes instead. */
+private fun BlockPosition.isOn(block: BlockPosition) = x == block.x && z == block.z && y == block.y + 1
+
 /** The best free place for [block], but not in [block] itself; of several equally good ones the nearest to [from]. Null when there is none. */
 internal fun World.placeFor(block: BlockPosition, site: Site, blueprint: Blueprint, from: BlockPosition?): BlockPosition? {
     // The builder also fills hollows beside the site.
-    val places = site.placesToReach(block, blueprint).filterNot { it.isBuriedBy(block) }
+    val places = site.placesToReach(block, blueprint).filterNot { it.isBuriedBy(block) || blueprint.isOnLand && it.isOn(block) }
     val best = places.find(::canStandAt) ?: return null
     if (from == null) return best
     return places.filter { it.y == best.y && it.away(block) == best.away(block) && canStandAt(it) }.minBy { it.away(from) }

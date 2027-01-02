@@ -42,6 +42,14 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
     private val twice = HashSet<Long>()
     private var back = 0
     private var gone = 0
+    private val goneAt = HashMap<BlockPosition, MutableMap<Material, Int>>()
+
+    /** The world and its chunks may have been of different moments. */
+    var wasNeeded = false
+        private set
+
+    /** What had been put into the chest [at] a place and was taken out of it again. */
+    fun goneFrom(at: BlockPosition): Map<Material, Int> = goneAt[at].orEmpty()
 
     /** After this the world has to be saved as soon as it can be, before anybody does anything. */
     fun run() {
@@ -61,11 +69,10 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
     }
 
     private fun compare() {
+        wasNeeded = true
         readHands()
         val given = linesIn(data, name, 0)
-        claims.forEach { claim ->
-            for (x in claim.chunkX - claim.radius..claim.chunkX + claim.radius) for (z in claim.chunkZ - claim.radius..claim.chunkZ + claim.radius) pageAt(x, z)
-        }
+        for (claim in claims) for (chunk in claim.chunks()) pageAt(chunk.x, chunk.z)
         val before = hands.values.flatten().groupingBy { it.type }.fold(0) { sum, lot -> sum + lot.count }
         cameSince()
         wentSince()
@@ -180,6 +187,7 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
         if (!seen.add(at)) return
         val there = takeFrom(at, type, count)
         gone += there
+        if (there > 0) goneAt.getOrPut(at, ::HashMap).merge(type, there, Int::plus)
         var left = count - there
         fun isOfIt(piece: Piece) = piece.at == at && piece.type == type
         for (lots in hands.values) for (lot in lots.filter { it.pieces.any(::isOfIt) }) {
@@ -234,8 +242,10 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
 
     companion object {
         /** The colonies go on without it: then nobody has what he carried, which is better than twice. */
-        fun guarded(plugin: Plugin, world: World, claims: List<Claim>) = try {
-            AfterCrash(plugin, world, claims).run()
+        fun guarded(plugin: Plugin, world: World, claims: List<Claim>) = AfterCrash(plugin, world, claims).also { guarded(it, plugin, world) }
+
+        private fun guarded(one: AfterCrash, plugin: Plugin, world: World) = try {
+            one.run()
         } catch (e: Exception) {
             plugin.logger.log(Level.SEVERE, "What the colonists carried in the world ${world.key} cannot be compared with the chests, and is lost", e)
             val data = world.persistentDataContainer

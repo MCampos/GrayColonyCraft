@@ -109,13 +109,21 @@ class SettledTest {
             val (first, second) = it.ordersIn(box)
             assertEquals(listOf(64, 7), listOf(first.left, second.left))
             // The caller may still have the order as it was at first.
-            it.brought(box, first, 10)
-            it.brought(box, first, 4)
+            it.brought(box, first, 10, now = 0)
+            it.brought(box, first, 4, now = 0)
             assertEquals(listOf(first.copy(left = 50), second), it.ordersIn(box))
-            it.brought(box, second, 8)
+            it.brought(box, second, 8, now = 0)
             assertEquals(listOf(first.copy(left = 50)), it.ordersIn(box))
-            it.brought(box, second, 1)
-            answer(5)
+            it.brought(box, second, 1, now = 0)
+            answer(2)
+            // Not before it is on the disk.
+            it.storeBrought(99, 100) { true }
+            it.storeBrought(100, 100) { one -> one.id != box.id }
+            assertEquals(listOf(64, 7), storage.loadOrders().getValue(box.id).map { order -> order.left })
+            assertEquals(mapOf(first.id to 50, second.id to 0), it.leftIn(box))
+            it.storeBrought(100, 100) { true }
+            answer()
+            assertEquals(mapOf(first.id to 50), it.leftIn(box))
             assertEquals(listOf(first.copy(left = 50)), it.ordersIn(box))
             assertEquals(mapOf(box.id to it.ordersIn(box)), storage.loadOrders())
             it.cancel(box, first, answers::add)
@@ -124,7 +132,7 @@ class SettledTest {
             // Once more does no harm.
             it.cancel(box, first, answers::add)
             answer()
-            it.brought(box, first, 1)
+            it.brought(box, first, 1, now = 0)
             assertEquals(emptyList<PostOrder>(), storage.loadOrders()[box.id])
         }
         assertEquals(List(4) { StoreResult.STORED }, answers)
@@ -140,7 +148,8 @@ class SettledTest {
             it.order(box, stone, 20, answers::add)
             val order = it.ordersIn(box).single()
             it.cancel(box, order, answers::add)
-            it.brought(box, order, 8)
+            it.brought(box, order, 8, now = 0)
+            it.storeBrought(0, 0) { true }
             assertEquals(emptyList<PostOrder>(), it.ordersIn(box))
             answer(3)
             assertEquals(listOf(order.copy(left = 12)), it.ordersIn(box))
@@ -168,12 +177,34 @@ class SettledTest {
         service(storage) {
             it.order(box, stone, 20, answers::add)
             val order = it.ordersIn(box).single()
-            it.brought(box, order, 8)
+            it.brought(box, order, 8, now = 0)
+            it.storeBrought(100, 100) { true }
             answer(2)
             assertEquals(listOf(order.copy(left = 12)), it.ordersIn(box))
-            it.brought(box, order, 2)
+            it.storeBrought(199, 100) { true }
+            assertEquals(listOf(order), storage.loadOrders()[box.id])
+            it.brought(box, order, 2, now = 100)
+            it.storeBrought(200, 100) { true }
             answer()
             assertEquals(listOf(order.copy(left = 10)), storage.loadOrders()[box.id])
+        }
+    }
+
+    @Test
+    fun `after a crash the building says what it has got, and never more than was ordered is to come`() {
+        val storage = Shaky()
+        service(storage) {
+            for (number in listOf(64, 7, 20)) it.order(box, stone, number, answers::add)
+            answer(3)
+            val (first, second, third) = it.ordersIn(box)
+            fun now() = it.ordersIn(box).map { order -> order.left }
+            // The third one is not in there, and the second has more than the storage knows.
+            it.isAsItWas(box, mapOf(first.id to 50, second.id to 9), emptyMap(), 0)
+            assertEquals(listOf(50, 7, 20), now())
+            it.isAsItWas(box, mapOf(first.id to 50, second.id to 0, third.id to 15), mapOf(stone to 14), 0)
+            assertEquals(listOf(52, 7, 20), now())
+            it.isAsItWas(box, mapOf(first.id to 50, second.id to 0, third.id to 15), mapOf(stone to 100, "minecraft:dirt" to 4), 0)
+            assertEquals(listOf(64, 7, 20), now())
         }
     }
 

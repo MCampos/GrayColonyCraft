@@ -2,11 +2,8 @@ package graycolonycraft.building.designs
 
 import graycolonycraft.building.BELOW
 import graycolonycraft.building.Blueprint
-import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Cell
 import graycolonycraft.building.Side
-import graycolonycraft.building.Styles
-import graycolonycraft.feature.Features
 import graycolonycraft.hutsign.signPlaces
 import org.bukkit.Material
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,7 +14,7 @@ import kotlin.math.abs
 
 private val new = listOf(CRUSHER_LEVELS, COMPOSTER_LEVELS, SCHOOL_LEVELS).flatten()
 
-/** Crusher, Composter and School: all [DesignRules], the places for those who work and learn there, and that nobody can order the last one yet. */
+/** Crusher, Composter and School: all [DesignRules] and the places for those who work and learn there. */
 class NewDesignsTest : DesignRules(new.groupBy { it.name to it.style }.values.toList()) {
     private fun of(name: String) = new.filter { it.name == name }
 
@@ -148,25 +145,6 @@ class NewDesignsTest : DesignRules(new.groupBy { it.name to it.style }.values.to
             assertTrue(places.size >= 4, "${one.label}: ${places.size} places")
             val (door, sign) = one.door() to places.first().cell
             assertTrue(abs(door.x - sign.x) + abs(door.z - sign.z) <= 4, "${one.label}: $sign")
-        }
-    }
-
-    /** All lists, menus, recipes and orders go by [Features] and [Blueprints]. Goes away when the features of these buildings come. */
-    @Test
-    fun `no player can see or order the School yet`() {
-        MockBukkit.mock()
-        try {
-            val recipes = Features.standard.flatMap { it.recipes() }.map { it.design.name }
-            assertTrue(recipes.size > 15)
-            for (name in new.map { it.name }.distinct() - setOf("crusher", "composter")) {
-                assertTrue(name !in Features.designs && name !in Features.workplaces && name !in Blueprints.all && name !in Designs.all, name)
-                assertTrue(Features.standard.none { feature -> feature.designs.any { it.name == name } || name in feature.most }, name)
-                assertTrue(name !in recipes, name)
-                assertEquals(emptyList<String>(), Styles.of(name).map { it.id })
-                assertTrue(Styles.all.none { Blueprints.newest(name, it.id) != null }, name)
-            }
-        } finally {
-            MockBukkit.unmock()
         }
     }
 

@@ -28,6 +28,12 @@ object Settings {
     /** Of a building with ovens, a switch for each fuel: this and the name of the item, as in "burns minecraft:coal". */
     const val BURNS = "burns "
 
+    /** Of a School, a switch: the children write on paper. */
+    const val USE_PAPER = "use_paper"
+
+    /** Of a School, for each child with a place there: this and the id of the child. The seat times 100, and the level of Intelligence that it came with. */
+    const val PUPIL = "pupil "
+
     /** Of a Town Hall: the traveler who waits there, as [graycolonycraft.skill.Traveler.number]. */
     const val TRAVELER = "traveler"
 
@@ -55,6 +61,9 @@ internal class Settled<V : Any>(stored: Map<UUID, Map<String, V>>) {
     class Change<V : Any>(val owner: UUID, val name: String, val value: V?) {
         fun after(all: Map<String, V>): Map<String, V> = if (value == null) all - name else all + (name to value)
     }
+
+    /** Everybody of whom something is stored. */
+    val owners: Set<UUID> get() = stored.keys.toSet()
 
     fun of(owner: UUID): Map<String, V> {
         val all = stored[owner].orEmpty()

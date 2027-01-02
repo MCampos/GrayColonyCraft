@@ -34,6 +34,8 @@ internal class MissingCounts(
     private val inTurn: (Colony) -> List<Building>,
     /** Whether a building waits for a builder who is at another one. The list is that of its colony. */
     private val waits: (Building, List<Building>) -> Boolean,
+    /** What comes after this part of something longer. */
+    private val later: (Building) -> List<String> = { emptyList() },
 ) : Listener {
     /** By the id of the building. */
     private val known = HashMap<UUID, StillMissing>()
@@ -59,7 +61,7 @@ internal class MissingCounts(
     /** As it is at this moment. */
     fun anew(world: World, building: Building, waits: Boolean = false): StillMissing {
         val givenUp = givenUpAt(building)
-        val items = building.blueprint?.let { world.missingItems(building.site, it, building.state == BuildingState.UNDER_REPAIR, givenUp) }.orEmpty()
+        val items = building.blueprint?.let { world.missingItems(building.site, it, building.state == BuildingState.UNDER_REPAIR, givenUp) + later(building) }.orEmpty()
         return StillMissing(building, world, items, givenUp.size, server.currentTick, waits)
     }
 

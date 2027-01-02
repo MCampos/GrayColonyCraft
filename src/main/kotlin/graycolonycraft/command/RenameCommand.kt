@@ -3,6 +3,7 @@ package graycolonycraft.command
 import graycolonycraft.colony.ColonyName
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.RenameResult
+import graycolonycraft.colony.Right
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.command.CommandSender
@@ -15,7 +16,7 @@ class RenameCommand(private val colonies: ColonyService) : Subcommand {
     override fun run(sender: CommandSender, args: List<String>) {
         if (sender !is Player) return sender.refuse("Only a player can have a colony.")
         if (args.isEmpty()) return sender.refuse("Usage: /colony rename <name>")
-        val colony = colonies.ownedBy(sender.uniqueId) ?: return sender.refuse(NO_COLONY)
+        val colony = colonies.meantBy(sender, Right.MANAGE) ?: return sender.refuse(colonies.whyNone(sender))
         val colonyName = ColonyName.parse(args.joinToString(" ")) ?: return sender.refuse(ColonyName.RULE)
         colonies.rename(colony, colonyName) { result ->
             when (result) {

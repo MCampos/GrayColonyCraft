@@ -184,4 +184,65 @@ internal val MIGRATIONS: List<List<String>> = listOf(
         ) STRICT
         """,
     ),
+    // Who may do what in a colony, the roads, and the land that towers have won.
+    listOf(
+        // Players by their ids; the name is only to show. Who is not in it is neutral. One who is neutral here has lost his rank and was not told yet.
+        """
+        CREATE TABLE colony_member (
+            colony_id   TEXT    NOT NULL REFERENCES colony (id) ON DELETE CASCADE,
+            player_uuid TEXT    NOT NULL,
+            rank        TEXT    NOT NULL,
+            name        TEXT    NOT NULL,
+            told        INTEGER NOT NULL,
+            PRIMARY KEY (colony_id, player_uuid)
+        ) STRICT
+        """,
+        // Only what the owner has switched: without a row it is as the plugin has it at first. allowed is 0 or 1.
+        """
+        CREATE TABLE colony_right (
+            colony_id TEXT    NOT NULL REFERENCES colony (id) ON DELETE CASCADE,
+            rank      TEXT    NOT NULL,
+            name      TEXT    NOT NULL,
+            allowed   INTEGER NOT NULL,
+            PRIMARY KEY (colony_id, rank, name)
+        ) STRICT
+        """,
+        // A road is no building: it has no level, no worker and no block to click. kind is what it is made of, and built_kind what lies there from before, when
+        // a better one was ordered over it. ordered_at is as that of a building, in microseconds.
+        """
+        CREATE TABLE road (
+            id         TEXT    NOT NULL PRIMARY KEY,
+            colony_id  TEXT    NOT NULL REFERENCES colony (id) ON DELETE CASCADE,
+            world      TEXT    NOT NULL,
+            kind       TEXT    NOT NULL,
+            built_kind TEXT,
+            width      INTEGER NOT NULL,
+            state      TEXT    NOT NULL,
+            created_at INTEGER NOT NULL,
+            ordered_at INTEGER
+        ) STRICT
+        """,
+        // The course of a road in this order: its start, each bend, each change of the slope, each end of a bridge, and its end. part says what lies from a point to the
+        // next one, 'way' or 'bridge'. After them come the torches beside it, with the part 'torch': those are no points of the course.
+        """
+        CREATE TABLE road_point (
+            road_id TEXT    NOT NULL REFERENCES road (id) ON DELETE CASCADE,
+            number  INTEGER NOT NULL,
+            x       INTEGER NOT NULL,
+            y       INTEGER NOT NULL,
+            z       INTEGER NOT NULL,
+            part    TEXT    NOT NULL,
+            PRIMARY KEY (road_id, number)
+        ) STRICT
+        """,
+        // The chunks that the towers of a colony have added to its land, outside of the square. They stay when the tower goes. The square may have grown over one since.
+        """
+        CREATE TABLE won_land (
+            colony_id TEXT    NOT NULL REFERENCES colony (id) ON DELETE CASCADE,
+            chunk_x   INTEGER NOT NULL,
+            chunk_z   INTEGER NOT NULL,
+            PRIMARY KEY (colony_id, chunk_x, chunk_z)
+        ) STRICT
+        """,
+    ),
 )

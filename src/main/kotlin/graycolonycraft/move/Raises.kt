@@ -4,8 +4,11 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.some
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.command.SWITCHED_OFF
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.MenuEntry
@@ -55,13 +58,12 @@ internal class Raises(private val shared: Shared) {
         if (level == colonies.settingIn(building, Settings.GOES_UP_TO)) return
         colonies.setIn(building, Settings.GOES_UP_TO, level) { result ->
             if (result == StoreResult.STORED) return@setIn
-            val now = colonies.all().find { it.id == building.colony }?.let(::owner) ?: return@setIn
-            if (level == null) now.refuse("This could not be saved. After the next start of the server the ${builds.title(building)} may go up by itself again; then turn it off once more.")
-            else now.refuse(if (result == StoreResult.FAILED) "This could not be saved, so nothing has changed. Please try again later." else SWITCHED_OFF)
+            val colony = colonies.all().find { it.id == building.colony } ?: return@setIn
+            fun say(words: String) = colonies.tell(colony, plugin.server, text(words, NamedTextColor.RED))
+            if (level == null) say("This could not be saved. After the next start of the server the ${builds.title(building)} may go up by itself again; then turn it off once more.")
+            else say(if (result == StoreResult.FAILED) "This could not be saved, so nothing has changed. Please try again later." else SWITCHED_OFF)
         }
     }
-
-    private fun owner(colony: Colony) = plugin.server.getPlayer(colony.owner)
 
     private fun isStillMoving(building: Building) = colonies.otherPlaceOf(building)?.let { it.state != BuildingState.TAKEN_DOWN } == true
 
@@ -78,12 +80,12 @@ internal class Raises(private val shared: Shared) {
         }
         if (building.state != BuildingState.FINISHED || building.id in asked) return
         // Without its owner nobody works, and he reads here what happens.
-        if (owner(colony) == null) return
+        if (colonies.runnerOf(colony, plugin.server) == null) return
         val title = builds.title(building)
         val was = rising.remove(building.id)
         if (was != null && building.level < was) {
             choose(building, null)
-            owner(colony)?.sendMessage(text("The $title no longer goes up by itself, because you cancelled its upgrade.", NamedTextColor.YELLOW))
+            colonies.tell(colony, plugin.server, text("The $title no longer goes up by itself, because its upgrade was cancelled.", NamedTextColor.YELLOW))
             return
         }
         if (building.level >= to) return choose(building, null)
@@ -108,7 +110,7 @@ internal class Raises(private val shared: Shared) {
             asked -= building.id
             rising[building.id] = building.level + 1
             plugin.logger.info("The building ${building.id} goes up to level ${building.level + 1} by itself, as its owner has chosen")
-            owner(colony)?.sendMessage(text("The $title goes up to level ${building.level + 1} by itself now: ${job.outlook()}", NamedTextColor.GREEN))
+            colonies.tell(colony, plugin.server, text("The $title goes up to level ${building.level + 1} by itself now: ${job.outlook()}", NamedTextColor.GREEN))
         }
     }
 
@@ -127,7 +129,7 @@ internal class Raises(private val shared: Shared) {
         val state = waits[building.id]?.takeIf { level != null && !isStillMoving(building) }?.let { "Now: ${it.removeSuffix(".")}." }.orEmpty()
         val rest = if (level != null) "What is ordered already goes on." else ""
         val click = line(if (level == null) "Click to turn it on" else "Click to turn it off", NamedTextColor.YELLOW)
-        return MenuEntry(picture(RAISE_ICON, name + raiseTitle(to, level != null), about.inLines() + state.inLines() + rest.inLines() + click)) {
+        return MenuEntry(picture(RAISE_ICON, name + raiseTitle(to, level != null), about.inLines() + state.inLines() + rest.inLines() + click), Right.BUILD) {
             choose(building, if (levelOf(building) == null) to else null)
         }
     }

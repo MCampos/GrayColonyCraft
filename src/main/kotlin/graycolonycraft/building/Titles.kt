@@ -5,6 +5,7 @@ import graycolonycraft.colony.Colony
 
 /** What the owner reads for [building]: "Sawmill", and where the colony has more than one of them "Sawmill #2", see [ColonyService.numberOf]. */
 internal fun ColonyService.titleOf(building: Building): String {
+    if (building.isRoad) return "Road ${roads.find(building.id)?.let(roads::numberOf) ?: ""}".trim()
     val moves = building.replaces?.let { id -> all().find { it.id == building.colony }?.let(::buildingsOf)?.find { it.id == id } }
     if (moves != null) return "${titleOf(moves)} (${if (building.state == BuildingState.TAKEN_DOWN) "being taken down" else "new place"})"
     return (Blueprints.all[building.type]?.title ?: building.type) + numberOf(building)?.let { " #$it" }.orEmpty()

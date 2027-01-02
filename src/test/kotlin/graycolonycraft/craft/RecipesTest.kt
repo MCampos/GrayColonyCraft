@@ -140,7 +140,7 @@ internal class RecipesTest {
         /** What is grown, dug, or made by the owner. */
         val NOBODY = sortedSetOf(
             "andesite", "blue_wool", "campfire", "carved_pumpkin", "cobblestone", "dark_oak_log", "dirt",
-            "grindstone", "hay_block", "oak_leaves", "oak_log", "red_wool", "smoker", "spruce_log", "water_bucket",
+            "grindstone", "hay_block", "lectern", "oak_leaves", "oak_log", "red_wool", "smoker", "spruce_log", "water_bucket",
         )
     }
 }

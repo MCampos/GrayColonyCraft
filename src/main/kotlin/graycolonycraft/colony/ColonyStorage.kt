@@ -1,6 +1,8 @@
 package graycolonycraft.colony
 
 import graycolonycraft.building.Building
+import graycolonycraft.road.Road
+import graycolonycraft.road.StoredRoads
 import graycolonycraft.skill.Skills
 import java.time.Instant
 import java.util.UUID
@@ -42,10 +44,10 @@ interface ColonyStorage : AutoCloseable {
     fun rename(colony: Colony): Refusal?
 
     /**
-     * Stores the level that [Colonies.levelFor] gives the land of the [colony] with this id beside the stored ones when its Town Hall is at level [hall].
-     * That level comes back. Check and store are one step. Throws like [create].
+     * Stores the land that [Colonies.grown] gives the [colony] with this id beside the stored ones, with its Town Hall at level [hall] and these finished [towers].
+     * The colony comes back with it. Check and store are one step. Throws like [create].
      */
-    fun grow(colony: UUID, hall: Int): Int
+    fun grow(colony: UUID, hall: Int, towers: Collection<TowerLand>): Colony
 
     /** Stores the style of the colony with this id. Throws like [create]. */
     fun restyle(colony: UUID, style: String)
@@ -139,4 +141,28 @@ interface ColonyStorage : AutoCloseable {
 
     /** Null: it is as at first again. Throws like [create]. */
     fun setForPlayer(player: UUID, name: String, value: Int?)
+
+    /** Who has a rank in each colony: by the id of the colony, and then by that of the player. */
+    fun loadMembers(): Map<UUID, Map<UUID, Member>>
+
+    /** Null: the [player] is as everybody else in the [colony] with this id. The colony must be stored. Throws like [create]. */
+    fun setMember(colony: UUID, player: UUID, member: Member?)
+
+    /** What the owner of each colony has switched, by the id of the colony. */
+    fun loadRights(): Map<UUID, Map<RightOfRank, Boolean>>
+
+    /** Null: it is as at first again. The [colony] with this id must be stored. Throws like [create]. */
+    fun setRight(colony: UUID, of: RightOfRank, allowed: Boolean?)
+
+    /** The roads of all colonies, the oldest first. What this version cannot read is left out and stays as it is stored. */
+    fun loadRoads(): StoredRoads
+
+    /** With all its points, or nothing. Its colony must be stored. Throws like [create], as the next two do. */
+    fun add(road: Road)
+
+    /** Stores the kinds, the state and the time of the order of [road]. Its place never changes. Nothing when it is not stored. */
+    fun update(road: Road)
+
+    /** Its points go too. */
+    fun remove(road: Road)
 }

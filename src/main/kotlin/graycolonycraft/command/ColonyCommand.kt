@@ -35,7 +35,7 @@ class ColonyCommand(subcommands: List<Subcommand>) : TabExecutor {
         val words = if (args.size == 1) {
             namesFor(sender)
         } else {
-            byName[args[0].lowercase()]?.takeIf { sender.hasPermission(it.permission) }?.complete(args.drop(1)).orEmpty()
+            byName[args[0].lowercase()]?.takeIf { sender.hasPermission(it.permission) }?.complete(sender, args.drop(1)).orEmpty()
         }
         return words.filter { it.startsWith(args.last(), ignoreCase = true) }
     }

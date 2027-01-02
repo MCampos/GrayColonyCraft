@@ -1,6 +1,7 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Claim
 import graycolonycraft.herd.Pen
 import graycolonycraft.home.Entrances
 import graycolonycraft.home.Stand
@@ -47,6 +48,9 @@ interface Body {
 
     /** Where the way over the land to [place] ends: before the door, when it is behind one that somebody has to open. */
     fun frontOf(place: Location): Location = place
+
+    /** The land on which it is to stay on its way to [place]: both it and [place] are on that, and it has gaps or corners that point inwards. Null: any way is as good. */
+    fun landTo(place: Location): Claim? = null
 
     /** Whether it gets to [place] upstairs by a ladder. */
     fun climbsTo(place: Location): Boolean = false

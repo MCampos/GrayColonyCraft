@@ -1,6 +1,7 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.protection.OwnWork
 import graycolonycraft.repair.isGap
 import graycolonycraft.repair.stepsLeft
 import graycolonycraft.skill.Act
@@ -43,6 +44,9 @@ private const val MOST_TIMES = 3
 
 private const val ERROR = "there was an error, please tell an administrator"
 
+/** For which [colony] something is built, by its id, in the name of which [player] just now, and who reads what there is to say. Null: nobody of it is on the server. */
+internal class Runs(val colony: UUID, val player: () -> Player?, val tell: (Component) -> Unit = { player()?.sendMessage(it) })
+
 /**
  * One building going up, on the server thread. What stands in the world is its only measure of progress: the next step is always
  * the first one of the plan that does not stand. So it can begin on a half-built site, and builds again what has been lost.
@@ -57,7 +61,7 @@ private const val ERROR = "there was an error, please tell an administrator"
  */
 class BuildJob internal constructor(
     private val plugin: Plugin,
-    private val owner: UUID,
+    private val whose: Runs,
     val blueprint: Blueprint,
     val site: Site,
     private val supply: (World) -> Supply,
@@ -72,6 +76,10 @@ class BuildJob internal constructor(
     private val isRepair: Boolean = false,
     /** Nothing goes up: all of it is taken away, as this says. */
     internal val down: TakingDown? = null,
+    /** What the same builder needs right after this, when it is one part of something longer: he takes that along too. */
+    private val later: () -> List<String> = { emptyList() },
+    /** He comes from the part before this one, and has his things with him. */
+    private var stocked: Boolean = false,
 ) {
     /** Pieces of [old], or what is left of them, where [blueprint] has nothing. The last one that went up goes first. */
     private val leftovers: List<Step> = down?.steps ?: old?.steps.orEmpty().reversed().mapNotNull { step ->
@@ -134,9 +142,6 @@ class BuildJob internal constructor(
     /** It has not tried anything yet. Who was asked to build is the only one there is, or the first of several. */
     internal var isFresh = true
         private set
-
-    /** The builder has been at the chest for this building. Before that it may still carry what is left of another one. */
-    private var stocked = false
 
     /** Before [start], for who wants to know [done] and [builder] at once. The place must be loaded. */
     fun prepare(world: World) {
@@ -246,7 +251,7 @@ class BuildJob internal constructor(
             return
         }
         looks = 0
-        if (down != null && !hasRoomFor(world, step!!, from as? Supply.From)) return
+        if ((down != null || blueprint.isOnLand && piece == null) && !hasRoomFor(world, step!!, from as? Supply.From)) return
         if (piece != null) return ground!!.work(this, piece, from as Supply.From)
         step!!
         val request = ++requests
@@ -294,7 +299,7 @@ class BuildJob internal constructor(
     internal fun makesWay(being: LivingEntity): Boolean = ++crowded >= CROWDED && builder?.putsAside(being) == true
 
     internal fun tellOwner(message: Component) {
-        server.getPlayer(owner)?.sendMessage(message)
+        whose.tell(message)
     }
 
     private fun builderIn(world: World): Builder = builder ?: newBuilder(world, site, blueprint).also { builder = it }
@@ -430,13 +435,14 @@ class BuildJob internal constructor(
         // A listener of the event may have stopped the job. Then there is no builder any more.
         builder?.hands?.takeIf { it.hasRoom(item.type) }?.let { return it.addKnown(item.type, 1, site.at(cell)) }
         val left = if (to is Supply.From) to.store.put(item.type, 1) else 1
-        if (left > 0) world.dropItemNaturally(world.blockAt(site.at((blueprint.core ?: blueprint.steps.first()).cell)).location.add(0.5, 1.0, 0.5), item)
+        if (left > 0) world.dropItemNaturally(world.blockAt(site.at(blueprint.core?.cell ?: cell)).location.add(0.5, 1.0, 0.5), item)
     }
 
     /** Whether the item of [step] has somewhere to go, so that nothing drops. False: the builder empties his hands first, or waits for room. */
     private fun hasRoomFor(world: World, step: Step, from: Supply.From?): Boolean {
         if (from == null || step === blueprint.core || step.item == "water_bucket") return true
-        val type = plain(step.itemOf(world.blockAt(site.at(step.cell)))).type
+        val known = if (down != null) step else old?.steps?.find { it.cell == step.cell && world.blockAt(site.at(it.cell)).isOf(it.parts[it.cell]) } ?: return true
+        val type = plain(known.itemOf(world.blockAt(site.at(step.cell)))).type
         val hands = builder?.hands
         if (hands?.hasRoom(type) ?: from.store.hasRoom(type)) return true
         val chest = hands?.let { from.store.into.find { one -> hands.contents.keys.any(one::hasRoom) } }?.let { from.store.at(it.chest) }
@@ -446,9 +452,9 @@ class BuildJob internal constructor(
         }
         waiting = "the builder brings away what he has taken down"
         nextTryIn(STEP_TICKS)
-        send({ goToChest(chest.chest, chest.building, it) }) { _, _, there ->
+        send({ goToChest(chest.chest, chest.building, it) }) { world, _, there ->
             if (!there) return@send waitFor("the builder cannot get to ${from.store.name}")
-            if (chest.whyNot == null) hands.exchange(chest, emptyList())
+            if (chest.whyNot == null) hands.exchange(chest, itemsLeft(world))
             nextTryIn(CHEST_TICKS)
         }
         return false
@@ -530,7 +536,10 @@ class BuildJob internal constructor(
         return leftovers.find { it.parts.any { (cell, part) -> world.blockAt(site.at(cell)).isOf(part) } } ?: missing.firstOrNull()
     }
 
-    private fun itemsLeft(world: World) = if (down != null) emptyList() else world.missingItems(site, blueprint, isRepair, gone)
+    /** What the builder carries on a road keeps while he is at its ground: he would only have to fetch it again. */
+    internal fun keeps(): List<String> = if (blueprint.isOnLand) world()?.let(::itemsLeft).orEmpty() else emptyList()
+
+    private fun itemsLeft(world: World) = if (down != null) emptyList() else world.missingItems(site, blueprint, isRepair, gone) + later()
 
     private fun finish() {
         stop()
@@ -544,7 +553,7 @@ class BuildJob internal constructor(
         val world = world()
         // It belongs to the world that is gone.
         if (world == null) releaseBuilder()
-        val player = server.getPlayer(owner)
+        val player = whose.player()
         when {
             player == null -> waitFor("you are away")
             world == null -> waitFor("its world is not loaded")
@@ -583,10 +592,10 @@ class BuildJob internal constructor(
 
     private fun guarded(work: () -> Unit) {
         try {
-            work()
+            OwnWork.of(whose.colony, work)
         } catch (e: Throwable) {
             openRequest = null
-            if (ERROR !in told) plugin.logger.log(Level.SEVERE, "A step of building the ${blueprint.name} of $owner failed", e)
+            if (ERROR !in told) plugin.logger.log(Level.SEVERE, "A step of building the ${blueprint.name} of the colony ${whose.colony} failed", e)
             if (!over) waitFor(ERROR, SLOW_TICKS)
         }
     }

@@ -239,7 +239,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
             if (isGoal) hasBrought(errand, tool.type, 1)
             if (!tool.isUsable) {
                 val message = "The courier has brought the ${nameOf(tool.type)} of the ${title(errand.from)} to the ${title(chest.building)}: it is almost broken. Please repair it."
-                owner.sendMessage(text(message, NamedTextColor.YELLOW))
+                at.says(text(message, NamedTextColor.YELLOW))
             }
         }
         if (hands.isEmpty && hands.tool == null) finish()
@@ -249,7 +249,6 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
 
     /**
      * Into the box of the owner comes no more than he waits for, and that is no longer ordered in the same moment. The rest goes to a Warehouse.
-     * After a crash the world is as it was saved last, and an order that was filled since then is not open again: he can order it anew.
      */
     private fun bringOrdered(world: World, errand: Errand, chest: Stock) {
         swingAt(world, chest.chest)
@@ -258,7 +257,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
             hands.putInto(chest, type, count)
             val some = before - hands.count(type)
             if (some == 0) continue
-            shared.colonies.hasBrought(chest.building, type, some)
+            shared.colonies.hasBrought(world, chest.building, type, some)
             hasBrought(errand, type, some)
         }
         if (hands.isEmpty && hands.tool == null) finish()
