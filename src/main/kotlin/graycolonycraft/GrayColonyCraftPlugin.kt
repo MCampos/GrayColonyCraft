@@ -26,6 +26,8 @@ import graycolonycraft.feature.Features
 import graycolonycraft.feature.LooseThings
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
+import graycolonycraft.home.Entrances
+import graycolonycraft.home.Guided
 import graycolonycraft.lumber.PlacedLogs
 import graycolonycraft.npc.CITIZENS
 import graycolonycraft.npc.ChunkHolds
@@ -57,6 +59,7 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
     private var placing: Placing? = null
     private var population: Population? = null
     private var copies: WorldCopies? = null
+    private var entrances: Entrances? = null
 
     /** The features that run. */
     private var running: List<Running> = emptyList()
@@ -73,7 +76,7 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         val failed = FailedWalks(this)
         population = service?.let {
             Population(this, it, { running.flatMap { feature -> feature.activities } }) { colonist, name, place ->
-                if (citizensRuns()) CitizensBody(holds, failed, name, colonist.id, place) else null
+                if (citizensRuns()) Guided(CitizensBody(holds, failed, name, colonist.id, place)) { entrances } else null
             }
         }
         val stores = service?.let(::Stores)
@@ -114,6 +117,7 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         builds.resume()
         population!!.start()
         val shared = Shared(this, service, builds, stores, population!!, { running }, placing::open).also { it.holds = holds }
+        entrances = shared.entrances
         Features.all.forEach { feature -> start(feature, shared)?.let { running += it } }
     }
 
@@ -141,6 +145,7 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
             }
         }
         running = emptyList()
+        entrances = null
         placing?.close()
         placing = null
         builds?.close()
@@ -165,7 +170,7 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         fun lasting() = people.colonistOf(person)?.let { colonies?.skills?.toolsLastFor(it, bow = false) } ?: 1.0
         fun builder(being: LivingEntity) =
             people.whoIs(being)?.takeIf { who -> colonies?.lifeOf(who)?.job == Job.BUILDER.id }?.let(people::personOf)?.body
-        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true, ::limit, ::lasting, ::builder) { act ->
+        return WalkingBuilder(this, world.uid, site, blueprint, person, builds?.handsAt(world, site), building?.isInUse == true, ::limit, ::lasting, ::builder, { entrances }) { act ->
             people.colonistOf(person)?.let { colonies?.skills?.learns(it, act) }
         }
     }

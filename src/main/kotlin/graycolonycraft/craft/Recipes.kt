@@ -52,6 +52,8 @@ private val ofString = mapOf(
     Tool.BOW to make(1, "bow", of(3, "stick"), of(3, "string")),
 )
 
+private val SAWN = Regex("_(planks|stairs|slab|fence|fence_gate)$")
+
 internal object SAWMILL : Trade(
     "sawmill", Job.SAWYER, "crafting_table",
     listOf(
@@ -69,6 +71,9 @@ internal object SAWMILL : Trade(
         colours.map { make(1, "${it}_bed", of(3, "${it}_wool"), planks(3)) } + colours.map { make(3, "${it}_carpet", of(2, "${it}_wool")) },
 ) {
     override fun recipesFor(request: Request): List<Recipe> = request.kind?.let { listOfNotNull(ofString[it]) } ?: super.recipesFor(request)
+
+    /** What is only cut: the stonecutter in the hall is the saw. */
+    override fun stationsFor(product: Material): List<String> = if (SAWN.containsMatchIn(product.key.key)) listOf("stonecutter") else emptyList()
 
     /** Without a rod nobody can fish at all, so what somebody works with comes before all other things. In each of the two the order stays. */
     override fun inTurn(wanted: List<Request>): List<Request> = wanted.sortedBy { if (it.kind != null) 0 else 1 }

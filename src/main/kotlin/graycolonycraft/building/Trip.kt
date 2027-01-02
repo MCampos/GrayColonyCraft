@@ -114,7 +114,7 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
                 return true
             }
         }
-        if (wantsToSearch(here, away) && isSearching(here)) {
+        if (wantsToSearch(here, away) && isSearching(body, here)) {
             headway += since
             return true
         }
@@ -159,14 +159,14 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
     }
 
     /** Looks for the way overland, which takes some ticks. Where no walk has led on along the last one, the next goes around that. */
-    private fun isSearching(here: Location): Boolean {
+    private fun isSearching(body: Body, here: Location): Boolean {
         route?.let { way ->
             for (i in passed + BLOCKED until min(passed + POINT, way.size)) way[i].run {
                 for (x in -1..1) for (z in -1..1) shut += Column(blockX + x, blockZ + z)
             }
         }
         route = null
-        val now = search ?: Overland.search(here, goal, shut).also { search = it }
+        val now = search ?: Overland.search(here, body.frontOf(goal), shut).also { search = it }
         if (now.goesOn()) return true
         search = null
         searches = if (now.way == null) SEARCHES else searches + 1

@@ -14,6 +14,7 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.home.Doors
+import graycolonycraft.home.Entrances
 import graycolonycraft.life.Leaves
 import graycolonycraft.npc.ChunkHolds
 import graycolonycraft.npc.Population
@@ -170,6 +171,9 @@ internal class Shared(
 
     /** One for all, so that no feature shuts a door that a colonist of another one still goes through. */
     val doors = Doors()
+
+    /** One for all too: how they get into a building, and where they stand there. */
+    val entrances = Entrances(plugin, colonies, doors)
 
     init {
         people.onDuty = { who -> running.any { it.onDuty(who) } }

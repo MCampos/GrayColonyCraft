@@ -36,6 +36,9 @@ internal open class Trade(val type: String, val job: Job, val table: String, val
     /** All by which it could make what [request] asks for, the one to be used first in front. A tool of any kind is for a trade that says so. */
     open fun recipesFor(request: Request): List<Recipe> = if (request.kind == null) listOfNotNull(recipeFor(request.item)) else emptyList()
 
+    /** At which blocks of its building [product] is made, the one that fits best first. Where none of them is there it is the [table]. */
+    open fun stationsFor(product: Material): List<String> = emptyList()
+
     /** [wanted], the most urgent first, in the order in which material is spent on it. */
     open fun inTurn(wanted: List<Request>): List<Request> = wanted
 

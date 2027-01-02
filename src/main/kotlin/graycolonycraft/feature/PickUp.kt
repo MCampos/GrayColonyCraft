@@ -1,10 +1,10 @@
 package graycolonycraft.feature
 
 import graycolonycraft.building.Body
+import graycolonycraft.building.Building
 import graycolonycraft.building.Hands
 import graycolonycraft.building.Job
 import graycolonycraft.building.Store
-import graycolonycraft.building.placeFor
 import graycolonycraft.building.jobsOf
 import graycolonycraft.building.some
 import graycolonycraft.colony.BlockPosition
@@ -37,8 +37,9 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
     private class Pocket(val world: World, val hands: Hands, var worked: Int) {
         val isEmpty get() = hands.isEmpty && hands.tool == null
 
-        /** On its way to [chest] with it. */
+        /** On its way to [chest] with it, [inside] that building or, when that is null, beside it. */
         var way: Way? = null
+        var inside: Building? = null
         var chest: BlockPosition? = null
 
         /** It has not got rid of it, and does not set off again before this tick. */
@@ -173,13 +174,18 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
         val place = shared.colonies.all().find { it.id == who.colony }?.let { placeFor(who, it, pocket) } ?: return false
         val chest = place.chest
         if (pocket.way == null || pocket.chest != chest) {
-            pocket.way = wayTo(place, here)
+            pocket.way = wayTo(pocket, place, here, body)
             pocket.chest = chest
         }
         // Without a place to stand it does it from where it is, as every worker.
         val arrival = pocket.way?.look(body, ACTIVITY_TICKS) ?: Arrival.THERE
         if (arrival == Arrival.ON_THE_WAY) return true
         pocket.way = null
+        if (arrival == Arrival.STUCK) pocket.inside?.let {
+            // At the next look it sets off to a place outside.
+            shared.entrances.hasFailed(it)
+            return true
+        }
         if (arrival == Arrival.THERE) body.workAt(middle(world, chest).add(0.0, 0.5, 0.0))
         if (arrival == Arrival.STUCK || !give(pocket, place)) pocket.waitsUntil = server.currentTick + PATIENCE
         return true
@@ -189,10 +195,11 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
         pockets[who.id]?.way = null
     }
 
-    private fun wayTo(place: Store, here: Location): Way? {
-        val design = place.building.design ?: return null
+    private fun wayTo(pocket: Pocket, place: Store, here: Location, body: Body): Way? {
         val from = BlockPosition(place.chest.world, here.blockX, here.blockY, here.blockZ)
-        return here.world.placeFor(place.chest, place.building.site, design, from)?.let { Way(middle(here.world, it)) }
+        val stand = shared.entrances.standFor(here.world, place.chest, place.building, from, body)
+        pocket.inside = place.building.takeIf { stand?.isInside == true }
+        return stand?.let { Way(middle(here.world, it.place), mayBePut = !it.isInside) }
     }
 
     private fun middle(world: World, place: BlockPosition) = Location(world, place.x + 0.5, place.y.toDouble(), place.z + 0.5)

@@ -3,7 +3,7 @@ package graycolonycraft.craft
 import graycolonycraft.building.Store
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.hasSeveral
-import graycolonycraft.building.placeFor
+import graycolonycraft.building.Rooms
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.feature.LOOK_TICKS
 import graycolonycraft.feature.Labourer
@@ -83,12 +83,11 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         val product = task.recipe.product
         val lacking = task.takes.entries.find { (type, count) -> hands.count(type) < count * task.times }
         if (lacking != null) return get(world, task, lacking.key, lacking.value)
-        val design = at.building.design!!
-        val table = tableIn(world) ?: throw Waits(
+        val table = tableIn(world, product) ?: throw Waits(
             "the ${craft.table.replace('_', ' ')} of $house is gone", told = true, advice = ". Put a new one there", brief = "the table is gone", todo = "Put a ${craft.table.replace('_', ' ')} there",
         )
         doing = "the ${at.title} makes ${product.many}"
-        if (!isAt(world, table) { from -> world.placeFor(table, at.building.site, design, from) }) return
+        if (!isAt(world, table, at.building)) return
         if (worked < ticksAt(at.building.workingLevel)) {
             if (worked.toInt() % SWING < LOOK_TICKS) swingAt(world, table)
             worked += LOOK_TICKS * (at.personOf()?.speed ?: 1.0)
@@ -176,8 +175,14 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         waits(if (untaught.isEmpty()) "no recipes have been taught yet" else "these recipes have not been taught yet: ${untaught.inWords()}", brief = "needs recipes")
     }
 
-    private fun tableIn(world: World): BlockPosition? = at.building.design!!.parts.entries.filter { it.value.block == craft.table }
-        .map { at.building.site.at(it.key) }.find { world.blockAt(it).type.item == craft.table }
+    /** Where [product] is made: at the block that fits it, if that stands there and somebody can work at it, else at the one of the trade. */
+    private fun tableIn(world: World, product: Material): BlockPosition? {
+        val design = at.building.design!!
+        fun standing(block: String) = design.parts.entries.filter { it.value.block == block }
+            .filter { (cell, part) -> world.blockAt(at.building.site.at(cell)).type.item.let { it == block || it in part.alsoFine } }.map { it.key }
+        val fitting = craft.stationsFor(product).firstNotNullOfOrNull { block -> standing(block).find { Rooms.of(design).placesAt(it).isNotEmpty() } }
+        return (fitting ?: standing(craft.table).firstOrNull())?.let(at.building.site::at)
+    }
 
     companion object {
         /** In ticks. */

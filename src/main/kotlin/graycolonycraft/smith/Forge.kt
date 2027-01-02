@@ -61,6 +61,9 @@ private val things = listOf(
     make(Material.BLAST_FURNACE, iron(5), one(Material.FURNACE), one(Material.SMOOTH_STONE, 3)),
 )
 
+private val shaped = (ofIron.values + ofStone.values + ofDiamond.values + armour.values).map { it.product }.toSet()
+private val blades = listOf(ofIron, ofStone, ofDiamond).flatMap { of -> listOfNotNull(of[Tool.SWORD], of[Tool.AXE], of[Tool.HOE], of[Tool.SHEARS]) }.map { it.product }.toSet()
+
 /** From this level on diamond is worked, when the owner has taught it. */
 internal const val DIAMOND_FROM = 4
 
@@ -71,6 +74,13 @@ internal object BLACKSMITHS_HUT : Trade("blacksmiths_hut", Job.BLACKSMITH, "smit
      */
     override fun recipesFor(request: Request): List<Recipe> =
         request.kind?.let { kind -> listOfNotNull(ofIron[kind], armour[kind], ofStone[kind], ofDiamond[kind]).filter { levelFor(it.product) <= request.level } } ?: super.recipesFor(request)
+
+    /** Blades are ground, and all other tools and the armour are beaten into shape. */
+    override fun stationsFor(product: Material): List<String> = when (product) {
+        in blades -> listOf("grindstone", "anvil")
+        in shaped -> listOf("anvil", "grindstone")
+        else -> emptyList()
+    }
 
     /** Tools of those who have none come before all other things, and armour is one of these. In each of the two the order stays. */
     override fun inTurn(wanted: List<Request>): List<Request> = wanted.sortedBy { if (it.kind != null && !it.kind.isArmour) 0 else 1 }

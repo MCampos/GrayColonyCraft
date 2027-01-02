@@ -98,7 +98,8 @@ internal class Crew(private val shared: Shared, private val type: String, privat
         val hands = LeftBehind.takeUp(plugin, world, whose, keepsTool = true)?.also { toSave += world } ?: Hands()
         shared.atWork += whose
         lateinit var place: Workshop
-        place = Workshop(plugin, shared.colonies, shared.stores, colony, building, hands, { posts.workerAt(whose, building)?.let(shared.people::personOf) }, { posts.workerAt(whose, building) }) { reason ->
+        val personOf = { posts.workerAt(whose, building)?.let(shared.people::personOf) }
+        place = Workshop(plugin, shared.colonies, shared.stores, colony, building, hands, personOf, { posts.workerAt(whose, building) }, shared.entrances) { reason ->
             plugin.logger.info("The ${place.title} of the colony ${colony.id} waits. The owner was told: $reason")
             val message = "The ${place.title} waits: $reason. Work goes on by itself as soon as possible."
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
