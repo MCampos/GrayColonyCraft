@@ -11,9 +11,13 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyStorage
 import graycolonycraft.colony.Life
+import graycolonycraft.colony.Member
 import graycolonycraft.colony.PassingStorageException
 import graycolonycraft.colony.PostOrder
+import graycolonycraft.colony.Rank
 import graycolonycraft.colony.Refusal
+import graycolonycraft.colony.Right
+import graycolonycraft.colony.RightOfRank
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.UnusableStorageException
 import graycolonycraft.skill.Skill
@@ -253,6 +257,41 @@ class SqliteColonyStorage internal constructor(
     override fun setForPlayer(player: UUID, name: String, value: Int?) = write {
         if (value == null) change("DELETE FROM player_setting WHERE player_uuid = ? AND name = ?", player, name)
         else change("INSERT INTO player_setting (player_uuid, name, value) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", player, name, value)
+        Unit
+    }
+
+    @Synchronized
+    override fun loadMembers(): Map<UUID, Map<UUID, Member>> =
+        loadRows("SELECT colony_id, player_uuid, rank, name, told FROM colony_member ORDER BY rowid") {
+            UUID.fromString(getString(2)) to Member(rankOf(getString(3)), getString(4), getInt(5) != 0)
+        }.groupBy({ it.first }, { it.second }).mapValues { it.value.toMap() }
+
+    private fun rankOf(id: String) = checkNotNull(Rank.GIVEN.find { it.id == id }) { "there is no rank \"$id\"" }
+
+    @Synchronized
+    override fun setMember(colony: UUID, player: UUID, member: Member?) = write {
+        if (member == null) change("DELETE FROM colony_member WHERE colony_id = ? AND player_uuid = ?", colony, player)
+        else change(
+            "INSERT INTO colony_member (colony_id, player_uuid, rank, name, told) VALUES (?, ?, ?, ?, ?) " +
+                "ON CONFLICT DO UPDATE SET rank = excluded.rank, name = excluded.name, told = excluded.told",
+            colony, player, member.rank.id, member.name, if (member.told) 1 else 0,
+        )
+        Unit
+    }
+
+    @Synchronized
+    override fun loadRights(): Map<UUID, Map<RightOfRank, Boolean>> = loadRows("SELECT colony_id, rank, name, allowed FROM colony_right ORDER BY rowid") {
+        val name = getString(3)
+        RightOfRank(rankOf(getString(2)), checkNotNull(Right.entries.find { it.id == name }) { "there is no right \"$name\"" }) to (getInt(4) != 0)
+    }.groupBy({ it.first }, { it.second }).mapValues { it.value.toMap() }
+
+    @Synchronized
+    override fun setRight(colony: UUID, of: RightOfRank, allowed: Boolean?) = write {
+        if (allowed == null) change("DELETE FROM colony_right WHERE colony_id = ? AND rank = ? AND name = ?", colony, of.rank.id, of.right.id)
+        else change(
+            "INSERT INTO colony_right (colony_id, rank, name, allowed) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET allowed = excluded.allowed",
+            colony, of.rank.id, of.right.id, if (allowed) 1 else 0,
+        )
         Unit
     }
 
@@ -500,6 +539,8 @@ class SqliteColonyStorage internal constructor(
         loadBuildingSettings()
         loadHolds()
         loadPlayerSettings()
+        loadMembers()
+        loadRights()
     }
 
     /** 0 for a new file. Throws when this plugin must not write to the file. Call it before the transaction's first write. */

@@ -8,6 +8,7 @@ import graycolonycraft.building.jobsOf
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
 import graycolonycraft.command.describe
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
@@ -19,9 +20,9 @@ import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
 
-/** The most buildings on one page: two rows. When there are more, the last slot of them is for the arrow to the next page. As many pictures of the features. */
+/** The most buildings on one page: two rows. When there are more, the last slot of them is for the arrow to the next page. Of the pictures of the features a row more. */
 private const val BUILDINGS = 18
-private const val ENTRIES = 18
+private const val ENTRIES = 27
 
 /** The most colonists that are shown: the first row without the colony and a gap. */
 private const val COLONISTS = 7
@@ -38,12 +39,11 @@ internal class ColonyMenu(
     private val colonies: ColonyService,
     private val builds: Builds,
     private val features: () -> List<Running>,
-    private val colony: Colony,
+    override val colony: Colony,
     private val world: World,
     /** Which of the pages of buildings is shown, by its index. */
     private var page: Int = 0,
 ) : Clickable {
-    override val owner get() = colony.owner
     private val menu: Inventory
     private val entries: List<MenuEntry> = features().flatMap { it.menu(colony) }.take(ENTRIES)
     private val firstEntry: Int
@@ -98,6 +98,8 @@ internal class ColonyMenu(
     )
 
     override fun at(slot: Int): ((Player) -> Unit)? = clicks[slot] ?: entries.getOrNull(slot - firstEntry)?.click
+
+    override fun rightAt(slot: Int): Right = if (slot in clicks) Right.MANAGE else entries.getOrNull(slot - firstEntry)?.right ?: Right.MANAGE
 
     override fun again() = ColonyMenu(server, colonies, builds, features, colony, world, page)
 

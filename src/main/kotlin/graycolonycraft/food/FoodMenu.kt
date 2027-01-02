@@ -34,7 +34,7 @@ internal class FoodMenu(private val shared: Shared) {
         return MenuEntry(picture(Material.BREAD, "Food", lines)) { player ->
             // What was clicked and is not stored yet: the page shows it already.
             val chosen = HashMap<String, Boolean>()
-            shared.open(player, ClickMenu(player.server, "Food", colony.owner) { page(colony, chosen) })
+            shared.open(player, ClickMenu(player.server, "Food", colony) { page(colony, chosen) })
         }
     }
 

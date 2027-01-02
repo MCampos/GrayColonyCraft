@@ -31,6 +31,8 @@ This is an early version. Back up your world before you try it.
 - **The land of a colony** is protected from other players. It is a square around the Town Hall where the colony was founded, and grows with the level
   of the Town Hall: 176, 208, 240, 272 and 336 blocks long at the levels 1 to 5. It never gets smaller. A new colony needs at least 200 blocks
   between its land and that of every other one. `/colony border` shows where the land ends.
+- **Friends:** at the Town Hall or with `/colony friends` you add other players. A friend may use doors and chests and change blocks. An officer may do
+  nearly everything that you may, and the colony also goes on while only he is there. Somebody hostile may use nothing. You can switch what each rank may do.
 
 ## What you need
 

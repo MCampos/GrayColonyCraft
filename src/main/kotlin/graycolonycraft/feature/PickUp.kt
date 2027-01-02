@@ -11,6 +11,7 @@ import graycolonycraft.building.some
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.runnerOf
 import org.bukkit.Location
 import org.bukkit.Sound
 import org.bukkit.World
@@ -97,7 +98,7 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
         if (person.atWork) pocket.worked = server.currentTick
         val body = person.body ?: return
         val here = body.location?.takeIf { it.world == pocket.world } ?: return
-        if (server.getPlayer(colony.owner) == null) return
+        if (shared.colonies.runnerOf(colony, server) == null) return
         // Also when it walks: a worker may stand at its chest for a shorter time than there is between two looks.
         if (!pocket.isEmpty && pocket.way == null) {
             placeFor(who, colony, pocket)?.takeIf { isAt(here, it.chest) }?.let { give(pocket, it) }
@@ -171,7 +172,7 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
         val pocket = pockets[who.id]?.takeIf { !it.isEmpty && it.world == world } ?: return false
         val now = server.currentTick
         if (now < pocket.waitsUntil || (pocket.way == null && now - pocket.worked < IDLE_TICKS)) return false
-        if (server.getPlayer(colony.owner) == null || shared.people.personOf(who)?.body?.location?.world != world) return false
+        if (shared.colonies.runnerOf(colony, server) == null || shared.people.personOf(who)?.body?.location?.world != world) return false
         return placeFor(who, colony, pocket) != null
     }
 

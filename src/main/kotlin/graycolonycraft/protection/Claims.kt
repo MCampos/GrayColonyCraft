@@ -2,6 +2,8 @@ package graycolonycraft.protection
 
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Rank
+import graycolonycraft.colony.Right
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -29,6 +31,29 @@ fun protectClaims(plugin: Plugin, colonies: ColonyService?) {
     listOf(PlayerGuard(claims), NatureGuard(claims), ThingGuard(claims)).forEach { plugin.server.pluginManager.registerEvents(it, plugin) }
 }
 
+/** Whether [player] is hostile to [colony], so that he reads no sign and no page there. */
+internal fun ColonyService.keepsOut(player: Player, colony: Colony): Boolean = friends.rankOf(player.uniqueId, colony) == Rank.HOSTILE && !player.hasPermission(BYPASS)
+
+/**
+ * While the people of a colony work they place and break blocks as the game does it for a player: in the name of whoever keeps the colony running. What he may
+ * there himself is no question then. Server thread only.
+ */
+internal object OwnWork {
+    /** The id of the colony whose people are at work in this very moment. */
+    var colony: UUID? = null
+        private set
+
+    fun <T> of(colony: UUID, work: () -> T): T {
+        val before = this.colony
+        this.colony = colony
+        try {
+            return work()
+        } finally {
+            this.colony = before
+        }
+    }
+}
+
 /** Whose land a place is, and who may change it. Server thread only. */
 internal class Claims(private val plugin: Plugin, private val colonies: ColonyService) {
     /** When each player last read whose land it is, in ticks of the server. */
@@ -46,18 +71,18 @@ internal class Claims(private val plugin: Plugin, private val colonies: ColonySe
     }
 
     /**
-     * Whether [doer] may not change [land]; a player is told. [otherwise] is the answer when nobody is behind it, or a mob that
+     * Whether [doer] may not do on [land] what takes this [right]; a player is told. [otherwise] is the answer when nobody is behind it, or a mob that
      * acts by itself. Never on nobody's land.
      */
-    fun refuses(doer: Entity?, land: Colony?, otherwise: Boolean = false): Boolean {
+    fun refuses(doer: Entity?, land: Colony?, right: Right = Right.BLOCKS, otherwise: Boolean = false): Boolean {
         if (land == null) return false
         val behind = doer?.let(::behind)
         val may = when (behind) {
-            is Player -> behind.uniqueId == land.owner || behind.hasPermission(BYPASS)
+            is Player -> may(behind, land, right)
             is Projectile -> {
                 val shooter = behind.shooter
                 // The id is all that is left when the shooter is not on the server any more.
-                if (shooter is BlockProjectileSource) of(shooter.block)?.id == land.id else behind.ownerUniqueId == land.owner
+                if (shooter is BlockProjectileSource) of(shooter.block)?.id == land.id else behind.ownerUniqueId?.let { colonies.friends.may(it, right, land) } == true
             }
             is FallingBlock -> behind.origin?.let { of(it)?.id == land.id } ?: !otherwise
             is Wither -> false
@@ -65,6 +90,32 @@ internal class Claims(private val plugin: Plugin, private val colonies: ColonySe
         }
         if (!may && behind is Player) tell(behind, land)
         return !may
+    }
+
+    private fun may(player: Player, land: Colony, right: Right): Boolean {
+        // What a colony does by itself has nothing to do with what the player may in whose name it is done, not even an admin: all on its own land, and nothing on
+        // another one.
+        OwnWork.colony?.let { return it == land.id }
+        return colonies.friends.may(player.uniqueId, right, land) || player.hasPermission(BYPASS)
+    }
+
+    /**
+     * Whether a player is behind [doer] who may not even go in and out of [land] and use what everybody may. A colonist opens a gate as a player too, and nothing
+     * that is switched is for him.
+     */
+    fun shutsOut(doer: Entity, land: Colony?): Boolean {
+        if (land == null) return false
+        val player = behind(doer) as? Player ?: return false
+        return !player.hasMetadata("NPC") && refuses(player, land, Right.DOORS)
+    }
+
+    /** The same for what even who may open no door can look at, and for the animals and colonists: only who is hostile is kept from them. */
+    fun isHostile(doer: Entity, land: Colony?): Boolean {
+        if (land == null) return false
+        val player = behind(doer) as? Player ?: return false
+        if (player.hasMetadata("NPC") || !colonies.keepsOut(player, land)) return false
+        tell(player, land)
+        return true
     }
 
     /** The player who is behind what [doer] does. When there is none, [doer]. */

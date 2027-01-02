@@ -12,7 +12,9 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonies
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Member
 import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.Rank
 import graycolonycraft.colony.untilStored
 import graycolonycraft.npc.ChunkHolds
 import graycolonycraft.npc.Population
@@ -190,6 +192,37 @@ class StayLoadedTest {
         ticks(19 * MINUTE)
         assertEquals(chunksOf(hut), world.tickets)
         ticks(2 * MINUTE)
+        assertEquals(emptySet<Any>(), world.tickets)
+    }
+
+    @Test
+    fun `an officer starts the 20 minutes as the owner does, also while the owner is not on the server, and a friend does not`() {
+        val hut = building(Blueprints.BUILDERS_HUT.name, 0, 0)
+        val (officer, friend) = List(2) { server.addPlayer() }
+        storage.members[home.id] = mutableMapOf(
+            officer.uniqueId to Member(Rank.OFFICER, officer.name, true), friend.uniqueId to Member(Rank.FRIEND, friend.name, true),
+        )
+        owner.goTo(1000, 0)
+        officer.goTo(1000, 0)
+        friend.goTo(5, 5)
+        begin()
+        ticks(MINUTE)
+        assertEquals(emptySet<Any>(), world.tickets)
+        officer.goTo(5, 5)
+        ticks(40)
+        assertEquals(chunksOf(hut), world.tickets)
+        officer.goTo(1000, 0)
+        owner.disconnect()
+        ticks(19 * MINUTE)
+        assertEquals(chunksOf(hut), world.tickets)
+        ticks(2 * MINUTE)
+        assertEquals(emptySet<Any>(), world.tickets)
+        // And when nobody of them is left it ends at once.
+        officer.goTo(5, 5)
+        ticks(40)
+        assertEquals(chunksOf(hut), world.tickets)
+        officer.disconnect()
+        ticks(20)
         assertEquals(emptySet<Any>(), world.tickets)
     }
 

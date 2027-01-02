@@ -11,6 +11,7 @@ import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isOf
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
 import graycolonycraft.repair.isGap
 import org.bukkit.Material
@@ -110,11 +111,11 @@ internal class Ghosts(private val plugin: Plugin, private val colonies: ColonySe
     }
 
     private fun nearOf(player: Player, before: List<Building>): List<Building> {
-        val colony = colonies.ownedBy(player.uniqueId) ?: return emptyList()
-        if (!colonies.seesOutlines(player.uniqueId)) return emptyList()
+        val mine = colonies.all().filter { colonies.friends.may(player.uniqueId, Right.BUILD, it) }
+        if (mine.isEmpty() || !colonies.seesOutlines(player.uniqueId)) return emptyList()
         val world = player.world
         val key = world.key.toString()
-        return colonies.buildingsOf(colony).filter { it.state == BuildingState.UNDER_CONSTRUCTION || it.state == BuildingState.UNDER_REPAIR }.mapNotNull { building ->
+        return mine.flatMap(colonies::buildingsOf).filter { it.state == BuildingState.UNDER_CONSTRUCTION || it.state == BuildingState.UNDER_REPAIR }.mapNotNull { building ->
             val design = building.blueprint?.takeIf { building.corner.world == key } ?: return@mapNotNull null
             val away = building.awayFrom(player, design)
             // Who stands right at the edge does not see it come and go.

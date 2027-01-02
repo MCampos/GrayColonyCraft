@@ -3,6 +3,7 @@ package graycolonycraft.command
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Builds
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 
@@ -19,9 +20,9 @@ class BuildCommand(private val colonies: ColonyService, private val builds: Buil
             val one = all.dropLast(1).joinToString() + " or " + all.last()
             return sender.refuse("Usage: /colony build $CANCEL. To build, craft $one and use it on the ground.")
         }
-        val colony = colonies.ownedBy(sender.uniqueId) ?: return sender.refuse(NO_COLONY)
+        val colony = colonies.meantBy(sender, Right.BUILD) ?: return sender.refuse(colonies.whyNone(sender))
         // It tells the owner itself, when it is stored.
-        builds.cancel(colony, number)?.let(sender::refuse)
+        builds.cancel(colony, number, sender.uniqueId)?.let(sender::refuse)
     }
 
     override fun complete(args: List<String>): List<String> = if (args.size == 1) listOf(CANCEL) else emptyList()

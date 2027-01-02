@@ -27,7 +27,7 @@ internal class TunnelMenu(private val shared: Shared) {
     }
 
     private fun entry(colony: Colony, words: String, page: () -> List<MenuEntry>) =
-        MenuEntry(picture(Material.OAK_FENCE, "Mine tunnels", words.inLines())) { player -> shared.open(player, ClickMenu(server, "Mine tunnels", colony.owner, entries = page)) }
+        MenuEntry(picture(Material.OAK_FENCE, "Mine tunnels", words.inLines())) { player -> shared.open(player, ClickMenu(server, "Mine tunnels", colony, entries = page)) }
 
     private fun minesOf(colony: Colony) = shared.colonies.buildingsOf(colony).filter { it.type == MineFeature.TYPE && it.isInUse }
 
@@ -57,7 +57,7 @@ internal class TunnelMenu(private val shared: Shared) {
         val lines = listOf("${shared.builds.title(mine)} at ${mine.corner.x}, ${mine.corner.y}, ${mine.corner.z}", "${told.length} of ${Tunnel.LONGEST} blocks long", state) +
             listOfNotNull(miner?.lacking?.takeIf { !told.isOver(mine.workingLevel) }?.let { "$it." }, "Click to make the miner look again.".takeIf { hasEnded })
         val icon = if (told.isFinished) Material.TORCH else if (hasEnded) Material.COBBLESTONE else Material.IRON_PICKAXE
-        return MenuEntry(picture(icon, name, lines.flatMap { it.inLines() }), if (hasEnded) { _ -> looksAgain(tunnel, miner) } else null)
+        return MenuEntry(picture(icon, name, lines.flatMap { it.inLines() }), click = if (hasEnded) { _ -> looksAgain(tunnel, miner) } else null)
     }
 
     /** The menu was drawn a while ago. */

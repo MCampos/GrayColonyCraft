@@ -5,6 +5,7 @@ import graycolonycraft.building.Person
 import graycolonycraft.building.hurts
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Shared
 import org.bukkit.Location
@@ -58,7 +59,7 @@ internal class Talks(private val shared: Shared, private val pages: ShowsPeople)
         // The game sends one event for each hand.
         if (event.hand != EquipmentSlot.HAND) return
         val colony = shared.colonies.all().find { it.id == who.colony } ?: return
-        if (player.uniqueId != colony.owner) return player.refuse("${who.name} belongs to the colony \"${colony.name}\". Only its owner can see more.")
+        if (!shared.colonies.friends.may(player.uniqueId, Right.MANAGE, colony)) return player.refuse("${who.name} belongs to the colony \"${colony.name}\". Only its owner and officers can see more.")
         begin(player, colony, who)
     }
 

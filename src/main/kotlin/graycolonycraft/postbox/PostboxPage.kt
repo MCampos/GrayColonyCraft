@@ -66,7 +66,7 @@ internal class PostboxPage(private val shared: Shared) {
     fun open(player: Player, colony: Colony, box: Building) {
         val state = State()
         val own = { item: ItemStack -> { who: Player -> pick(who, state, item) } }
-        shared.open(player, ClickMenu(player.server, shared.builds.title(box), colony.owner, own) {
+        shared.open(player, ClickMenu(player.server, shared.builds.title(box), colony, own) {
             val chosen = state.chosen
             when {
                 colonies.buildingsOf(colony).none { it.id == box.id } -> listOf(MenuEntry(picture(Material.PAPER, "This box is no longer there", emptyList())))

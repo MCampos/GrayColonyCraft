@@ -558,7 +558,7 @@ internal class TunnelTest {
         assertEquals(length, tunnel(Side.LEFT).told.length)
         assertFalse(tunnel(Side.LEFT).told.isOver(2))
         var page: List<MenuEntry> = emptyList()
-        opened = { menu -> page = (menu as ClickMenu).let { shown -> (0 until 4).map { MenuEntry(shown.inventory.getItem(it)!!, shown.at(it)) } } }
+        opened = { menu -> page = (menu as ClickMenu).let { shown -> (0 until 4).map { MenuEntry(shown.inventory.getItem(it)!!, click = shown.at(it)) } } }
         running.menu(service.all().single()).single().click!!(player)
         val lines = page.map { entry -> entry.picture.itemMeta.lore()!!.joinToString(" ") { PlainTextComponentSerializer.plainText().serialize(it) } }
         val ended = lines.indexOfFirst { "oak planks at 22, 48, 4 is nearby" in it }

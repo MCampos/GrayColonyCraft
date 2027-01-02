@@ -653,7 +653,7 @@ internal class ContainersTest {
         begin(mill, forge)
         Trades.jobs["mill"] = { }
         Trades.jobs["forge"] = { }
-        fun why() = listOf(mill, forge).map { server.whyPaused(colony, it) }
+        fun why() = listOf(mill, forge).map { server.whyPaused(service, colony, it) }
         fun rests() = listOf(mill, forge).map { now(it).state.substringAfter(" waits: ", "") }
         ticks(60)
         assertEquals(listOf(null, null), why())

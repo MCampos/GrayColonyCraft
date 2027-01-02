@@ -29,9 +29,12 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.home.Entrances
 import graycolonycraft.home.Stand
 import graycolonycraft.life.isFoe
+import graycolonycraft.protection.OwnWork
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.ToolLimit
 import graycolonycraft.skill.oneOf
@@ -39,6 +42,7 @@ import graycolonycraft.skill.toolLimitOf
 import graycolonycraft.skill.toolsLastFor
 import graycolonycraft.skill.words
 import graycolonycraft.work.WHO_WORKS_WHERE
+import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -113,6 +117,11 @@ internal class Workshop(
 
     /** As it is now, with its level. */
     val building: Building get() = colonies.buildingsOf(colony).find { it.id == first.id } ?: first
+
+    /** Whoever gets the messages of the colony reads it. */
+    fun says(message: Component) {
+        colonies.tell(colony, plugin.server, message)
+    }
 
     /** As in "farmer". */
     val title: String = Features.workplaces[first.type]?.job?.title?.lowercase() ?: "worker"
@@ -218,7 +227,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         gatherPause -= LOOK_TICKS
         if (pause > 0) return
         try {
-            begin()
+            OwnWork.of(at.colony.id, ::begin)
             waiting = null
         } catch (e: Waits) {
             waits(e)
@@ -235,8 +244,8 @@ internal abstract class Labourer(protected val at: Workshop) {
 
     private fun begin() {
         val building = at.building
-        at.plugin.server.whyPaused(at.colony, building)?.let { throw Waits(it) }
-        val owner = at.plugin.server.getPlayer(at.colony.owner)!!
+        at.plugin.server.whyPaused(at.colonies, at.colony, building)?.let { throw Waits(it) }
+        val owner = at.colonies.runnerOf(at.colony, at.plugin.server)!!
         val world = at.plugin.server.worlds.first { it.key.toString() == building.corner.world }
         if (building.design == null) throw Waits("this version of the plugin does not know the building", ticks = Waits.SLOW)
         // Between two steps: here it can always let go.
@@ -457,7 +466,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         if (!mine.isUsable) {
             val name = mine.type.key.key.replace('_', ' ')
             val message = "The ${at.title} has put the $name back into ${place.name}: it is almost broken and too good to lose. Please repair it."
-            owner.sendMessage(text(message, NamedTextColor.YELLOW))
+            at.says(text(message, NamedTextColor.YELLOW))
         }
         return true
     }
@@ -479,7 +488,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         val where = at.stores.ownOf(world, at.building)?.name ?: "the hut"
         val one = if (kind == Tool.SHEARS) "some" else limitFor(kind).one
         val why = tooGood?.let { " $it." }.orEmpty()
-        owner.sendMessage(text("The ${at.title} has no ${kind.words} and $withoutTool.$why Put $one into $where.", NamedTextColor.YELLOW))
+        at.says(text("The ${at.title} has no ${kind.words} and $withoutTool.$why Put $one into $where.", NamedTextColor.YELLOW))
     }
 
     /** For the owner, while it works by hand: what it lacks. Null also when a courier brings one, and when nobody works here any more. */

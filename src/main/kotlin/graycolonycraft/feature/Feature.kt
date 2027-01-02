@@ -13,6 +13,8 @@ import graycolonycraft.building.hasLoaded
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
+import graycolonycraft.colony.runnerOf
 import graycolonycraft.home.Doors
 import graycolonycraft.home.Entrances
 import graycolonycraft.life.Leaves
@@ -77,6 +79,9 @@ internal interface Running {
 
     /** Pictures for one [building] alone: what the owner can see and change there. The pages of the Town Hall show the same ones. */
     fun menuOf(building: Building): List<MenuEntry> = emptyList()
+
+    /** What comes after [menuOf] on the page that this [viewer] sees, and is about himself. */
+    fun menuFor(building: Building, viewer: Player): List<MenuEntry> = emptyList()
 
     /** What [who] does just now. Null: it does not work in this feature. */
     fun workOf(who: Colonist): WorkNow? = null
@@ -190,8 +195,11 @@ internal class Shared(
     fun open(player: Player, menu: LookOnly) = openMenu(player, menu)
 }
 
-/** A [picture] in a menu. [click] runs when the owner of the colony clicks on it, one tick later; then the menu is drawn again unless another is open. */
-internal class MenuEntry(val picture: ItemStack, val click: ((Player) -> Unit)? = null)
+/**
+ * A [picture] in a menu. [click] runs when somebody clicks on it who has this [right] in the colony, one tick later; then the menu is drawn again unless another is
+ * open.
+ */
+internal class MenuEntry(val picture: ItemStack, val right: Right = Right.MANAGE, val click: ((Player) -> Unit)? = null)
 
 /**
  * [who], a building or a colonist, lacks [count] of [item], a name as in [Store.count]. [to] is where somebody can bring it; null: nowhere. With a
@@ -255,11 +263,11 @@ internal class WorkNow(
 internal class Call(val brief: String, val words: String, val todo: String? = null, val stops: Boolean = true, val over: String? = null)
 
 /**
- * Why nobody can work in [building] of [colony] now, whatever there is to do: its owner is away, or nobody is near. Null: work goes on. This is the
+ * Why nobody can work in [building] of [colony] now, whatever there is to do: its owner and his officers are away, or nobody is near. Null: work goes on. This is the
  * one place that decides it.
  */
-internal fun Server.whyPaused(colony: Colony, building: Building): String? {
-    if (getPlayer(colony.owner) == null) return "you are not on the server"
+internal fun Server.whyPaused(colonies: ColonyService, colony: Colony, building: Building): String? {
+    if (colonies.runnerOf(colony, this) == null) return "you are not on the server"
     val world = worlds.find { it.key.toString() == building.corner.world } ?: return "the world of the hut is not loaded"
     return if (building.design?.let { world.hasLoaded(building.site, it) } == false) "the hut is not loaded, because nobody is near" else null
 }

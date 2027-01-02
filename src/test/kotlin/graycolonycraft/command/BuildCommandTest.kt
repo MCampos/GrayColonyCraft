@@ -426,7 +426,7 @@ class BuildCommandTest : HutTest() {
         orderHut()
         tick(STEP * STEPS)
         assertEquals(75, built())
-        assertEquals("Building the hut stopped after 74 of 74 steps: you cancelled it. $KEPT", next(player))
+        assertEquals("Building the hut stopped after 74 of 74 steps: it was cancelled. $KEPT", next(player))
         assertNull(said())
         assertTrue(reply("colony info").endsWith("Buildings: none"))
     }
@@ -538,7 +538,7 @@ class BuildCommandTest : HutTest() {
         orderHut()
         tick(STEP * 4)
         assertEquals(
-            "Building the hut stopped after 4 of 74 steps: you cancelled it. $KEPT",
+            "Building the hut stopped after 4 of 74 steps: it was cancelled. $KEPT",
             reply("colony build cancel"),
         )
         tick(STEP * 3)
@@ -554,7 +554,7 @@ class BuildCommandTest : HutTest() {
         onPlace { player.performCommand("colony build cancel") }
         orderHut()
         tick(STEP)
-        assertEquals("Building the hut stopped after 1 of 74 steps: you cancelled it. $KEPT", next(player))
+        assertEquals("Building the hut stopped after 1 of 74 steps: it was cancelled. $KEPT", next(player))
         tick(STEP * 3)
         assertEquals(1, built())
         assertNull(said())
@@ -571,7 +571,7 @@ class BuildCommandTest : HutTest() {
         }
         orderHut()
         tick(STEP)
-        assertEquals("Building the hut stopped after 0 of 74 steps: you cancelled it.", next(player))
+        assertEquals("Building the hut stopped after 0 of 74 steps: it was cancelled.", next(player))
         assertNothingHappens(before)
     }
 

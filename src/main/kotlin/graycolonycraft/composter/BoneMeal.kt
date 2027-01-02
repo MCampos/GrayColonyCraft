@@ -3,6 +3,7 @@ package graycolonycraft.composter
 import graycolonycraft.building.Building
 import graycolonycraft.building.Store
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
@@ -75,11 +76,11 @@ internal class BoneMeal(private val shared: Shared, private val type: String, pr
 
     /** To what the picture has offered, whatever has been clicked since. */
     private fun set(player: Player, hut: Building, on: Boolean) {
-        val colony = colonies.ownedBy(player.uniqueId)?.takeIf { it.id == hut.colony } ?: return player.refuse("This is no longer your colony.")
+        val colony = colonies.where(player.uniqueId, Right.MANAGE, hut.colony) ?: return player.refuse("This is no longer your colony.")
         if (colonies.buildingsOf(colony).none { it.id == hut.id }) return player.refuse("This building is no longer there.")
         colonies.setIn(hut, Settings.BONE_MEAL, if (on) 1 else 0) { result ->
             if (result == StoreResult.STORED) return@setIn
-            val now = shared.plugin.server.getPlayer(colony.owner) ?: return@setIn
+            val now = shared.plugin.server.getPlayer(player.uniqueId) ?: return@setIn
             now.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be saved, so nothing has changed. Please try again later.")
             (now.openInventory.topInventory.holder as? Clickable)?.takeIf { it !is ClickMenu }?.let { shared.open(now, it.again()) }
         }

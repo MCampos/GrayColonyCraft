@@ -1,5 +1,6 @@
 package graycolonycraft.protection
 
+import graycolonycraft.colony.Right
 import io.papermc.paper.event.entity.EntityBreakByEntityEvent
 import io.papermc.paper.event.entity.EntityBreakEvent
 import io.papermc.paper.event.entity.ItemTransportingEntityValidateTargetEvent
@@ -8,9 +9,11 @@ import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.ChestBoat
 import org.bukkit.entity.Cushion
 import org.bukkit.entity.EnderCrystal
+import org.bukkit.entity.Enemy
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Hanging
 import org.bukkit.entity.Minecart
+import org.bukkit.entity.Player
 import org.bukkit.entity.minecart.HopperMinecart
 import org.bukkit.entity.minecart.RideableMinecart
 import org.bukkit.event.EventHandler
@@ -27,6 +30,7 @@ import org.bukkit.event.player.PlayerFishEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.vehicle.VehicleDamageEvent
 import org.bukkit.event.vehicle.VehicleEntityCollisionEvent
+import org.bukkit.inventory.InventoryHolder
 import org.bukkit.tag.DamageTypeTags
 
 /** What stands or hangs on somebody's land like a block. Not the empty boat or minecart that a visitor came in. */
@@ -36,9 +40,12 @@ private fun isThing(entity: Entity) = when (entity) {
     else -> false
 }
 
+/** What is no thing but belongs to the land it is on: animals, colonists, boats. Not a player, and not a monster. */
+private fun isAround(entity: Entity) = entity !is Enemy && (entity !is Player || entity.hasMetadata("NPC"))
+
 private fun isExplosion(source: DamageSource) = DamageTypeTags.IS_EXPLOSION.isTagged(source.damageType)
 
-/** Keeps the things on a claim, and what lies in its containers, from everybody but the owner. */
+/** Keeps the things on a claim, and what lies in its containers, from everybody whom the owner has not allowed it. */
 internal class ThingGuard(private val claims: Claims) : Listener {
     /** The colony that [thing] stands in; null when it is no thing or on nobody's land. */
     private fun landOf(thing: Entity) = if (isThing(thing)) claims.of(thing.location) else null
@@ -46,12 +53,23 @@ internal class ThingGuard(private val claims: Claims) : Listener {
     /** Also hears of `PlayerInteractAtEntityEvent`, the one that the game fires. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: PlayerInteractEntityEvent) {
-        if (claims.refuses(event.player, landOf(event.rightClicked))) event.isCancelled = true
+        val thing = event.rightClicked
+        val right = if (thing is InventoryHolder) Right.CHESTS else Right.BLOCKS
+        if (claims.refuses(event.player, landOf(thing), right) || keepsFrom(event.player, thing)) event.isCancelled = true
+    }
+
+    /** Who is hostile to a colony does nothing to whatever is on its land. */
+    private fun keepsFrom(by: Entity, one: Entity) = isAround(one) && claims.isHostile(by, claims.of(one.location))
+
+    /** What holds things takes the right to open chests as well: it would drop them. */
+    private fun mayNotMove(thing: Entity, by: Entity?, otherwise: Boolean = false): Boolean {
+        val land = landOf(thing) ?: return false
+        return claims.refuses(by, land, otherwise = otherwise) || thing is InventoryHolder && claims.refuses(by, land, Right.CHESTS, otherwise)
     }
 
     /** [by] is null when nothing alive or thrown did it. Then only an explosion is refused, of a bed for one. */
     private fun mayNotHurt(thing: Entity, by: Entity?, explosion: Boolean) =
-        (by != null || explosion) && claims.refuses(by, landOf(thing), otherwise = true)
+        (by != null || explosion) && mayNotMove(thing, by, otherwise = true) || by != null && keepsFrom(by, thing)
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: EntityDamageEvent) {
@@ -82,13 +100,14 @@ internal class ThingGuard(private val claims: Claims) : Listener {
     /** Pushed out of the claim, a chest would be free for all. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: VehicleEntityCollisionEvent) {
-        if (claims.refuses(event.entity, landOf(event.vehicle))) event.isCancelled = true
+        if (mayNotMove(event.vehicle, event.entity)) event.isCancelled = true
     }
 
     /** The same with a fishing rod. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: PlayerFishEvent) {
-        if (claims.refuses(event.player, event.caught?.let(::landOf))) event.isCancelled = true
+        val caught = event.caught ?: return
+        if (mayNotMove(caught, event.player) || keepsFrom(event.player, caught)) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -98,7 +117,7 @@ internal class ThingGuard(private val claims: Claims) : Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: EntityPlaceEvent) {
-        if (claims.refuses(event.player, landOf(event.entity))) event.isCancelled = true
+        if (mayNotMove(event.entity, event.player)) event.isCancelled = true
     }
 
     /**

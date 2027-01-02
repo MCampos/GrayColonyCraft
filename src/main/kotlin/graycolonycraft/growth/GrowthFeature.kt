@@ -13,6 +13,8 @@ import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Feature
@@ -111,7 +113,7 @@ private class Growth(private val shared: Shared) : Running {
         colonies.buildingsOf(colony).find { it.type == Blueprints.TOWN_HALL.name && colonies.settingIn(it, Settings.TRAVELER) != null }
 
     private fun minute(colony: Colony) {
-        if (ownerOf(colony) == null) return
+        if (colonies.runnerOf(colony, shared.plugin.server) == null) return
         val clock = clockOf(colony)
         growUp(colony)
         comeBack(colony, clock)
@@ -119,9 +121,7 @@ private class Growth(private val shared: Shared) : Running {
         beBorn(colony, clock)
     }
 
-    private fun ownerOf(colony: Colony): Player? = shared.plugin.server.getPlayer(colony.owner)
-
-    private fun tell(colony: Colony, message: String) = ownerOf(colony)?.sendMessage(text(message, NamedTextColor.GREEN))
+    private fun tell(colony: Colony, message: String, also: Player? = null) = colonies.tell(colony, shared.plugin.server, text(message, NamedTextColor.GREEN), also)
 
     // ---- Children
 
@@ -250,20 +250,23 @@ private class Growth(private val shared: Shared) : Running {
         var result = StoreResult.STORED
         val comes = newcomers.join(colony, child = false, failed = { result = it }, skills = guest.skills, waitedAt = hall) { new ->
             if (new != null) {
-                tell(colony, "${new.name} has joined ${colony.name} for ${describe(price)}.")
+                tell(colony, "${new.name} has joined ${colony.name} for ${describe(price)}.", again(player))
             } else if (result != StoreResult.SWITCHED_OFF) {
                 // The traveller is not stored for sure.
                 giveBack(world, store, price)
                 clock.guest = guest
                 clock.stays = stays
-                ownerOf(colony)?.refuse("The traveler could not join ${colony.name}, and you got back what you paid. Try again later.")
+                again(player)?.refuse("The traveler could not join ${colony.name}, and what was paid is back in the store. Try again later.")
             } else {
                 // It may be stored all the same, and would then be there after the next start.
-                ownerOf(colony)?.refuse("The colony data can no longer be saved. You will see after the next server restart whether the traveler has joined.")
+                again(player)?.refuse("The colony data can no longer be saved. You will see after the next server restart whether the traveler has joined.")
             }
         }
         check(comes) { "there was room a moment ago" }
     }
+
+    /** The [player] as he is there now: after leaving and coming back he is another object. */
+    private fun again(player: Player) = shared.plugin.server.getPlayer(player.uniqueId)
 
     /** What does not fit any more lies at the store. */
     private fun giveBack(world: World, store: Store, price: Price) {
@@ -285,7 +288,7 @@ private class Growth(private val shared: Shared) : Running {
     }
 
     private fun showAnswers(player: Player, colony: Colony) =
-        shared.open(player, ClickMenu(shared.plugin.server, "A traveler", colony.owner) { answers(colony) })
+        shared.open(player, ClickMenu(shared.plugin.server, "A traveler", colony) { answers(colony) })
 
     override fun close() = visitors.close()
 
@@ -317,7 +320,7 @@ private class Growth(private val shared: Shared) : Running {
     /** All skills of [guest], the best first. The number at a picture is the level. */
     private fun showSkills(player: Player, colony: Colony, guest: Traveler) = shared.open(
         player,
-        PageMenu(shared.plugin.server, "A traveler", colony.owner) {
+        PageMenu(shared.plugin.server, "A traveler", colony) {
             val skills = guest.skills
             val all = skills.best(Skill.entries.size).map { skill ->
                 val notes = listOfNotNull(

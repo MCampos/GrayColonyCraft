@@ -35,7 +35,7 @@ internal class StockPage(private val shared: Shared) {
         // The item whose number he is changing. Null: he sees the list.
         var chosen: Material? = null
         val own = { item: ItemStack -> { who: Player -> add(who, colony, item)?.let { chosen = it } ?: Unit } }
-        shared.open(player, ClickMenu(player.server, TITLE, colony.owner, own) {
+        shared.open(player, ClickMenu(player.server, TITLE, colony, own) {
             val all = shared.minimum.of(colony)
             // It may have gone from the list, as when it could not be saved.
             chosen = chosen?.takeIf { it in all }

@@ -9,6 +9,7 @@ import graycolonycraft.building.some
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.Life
+import graycolonycraft.colony.Right
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.fasterBy
@@ -56,7 +57,7 @@ internal interface ShowsPeople {
 internal class PageMenu(
     private val server: Server,
     private val title: String,
-    override val owner: UUID,
+    override val colony: Colony,
     /** The colonist that all of it is about. */
     val about: UUID? = null,
     private val entries: () -> Map<Int, MenuEntry>,
@@ -72,7 +73,9 @@ internal class PageMenu(
 
     override fun at(slot: Int) = shown[slot]?.click
 
-    override fun again() = PageMenu(server, title, owner, about, entries)
+    override fun rightAt(slot: Int) = shown[slot]?.right ?: Right.MANAGE
+
+    override fun again() = PageMenu(server, title, colony, about, entries)
 
     override fun getInventory(): Inventory = menu
 }
@@ -89,12 +92,12 @@ internal class PeoplePages(private val shared: Shared) : ShowsPeople {
 
     override fun showAll(player: Player, colony: Colony) = showAll(player, colony, 0)
 
-    private fun showAll(player: Player, colony: Colony, page: Int) = shared.open(player, PageMenu(player.server, PEOPLE, colony.owner) { everybody(colony, page) })
+    private fun showAll(player: Player, colony: Colony, page: Int) = shared.open(player, PageMenu(player.server, PEOPLE, colony) { everybody(colony, page) })
 
-    override fun show(player: Player, colony: Colony, who: Colonist) = shared.open(player, PageMenu(player.server, who.name, colony.owner, who.id) { about(colony, who) })
+    override fun show(player: Player, colony: Colony, who: Colonist) = shared.open(player, PageMenu(player.server, who.name, colony, who.id) { about(colony, who) })
 
     private fun showCarried(player: Player, colony: Colony, who: Colonist) =
-        shared.open(player, PageMenu(player.server, "${who.name} carries", colony.owner, who.id) { allCarried(colony, who) })
+        shared.open(player, PageMenu(player.server, "${who.name} carries", colony, who.id) { allCarried(colony, who) })
 
     // ---- Everybody
 

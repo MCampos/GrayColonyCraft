@@ -6,6 +6,8 @@ import graycolonycraft.building.Look
 import graycolonycraft.building.Side
 import graycolonycraft.building.isOwnersBox
 import graycolonycraft.building.staysShut
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
 import graycolonycraft.command.refuse
 import org.bukkit.block.Block
 import org.bukkit.block.Container
@@ -26,9 +28,9 @@ import org.bukkit.inventory.ItemStack
 
 /**
  * Keeps the block that a building begins with, and with it what lies in its chest. Only a player can break it, when no building is
- * recorded there or when the block is all of it and he is its owner, and then it is the item again. [builds] is null when the database cannot be used.
+ * recorded there or when the block is all of it and he may build there, and then it is the item again. [builds] is null when the database cannot be used.
  */
-class CoreGuard(private val builds: Builds?) : Listener {
+class CoreGuard(private val builds: Builds?, private val colonies: ColonyService? = null) : Listener {
     private fun isCore(block: Block) = titleAt(block) != null
 
     /** What the building with this block is called; null when it is an ordinary block. */
@@ -41,7 +43,7 @@ class CoreGuard(private val builds: Builds?) : Listener {
         val building = builds?.withCore(event.block)
         if (building != null) {
             // While the database cannot be used, nobody could store that it is gone.
-            if (building.isOwnersBox && builds.knowsAll() && builds.colonyOf(building).owner == event.player.uniqueId) return
+            if (building.isOwnersBox && builds.knowsAll() && colonies?.friends?.may(event.player.uniqueId, Right.BUILD, builds.colonyOf(building)) == true) return
             event.isCancelled = true
             event.player.refuse("This belongs to the $title and cannot be broken.")
         } else if (builds?.knowsAll() != true) {

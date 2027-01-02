@@ -50,7 +50,7 @@ class OrderTest : UpgradeTest() {
             assertTrue(player.performCommand("colony build cancel $number"))
             answer = answer()
         }
-        assertTrue("you cancelled it" in answer, answer)
+        assertTrue("it was cancelled" in answer, answer)
     }
 
     /** As a repair is ordered. */

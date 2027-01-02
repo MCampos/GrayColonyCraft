@@ -1165,7 +1165,7 @@ internal class CrafterTest {
         val entry = sawmill.menu(colony).single()
         assertTrue("Taught: 1 of 10 Needed, but not taught: oak fence" in lore(entry), lore(entry))
         entry.click!!(player)
-        assertEquals(player.uniqueId, opened!!.owner)
+        assertEquals(player.uniqueId, opened!!.colony.owner)
         val seen = mutableListOf<String>()
         fun texts() = (1 until opened!!.inventory.size).mapNotNull { opened!!.inventory.getItem(it) }.filter { !it.isEmpty }.map { item -> plain(item.itemMeta.itemName()) + ": " + item.itemMeta.lore()!!.joinToString(" ", transform = ::plain) }
         repeat(4) {
