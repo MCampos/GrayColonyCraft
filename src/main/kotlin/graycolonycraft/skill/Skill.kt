@@ -59,6 +59,7 @@ private val BY_JOB = mapOf(
     "stonemason" to JobSkills(Skill.CREATIVITY, Skill.DEXTERITY),
     "smelter" to JobSkills(Skill.ATHLETICS, Skill.STRENGTH),
     "blacksmith" to JobSkills(Skill.STRENGTH, Skill.FOCUS),
+    "grinder" to JobSkills(Skill.STAMINA, Skill.STRENGTH),
     GUARD to JobSkills(Skill.STRENGTH, Skill.STAMINA),
 )
 

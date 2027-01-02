@@ -259,9 +259,9 @@ internal class Goods(private val shared: Shared) {
         fun isForWork(building: Building, type: Material): Boolean =
             shortOf(lacking, building, type) > 0 || requests.any { it.isNeeded && it.item == type.key.key && it.to!!.id != building.id }
 
-        /** As [Goods.free]. */
-        fun free(building: Building, type: Material, purpose: Purpose = Purpose.NEED, isWish: Boolean = false): Int =
-            maxOf(0, inReach(building, type) - spokenFor(building, type, ordered, purpose, isWish))
+        /** As [Goods.free]. So many as [above] stay in any case. */
+        fun free(building: Building, type: Material, purpose: Purpose = Purpose.NEED, isWish: Boolean = false, above: Int = 0): Int =
+            maxOf(0, inReach(building, type) - maxOf(above, spokenFor(building, type, ordered, purpose, isWish)))
 
         /** How much of [type] is in all containers of [Goods.inReach] together. */
         private fun inReach(building: Building, type: Material): Int {
@@ -468,14 +468,14 @@ internal class Goods(private val shared: Shared) {
      */
     fun over(world: World, building: Building, type: Material): Int = free(world, building, type, Purpose.SURPLUS)
 
-    /** Where who works in [building] gets what he uses up. It never gives more than is [free] at that moment, and takes from his own hut first. Null: he has no hut. */
-    fun toUseUp(world: World, building: Building, purpose: Purpose = Purpose.NEED): Store? {
+    /** Where who works in [building] gets what he uses up. It never gives more than is [free] at that moment, leaves [above] of each kind in any case, and takes from his own hut first. Null: he has no hut. */
+    fun toUseUp(world: World, building: Building, purpose: Purpose = Purpose.NEED, above: Int = 0): Store? {
         val own = shared.stores.ownOf(world, building) ?: return null
         return Several(own.name, own, {
             val all = inReach(world, building)
             val kept = HashMap<Material, Int>()
             val ordered by lazy(LazyThreadSafetyMode.NONE) { stillNeeded(world, building, takes = true) }
-            all.map { Spare(it, all) { type -> kept.getOrPut(type) { spokenFor(world, building, type, ordered, purpose) } } }
+            all.map { Spare(it, all) { type -> kept.getOrPut(type) { maxOf(above, spokenFor(world, building, type, ordered, purpose)) } } }
         }, { shared.stores.of(world, building)?.into.orEmpty() })
     }
 

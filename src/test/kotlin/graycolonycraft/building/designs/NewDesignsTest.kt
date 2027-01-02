@@ -17,7 +17,7 @@ import kotlin.math.abs
 
 private val new = listOf(CRUSHER_LEVELS, COMPOSTER_LEVELS, SCHOOL_LEVELS).flatten()
 
-/** Crusher, Composter and School: all [DesignRules], the places for those who work and learn there, and that nobody can order them yet. */
+/** Crusher, Composter and School: all [DesignRules], the places for those who work and learn there, and that nobody can order the last two yet. */
 class NewDesignsTest : DesignRules(new.groupBy { it.name to it.style }.values.toList()) {
     private fun of(name: String) = new.filter { it.name == name }
 
@@ -153,12 +153,12 @@ class NewDesignsTest : DesignRules(new.groupBy { it.name to it.style }.values.to
 
     /** All lists, menus, recipes and orders go by [Features] and [Blueprints]. Goes away when the features of these buildings come. */
     @Test
-    fun `no player can see or order them yet`() {
+    fun `no player can see or order the Composter and the School yet`() {
         MockBukkit.mock()
         try {
             val recipes = Features.standard.flatMap { it.recipes() }.map { it.design.name }
             assertTrue(recipes.size > 15)
-            for (name in new.map { it.name }.distinct()) {
+            for (name in new.map { it.name }.distinct() - "crusher") {
                 assertTrue(name !in Features.designs && name !in Features.workplaces && name !in Blueprints.all && name !in Designs.all, name)
                 assertTrue(Features.standard.none { feature -> feature.designs.any { it.name == name } || name in feature.most }, name)
                 assertTrue(name !in recipes, name)

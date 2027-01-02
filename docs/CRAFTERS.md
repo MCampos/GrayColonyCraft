@@ -16,6 +16,10 @@ recipes: two that know the same share the work, and only one of them asks for th
 3. Its line in `Features.standard`, only when somebody can work there.
 4. In `RecipesTest`: the trade in the list `trades`, its rows in `src/test/resources/game_recipes.tsv`, and what it makes out of the list `NOBODY`.
 
+Who knows all its recipes from the start sets `knowsAll`, as the Crusher does: then nothing is taught, and there is no page and no call for that. `atOnce`, `load`,
+`ticksFor`, `act` and `sound` say how a step goes when it is another one than at a table. What a trade makes that the game has no recipe for stands in `RecipesTest` as a
+list of its own.
+
 Requests, promises, teaching, the page, hints, the board, asking for material, stop and restart come by themselves.
 
 A worker who fetches and puts away like a `Crafter`, but makes things in another way, extends it, as `smelt/Smelter.kt` does: it overrides `goOn` and
@@ -34,6 +38,15 @@ to do next as a `Task` and knows the hands of its hut. All that `Crafter` does w
 7. Call `Wanted.goesOn` while it waits for its turn or works, or its word ends after two minutes. Not while it waits for something that may never come.
 8. Put away through `Desk.putAway`: that takes what has come off the list, ends the word and the task.
 9. With nothing to do, say why (`Waits`), and tell the owner once in one sentence when something has to be taught, as `Crafter.waitForMore` does.
+
+### What is over
+
+With nothing wanted a `Crafter` asks `usesUp` whether there is something to do all the same. `crusher/Grinder.kt` does that for what the colony has too much of:
+
+- `Goods.Tally.free` with `Purpose.SURPLUS` says how much is over, and `above` how much stays in any case: the larger of `above` and all that is spoken for.
+- `Desk.useUp` makes a `Task` of it with a word that no request counts on (`Wanted.promiseUnasked`). When it takes, the same is asked again, so two of them never go
+  below the number together.
+- `Desk.canMakeWanted` and `Desk.wanted` say that somebody wants something now. Then that load ends.
 
 ## Who does what
 

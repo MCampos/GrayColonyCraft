@@ -68,7 +68,7 @@ internal class Demand private constructor(private val shared: Shared) {
     fun hutsOf(colony: Colony, trade: Trade): List<Building> = shared.colonies.buildingsOf(colony).filter { it.type == trade.type && it.isInUse }
 
     /** What has been taught in any hut of this [trade]: one that knows how to make something is enough. */
-    fun taughtIn(colony: Colony, trade: Trade): Set<String> = hutsOf(colony, trade).flatMapTo(HashSet(), shared.colonies::taughtIn)
+    fun taughtIn(colony: Colony, trade: Trade): Set<String> = hutsOf(colony, trade).flatMapTo(HashSet()) { shared.colonies.knownIn(it, trade) }
 
     /**
      * The hut of this [trade] that the owner should teach something new, so that he is told of one only: the oldest with a worker and room for another
@@ -98,7 +98,7 @@ internal class Demand private constructor(private val shared: Shared) {
 
     /** By which recipe somebody makes [type] here. Null: nobody does. */
     fun knownFor(colony: Colony, type: Material): Recipe? = makerOf(colony, type.key.key)?.takeIf { (trade, recipe) ->
-        hutsOf(colony, trade).any { recipe.key in shared.colonies.taughtIn(it) && shared.colonies.workerOf(it) != null }
+        hutsOf(colony, trade).any { recipe.key in shared.colonies.knownIn(it, trade) && shared.colonies.workerOf(it) != null }
     }?.second
 
     /**

@@ -24,6 +24,8 @@ internal class Task(
     val lacked: Map<Material, Int>,
     /** What it is made for, and so how much of [takes] is left to others. */
     val purpose: Purpose = if (promise.isForStore) Purpose.STORE else Purpose.NEED,
+    /** So many of each of [takes] stay in the colony in any case. */
+    val above: Int = 0,
 ) {
     /** Nothing more is made. What is in the hands goes into the chest. */
     var isOver = false
@@ -62,6 +64,14 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
     /** There is something for [begin]. */
     val hasNext: Boolean get() = next != null
     val lacking: Set<Material> get() = asks.mapTo(LinkedHashSet()) { it.type } + askedByOthers
+
+    /** Of what is wanted this hut could make these, see [Request.what], also when there is nothing to make them of. As it was at the last look. */
+    var wanted: Set<String> = emptySet()
+        private set
+
+    /** At the last look there was something that is wanted and could be made at once, whatever it is at. */
+    var canMakeWanted = false
+        private set
 
     private class Choice(val request: Request, val recipe: Recipe, val takes: Map<Material, Int>, val times: Int)
 
@@ -112,7 +122,7 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
 
     /** By which recipes this hut can make what [request] asks for, the one to be used first in front. */
     private fun knownFor(request: Request): List<Recipe> {
-        val taught = shared.colonies.taughtIn(hut)
+        val taught = shared.colonies.knownIn(hut, trade)
         return trade.recipesFor(request).filter { it.key in taught && hut.workingLevel >= it.from }
     }
 
@@ -147,7 +157,7 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
                 if (!isForStore) takes.forEach { (type, count) -> reserved.merge(type, count * (times - possible), Int::plus) }
                 if (possible > 0) {
                     takes.forEach { (type, count) -> free[type] = freeOf(type) - count * possible }
-                    if (first == null) first = Choice(all.first().with(all.sumOf { it.count }), recipe, takes, minOf(possible, LOAD * recipe.atOnce))
+                    if (first == null) first = Choice(all.first().with(all.sumOf { it.count }), recipe, takes, minOf(possible, trade.load * trade.atOnce(recipe, hut.workingLevel)))
                     continue
                 }
                 val short = takes.filter { (type, count) -> open(type) < count }
@@ -173,6 +183,18 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
         asksFor = mine
         askedByOthers = others
         next = if (task == null) first else null
+        wanted = round.wanted.filter { knownFor(it).isNotEmpty() }.mapTo(HashSet()) { it.what }
+        canMakeWanted = first != null
+    }
+
+    /**
+     * Takes up [recipe] out of what is over, though nobody has asked for it: so many [times] at most, each time out of [takes]. So many of them stay as [above] says.
+     * It has to be its turn, see [isItsTurn].
+     */
+    fun useUp(recipe: Recipe, takes: Map<Material, Int>, times: Int, above: Int) {
+        val some = minOf(times, trade.load * trade.atOnce(recipe, hut.workingLevel))
+        val promise = shared.wanted.promiseUnasked(hut, recipe.product.item, some * recipe.makes) ?: return
+        task = Task(recipe, takes, some, promise, takes.mapValues { (type, _) -> lackedOf(type) }, Purpose.SURPLUS, above)
     }
 
     /** Gives its word for the first that can be made. The look is some ticks old: it gets less of it, or no [task], when it is not wanted any more. */
@@ -194,13 +216,13 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
      * Whether the task may go on: it is wanted by the one who has given his word, it is taught, and nobody with a better right has come to lack what is in the
      * [hands] for it, see [lackedOf]. Only a lack that has grown since the task began counts, or it would put its material back and fetch it again for ever.
      */
-    fun isStillRight(task: Task): Boolean = shared.wanted.isOn(task.promise) && task.recipe.key in shared.colonies.taughtIn(hut) &&
+    fun isStillRight(task: Task): Boolean = shared.wanted.isOn(task.promise) && task.recipe.key in shared.colonies.knownIn(hut, trade) &&
         task.takes.keys.none { hands.count(it) > 0 && lackedOf(it) > (task.lacked[it] ?: 0) }
 
     /**
      * How much of [type] those lack for whom [graycolonycraft.feature.Goods.free] holds it for as long as they need it: the orders of the builder, and the huts
      * that run short of it while a courier brings it. What a feature only asks for is not in it: that is held for two minutes, then this hut could fetch it
-     * again. So one load at most is used up before them, see [LOAD].
+     * again. So one load at most is used up before them, see [Trade.load].
      */
     private fun lackedOf(type: Material): Int {
         val ordered = demand.of(colony).filter { !it.isOfFeature && it.item == type.item }.sumOf { it.count }
@@ -262,9 +284,6 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
     }
 
     private companion object {
-        /** So many steps at a time, that something more urgent does not wait long. */
-        const val LOAD = 16
-
         /** In ticks. Who has slept in between begins its look anew. */
         const val OLD = 200
     }
