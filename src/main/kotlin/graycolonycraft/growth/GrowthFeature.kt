@@ -26,6 +26,7 @@ import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
 import graycolonycraft.placing.rowsFor
+import graycolonycraft.school.KnowsPupils
 import graycolonycraft.skill.PageMenu
 import graycolonycraft.skill.Price
 import graycolonycraft.skill.Skill
@@ -136,7 +137,8 @@ private class Growth(private val shared: Shared) : Running {
             if (!grown) continue
             val job = colonies.jobsOf(colony).find { it.first.id == who.id }?.second ?: Job.NONE
             val work = if (job == Job.NONE) "has no job yet" else "is a ${job.title.lowercase()} now"
-            tell(colony, "${who.name} has grown up and $work.")
+            val school = shared.running.firstNotNullOfOrNull { (it as? KnowsPupils)?.farewell(who) }?.let { " $it" }.orEmpty()
+            tell(colony, "${who.name} has grown up and $work.$school")
         }
     }
 
