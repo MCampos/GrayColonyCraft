@@ -75,7 +75,7 @@ internal class Crossing(
     }
 
     /** An animal or a monster so near that it could be through before the gate is shut. */
-    private fun isCrowded() = gate.world.getNearbyEntities(gate.location.clone().add(0.5, 0.5, 0.5), CROWD, CROWD, CROWD) { it is Mob }.isNotEmpty()
+    fun isCrowded() = gate.world.getNearbyEntities(gate.location.clone().add(0.5, 0.5, 0.5), CROWD, CROWD, CROWD) { it is Mob }.isNotEmpty()
 
     private fun isInGate(here: Location) = here.blockX == gate.x && here.blockZ == gate.z
 

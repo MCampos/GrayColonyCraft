@@ -196,8 +196,10 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         val top = shaft.onLadder(0.0)
         val isOnTop = !isOnDoorstep && here.y > top.y - 0.1 && here.blockX == top.blockX && here.blockZ == top.blockZ
         if (!isOnDoorstep && !isOnTop && !climbs(shaft, 0)) return false
+        // Over the last rung nobody can stay: between two looks it sinks a little, and goes on from there.
+        val isOverTop = isOnTop && here.y > shaft.rim.y - SLIDES
         if (at.entrances?.opens(shaft.gate, body) != true) body.putAt(shaft.onRim())
-        else if (!isOnDoorstep) nears(body, body.location ?: return true, top.apply { y = shaft.rim.y.toDouble() })
+        else if (!isOnDoorstep && !isOverTop) nears(body, body.location ?: return true, top.apply { y = shaft.rim.y.toDouble() })
         else if (glides(body, here, shaft.doorstep, 0) || body.location?.let(shaft::isOnDoorstep) == false) at.entrances?.isThrough(body)
         return false
     }

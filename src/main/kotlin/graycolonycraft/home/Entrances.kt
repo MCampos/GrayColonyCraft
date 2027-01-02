@@ -168,9 +168,10 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         // On a slab or a step the feet are in the block under the place.
         val floor = known.upstairs[at] ?: known.upstairs[at.copy(y = at.y + 1)]
         if (floor != null) return Spot(known, floor, null)
+        // At the foot too: who walks off from there is pushed up the ladder by the game.
         val ladder = known.rooms.ladders.find { ladder ->
             val foot = known.at(ladder.bottom)
-            foot.x == at.x && foot.z == at.z && at.y <= foot.y + ladder.top.y - ladder.bottom.y + 1 && y > foot.y + SUNK
+            foot.x == at.x && foot.z == at.z && at.y <= foot.y + ladder.top.y - ladder.bottom.y + 1 && y > foot.y - SUNK
         }
         return if (ladder != null) Spot(known, 0, ladder) else if (known.isInside(at)) Spot(known, 0, null)
         else if (known.isInYard(at) || known.isInYard(at.copy(y = at.y + 1))) Spot(known, 0, null, isInYard = true) else null
@@ -265,10 +266,10 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
 
     private fun crossing(body: Body, gate: Block, from: Location, to: Location, mayOpen: () -> Boolean) = Crossing(inner(body), body, doors, gate, from, to, mayOpen)
 
-    /** For a while everybody finds another way. */
-    internal fun isJammed(gate: Block) {
+    /** For a while everybody finds another way. Animals before the gate are soon elsewhere. */
+    internal fun isJammed(crossing: Crossing) {
         jammed.values.removeIf { it <= now }
-        jammed[gate] = now + JAM_TICKS
+        jammed[crossing.gate] = now + if (crossing.isCrowded()) CROWD_TICKS else JAM_TICKS
     }
 
     /** Whether there is a gate between [here] and [place] through which somebody gets. */
@@ -494,6 +495,7 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
 
         /** So long nobody tries a gate again. */
         const val JAM_TICKS = 600
+        const val CROWD_TICKS = 200
 
         /** So near to the foot of a ladder somebody gets onto it. */
         const val AT_LADDER = 1.3
@@ -565,7 +567,7 @@ internal class Guided(internal val body: Body, private val entrances: () -> Entr
         if (step == Crossing.Step.ON) return true
         crossing = null
         if (step == Crossing.Step.FAILED) {
-            entrances()?.isJammed(now.gate)
+            entrances()?.isJammed(now)
             letsGo()
         } else {
             setsOff(place, slowly)

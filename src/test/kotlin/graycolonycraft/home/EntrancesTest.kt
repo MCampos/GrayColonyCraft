@@ -646,6 +646,21 @@ internal class EntrancesTest {
         assertEquals(0, walker.failed)
     }
 
+    @Test
+    fun `who sets off from the foot of a ladder steps off it first`() {
+        val (house, _) = upstairs("warehouse", 4)
+        begin(mill, house)
+        val foot = ladderOf(house).first()
+        val walker = walker(-25).also { it.at = foot.location.clone().add(0.5, 0.0, 0.5) }
+        val body = entrances.guided(walker)
+        body.walkTo(Location(world, -24.5, 70.0, -9.5))
+        assertFalse(walker.walking)
+        repeat(20) { if (walker.at.block == foot) server.scheduler.performTicks(2) }
+        assertNotEquals(foot, walker.at.block)
+        assertEquals(Arrival.THERE, ends(body, Location(world, -24.5, 70.0, -9.5)))
+        assertEquals(0, walker.failed)
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["at the chest", "on the ladder"])
     fun `after a restart he comes down by the ladder`(where: String) {

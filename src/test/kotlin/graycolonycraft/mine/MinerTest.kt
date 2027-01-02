@@ -98,6 +98,11 @@ internal class MinerTest {
         }
 
         fun tick() {
+            at?.let {
+                // Over the last rung it sinks.
+                val top = shaft.onLadder(0.0)
+                if (it.blockX == top.blockX && it.blockZ == top.blockZ && it.y > top.y) it.y = maxOf(top.y, it.y - 0.05)
+            }
             val to = target ?: return
             val here = at ?: return
             val way = to.toVector().subtract(here.toVector())
