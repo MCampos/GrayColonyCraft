@@ -20,6 +20,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.inventory.Inventory
 import java.util.UUID
 
 /** The owner of a colony says who is his friend: on a page of the Town Hall, and with /colony friends. */
@@ -79,7 +80,8 @@ internal class FriendsOf(private val shared: Shared) : Running, Listener {
     /** Who looks into a chest of [colony] that he may not open any more sees it close. */
     private fun shutChests(colony: Colony) {
         for (player in server.onlinePlayers) {
-            val at = player.openInventory.topInventory.location ?: continue
+            val top: Inventory? = player.openInventory.topInventory
+            val at = top?.location ?: continue
             val land = at.world?.let { shared.colonies.at(it.key.toString(), at.blockX, at.blockZ) }
             if (land?.id == colony.id && !friends.may(player.uniqueId, Right.CHESTS, colony) && !player.hasPermission(BYPASS)) player.closeInventory()
         }

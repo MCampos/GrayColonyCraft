@@ -16,6 +16,7 @@ import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryType
+import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -42,6 +43,9 @@ class FriendsTest : HallTest() {
 
     private fun words(item: ItemStack) = PlainTextComponentSerializer.plainText().serialize(item.itemMeta.itemName())
     private fun names(of: PlayerMock = player) = of.openInventory.topInventory.contents.filterNotNull().map(::words)
+
+    /** MockBukkit has none when nothing is open. */
+    private fun shown(to: PlayerMock) = (to.openInventory.topInventory as Inventory?)?.type
 
     private fun click(title: String, by: PlayerMock = player) {
         val at = by.openInventory.topInventory.contents.indexOfFirst { it != null && words(it) == title }
@@ -149,7 +153,7 @@ class FriendsTest : HallTest() {
         })
         clickSwitch(Rank.FRIEND, Right.CHESTS)
         assertFalse(friends.may(ben.uniqueId, Right.CHESTS, alpha))
-        assertTrue(ben.openInventory.topInventory.type != InventoryType.CHEST, "still open")
+        assertTrue(shown(ben) != InventoryType.CHEST, "still open")
         // What nobody can switch does nothing.
         clickSwitch(Rank.NEUTRAL, Right.FRIENDS)
         assertFalse(friends.allows(alpha, Rank.NEUTRAL, Right.FRIENDS))
@@ -229,7 +233,7 @@ class FriendsTest : HallTest() {
         assertTrue("Add a player" !in names(ada), "${names(ada)}")
         use(spot, by = ben)
         tick(1)
-        assertTrue(ben.openInventory.topInventory.type != InventoryType.CHEST)
+        assertTrue(shown(ben) != InventoryType.CHEST)
     }
 
     @Test

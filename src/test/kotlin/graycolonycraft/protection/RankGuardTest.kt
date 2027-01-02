@@ -74,9 +74,9 @@ class RankGuardTest : ClaimTest() {
 
     private fun <E> gone(event: E): Boolean where E : Event, E : Cancellable = call(event).isCancelled
 
-    private fun click(by: Player, type: Material, action: Action = Action.RIGHT_CLICK_BLOCK, item: ItemStack? = null): PlayerInteractEvent {
+    private fun click(by: Player, type: Material, action: Action = Action.RIGHT_CLICK_BLOCK): PlayerInteractEvent {
         inside.type = type
-        return call(PlayerInteractEvent(by, action, item, inside, BlockFace.UP, EquipmentSlot.HAND))
+        return call(PlayerInteractEvent(by, action, null, inside, BlockFace.UP, EquipmentSlot.HAND))
     }
 
     private fun use(name: String, type: Material, vararg needs: Right) = Kind(name, *needs) { click(it, type).useInteractedBlock() == Event.Result.DENY }
@@ -106,7 +106,13 @@ class RankGuardTest : ClaimTest() {
         Kind("breaking a chest", Right.BLOCKS, Right.CHESTS) { gone(BlockBreakEvent(block(Material.CHEST), it)) },
         Kind("placing", Right.BLOCKS) { gone(place(it, Material.STONE)) },
         Kind("placing a hopper", Right.BLOCKS, Right.CHESTS) { gone(place(it, Material.HOPPER)) },
-        Kind("a building block", Right.BUILD) { click(it, Material.STONE, item = BuildingItem.of(hut)).useItemInHand() == Event.Result.DENY },
+        // Only the guard itself: in the end the click never places the block, because an outline comes first.
+        Kind("a building block", Right.BUILD) {
+            inside.type = Material.STONE
+            val event = PlayerInteractEvent(it, Action.RIGHT_CLICK_BLOCK, BuildingItem.of(hut), inside, BlockFace.WEST, EquipmentSlot.HAND)
+            PlayerGuard(Claims(plugin, colonies)).on(event)
+            event.useItemInHand() == Event.Result.DENY
+        },
         Kind("lava from a bucket", Right.BLOCKS) { gone(PlayerBucketEmptyEvent(it, inside, inside, BlockFace.UP, Material.LAVA_BUCKET, ItemStack.of(Material.BUCKET), EquipmentSlot.HAND)) },
         Kind("water into a bucket", Right.BLOCKS) { gone(PlayerBucketFillEvent(it, inside, inside, BlockFace.UP, Material.BUCKET, ItemStack.of(Material.BUCKET), EquipmentSlot.HAND)) },
         Kind("writing a sign", Right.BLOCKS) { gone(SignChangeEvent(inside, it, listOf(Component.empty()))) },
