@@ -38,6 +38,7 @@ import graycolonycraft.placing.ClickMenu
 import graycolonycraft.placing.Clickable
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.Learnt
+import graycolonycraft.smith.BLACKSMITHS_HUT
 import graycolonycraft.warehouse.WAREHOUSE
 import graycolonycraft.warehouse.Warehouses
 import net.kyori.adventure.text.Component
@@ -1041,6 +1042,51 @@ internal class CrafterTest {
     }
 
     // ---- What it has been taught
+
+    /** The Sawmill at level 3, where a stonecutter stands too. */
+    private fun withStonecutter(): Location {
+        storage.buildings -= mill
+        mill = mill.copy(level = 3)
+        storage.buildings += mill
+        mill.blueprint!!.parts.filterValues { it.block in setOf("chest", "barrel", "crafting_table", "stonecutter") }.forEach { (cell, part) ->
+            world.getBlockAt(place(mill.site.at(cell))).type = Material.matchMaterial(part.block)!!
+        }
+        return place(mill.site.at(mill.blueprint!!.parts.entries.first { it.value.block == "stonecutter" }.key))
+    }
+
+    @Test
+    fun `what is only cut is made at the stonecutter, and the rest at the crafting table`() {
+        withStonecutter()
+        begin("oak_planks", "oak_stairs", "crafting_table")
+        inventoryOf(house).put(Material.OAK_LOG, 40)
+        asked = listOf(Material.OAK_STAIRS to 4)
+        rests()
+        assertTrue(all(Material.OAK_STAIRS) >= 4)
+        assertTrue(Material.STONECUTTER in workedAt && Material.CRAFTING_TABLE !in workedAt, "$workedAt")
+        workedAt.clear()
+        asked = listOf(Material.CRAFTING_TABLE to 1)
+        until("a table is made") { Material.CRAFTING_TABLE in workedAt }
+    }
+
+    @Test
+    fun `without the stonecutter everything is made at the crafting table`() {
+        withStonecutter().block.type = Material.AIR
+        begin("oak_planks", "oak_stairs")
+        inventoryOf(house).put(Material.OAK_LOG, 40)
+        asked = listOf(Material.OAK_STAIRS to 4)
+        rests()
+        assertTrue(all(Material.OAK_STAIRS) >= 4)
+        assertTrue(Material.CRAFTING_TABLE in workedAt && Material.STONECUTTER !in workedAt, "$workedAt")
+        assertEquals(emptyList<String>(), messages())
+    }
+
+    @Test
+    fun `the smith grinds blades, beats the other tools and armor on the anvil, and does the rest at his table`() {
+        assertEquals("grindstone", BLACKSMITHS_HUT.stationsFor(Material.IRON_SWORD).first())
+        assertEquals("anvil", BLACKSMITHS_HUT.stationsFor(Material.IRON_PICKAXE).first())
+        assertEquals("anvil", BLACKSMITHS_HUT.stationsFor(Material.IRON_CHESTPLATE).first())
+        assertEquals(emptyList<String>(), BLACKSMITHS_HUT.stationsFor(Material.LANTERN))
+    }
 
     @Test
     fun `what nobody has taught is not made, the owner reads it once in one sentence, and a click teaches it`() {

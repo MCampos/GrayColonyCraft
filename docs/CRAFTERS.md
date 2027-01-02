@@ -11,6 +11,7 @@ recipes: two that know the same share the work, and only one of them asks for th
    One product has one recipe, over all trades. `from` is the level at which it can be taught. `precious` names what the owner would miss, as diamonds:
    nobody proposes such a recipe, its material is not asked for, and its page says what it uses up.
    A trade that makes tools of any kind (the smith, and the Sawmill with rods and bows) overrides `recipesFor` (which recipes will do, the first in front), and `inTurn` when something goes before the rest.
+   One with several blocks to work at overrides `stationsFor`: the block that fits a product, as the stonecutter for stairs. Without it the block of the trade is used.
 2. A feature: `object XFeature : TradeFeature(X, X_LEVELS, Material.Y)`. The last one is what the block of the building is made with, eight of it.
 3. Its line in `Features.standard`, only when somebody can work there.
 4. In `RecipesTest`: the trade in the list `trades`, its rows in `src/test/resources/game_recipes.tsv`, and what it makes out of the list `NOBODY`.
@@ -27,7 +28,7 @@ to do next as a `Task` and knows the hands of its hut. All that `Crafter` does w
 3. Ask `isStillRight` at each look. When it is false, or `timesLeft` is 0, make nothing more: put all into the chest, also the material that is left.
 4. Ask `isItsTurn` before `Goods.toUseUp`, and take only out of what that gives, in the same tick: what it gave before the way there does not count any more. Take `takes` times `times`, less what is in the hands. Is less there, lower `task.times`.
    When it lies in another hut, ask `Stores.carrier` first and wait (`awaits`) while a courier brings it.
-5. Before each step look whether the block of the trade still stands in the hut; when it is gone, wait and tell the owner. Then ask `timesLeft`, right before material is used up. Null: not its turn, ask again at the next look. It takes off what is made and in the hands, and
+5. Before each step look whether the block at which it works still stands in the hut; when it is gone, wait and tell the owner. Then ask `timesLeft`, right before material is used up. Null: not its turn, ask again at the next look. It takes off what is made and in the hands, and
    `inTheMaking`: how many of the product will still come out of what is used up already, as in an oven. 0 for who makes a step in one go.
 6. In the tick in which material is used up, lower `task.times` by as many. In the tick in which the product comes, put it into the hands with `addKnown`.
 7. Call `Wanted.goesOn` while it waits for its turn or works, or its word ends after two minutes. Not while it waits for something that may never come.

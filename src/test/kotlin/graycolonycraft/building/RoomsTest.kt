@@ -76,6 +76,6 @@ class RoomsTest {
         assertFalse(Cell(0, 0, 0).hasSightOf(Cell(2, 0, 0), wall))
         assertTrue(Cell(2, 0, 2).hasSightOf(Cell(2, 0, 0), wall))
         // The block itself may be whole.
-        assertTrue(Cell(0, 0, 0).hasSightOf(Cell(1, 0, 0), wall))
+        assertTrue(Cell(0, 0, 0).hasSightOf(Cell(1, 0, 0)) { it == Cell(1, 0, 0) })
     }
 }

@@ -1,7 +1,6 @@
 package graycolonycraft.home
 
 import graycolonycraft.GrayColonyCraftPlugin
-import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
@@ -81,11 +80,14 @@ internal class EntrancesTest {
         val colony = Colony(UUID.randomUUID(), UUID.randomUUID(), "Alpha", BlockPosition(world.key.toString(), 0, 70, 0), 1, Instant.EPOCH)
         storage.stored += colony
         mill = Building(UUID.randomUUID(), colony.id, "sawmill", 1, BlockPosition(world.key.toString(), 10, 70, 0), Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH)
-        storage.buildings += mill
-        for ((cell, part) in Blueprints.of("sawmill", 1)!!.parts) {
-            val block = world.blockAt(mill.site.at(cell))
+        stands(mill)
+    }
+
+    private fun stands(building: Building) {
+        for ((cell, part) in building.blueprint!!.parts) {
+            val block = world.blockAt(building.site.at(cell))
             // The mock does not know the states of every block.
-            if (part.block.endsWith("_door")) block.setBlockData(Bukkit.createBlockData(mill.site.blockString(part)), false)
+            if (part.block.endsWith("_door")) block.setBlockData(Bukkit.createBlockData(building.site.blockString(part)), false)
             else block.type = Material.matchMaterial(part.block)!!
         }
     }
@@ -272,10 +274,13 @@ internal class EntrancesTest {
 
     @Test
     fun `the chest before the house is used from outside`() {
-        begin()
-        val stand = standAt("chest", null)
+        val hut = mill.copy(id = UUID.randomUUID(), type = "builders_hut", corner = mill.corner.copy(x = -20)).also(::stands)
+        begin(mill, hut)
+        val design = hut.blueprint!!
+        val chest = hut.site.at(design.parts.entries.first { it.value.block == "chest" }.key)
+        val stand = entrances.standFor(world, chest, hut, null, null)!!
         assertFalse(stand.isInside)
-        assertEquals(world.placeFor(blockOf("chest"), mill.site, mill.blueprint!!, null), stand.place)
+        assertEquals(world.placeFor(chest, hut.site, design, null), stand.place)
     }
 
     @Test

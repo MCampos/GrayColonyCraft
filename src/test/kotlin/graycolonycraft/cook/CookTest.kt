@@ -9,6 +9,7 @@ import graycolonycraft.building.Builds
 import graycolonycraft.building.Cell
 import graycolonycraft.building.InstantBuilder
 import graycolonycraft.building.Look
+import graycolonycraft.building.Rooms
 import graycolonycraft.building.Stores
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
@@ -845,7 +846,7 @@ internal class CookTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["standard", "medieval", "nordic"])
-    fun `also a crowd leaves the way to the door free, and nobody eats in a wall`(style: String) {
+    fun `a crowd eats in the house and around it, leaves the way to the door free, and nobody eats in a wall`(style: String) {
         storage.buildings -= kitchen
         kitchen = kitchen.copy(style = style)
         storage.buildings += kitchen
@@ -861,7 +862,9 @@ internal class CookTest {
         ticks(400)
         assertEquals(24, eatenAt.size)
         val house = design.cells.map { kitchen.site.at(it) }.map { it.x to it.z }.toSet()
-        assertEquals(emptyList<Location>(), eatenAt.filter { (it.blockX to it.blockZ) in house })
+        // As many as have a place by the barrel sit inside.
+        val inside = Rooms.of(design).placesAt(design.parts.entries.first { it.value.block == "barrel" }.key).map { kitchen.site.at(it) }.map { it.x to it.z }.toSet()
+        assertEquals(inside, eatenAt.map { it.blockX to it.blockZ }.filter { it in house }.toSet())
         val door = design.parts.entries.first { it.value.block.endsWith("_door") }.key
         val way = (-1..1).flatMap { x -> (1..door.z + 2).map { kitchen.site.at(door + Cell(x, 0, -it)) } }.map { it.x to it.z }.toSet()
         assertEquals(emptyList<Location>(), eatenAt.filter { (it.blockX to it.blockZ) in way })
