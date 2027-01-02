@@ -3,6 +3,7 @@ package graycolonycraft.building
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.runnerOf
 import graycolonycraft.feature.ToolCopies
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -295,7 +296,7 @@ internal class Loads(
     private fun bringBack(world: World, load: Load, post: BuildPost) {
         val colony = load.colony
         load.who = post.worker?.name?.takeIf { orders().postsOf(colony).size > 1 } ?: "The builder"
-        if (plugin.server.getPlayer(colony.owner) == null) return waits(load, "you are not on the server")
+        if (colonies.runnerOf(colony, plugin.server) == null) return waits(load, "you are not on the server")
         val store = post.hut?.let { stores.of(world, it) } ?: stores.ofColony(world, colony) ?: left[colony.id]?.let { stores.of(world, it) }?.takeIf { it.whyNot == null }
             ?: return waits(load, "there is no Builder's Hut to bring things to", told = true)
         val design = store.building.design!!

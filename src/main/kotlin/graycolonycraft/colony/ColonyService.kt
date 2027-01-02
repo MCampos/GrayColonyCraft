@@ -82,6 +82,9 @@ class ColonyService(
 
     private val playerSettings = Settled(storage.loadPlayerSettings())
 
+    /** Who may do what in which colony. */
+    val friends = Friends(storage, ::write)
+
     /** By the id of the building, the oldest first. */
     private val orders = storage.loadOrders().mapValuesTo(HashMap()) { (_, all) -> all.map { Open(it.id, it.item, it.left) }.toMutableList() }
 
@@ -411,6 +414,12 @@ class ColonyService(
     fun all(): List<Colony> = colonies.all()
 
     fun ownedBy(owner: UUID): Colony? = colonies.ownedBy(owner)
+
+    /** The colony with this [id] as it is now, when the [player] may do this there. Else null. */
+    fun where(player: UUID, right: Right, id: UUID): Colony? = colonies.find(id)?.takeIf { friends.may(player, right, it) }
+
+    /** The colony that a [player] means who is [at] this block: the one whose land it is, when he may do this there, else his own. */
+    fun meantBy(player: UUID, right: Right, at: BlockPosition): Colony? = at(at.world, at.x, at.z)?.takeIf { friends.may(player, right, it) } ?: ownedBy(player)
 
     /** The colony whose claim holds the block, at any height. */
     fun at(world: String, x: Int, z: Int): Colony? = colonies.at(world, x, z)

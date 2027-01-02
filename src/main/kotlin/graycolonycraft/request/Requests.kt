@@ -42,7 +42,7 @@ internal class Requests(private val shared: Shared) : Running {
         }
         return listOf(
             MenuEntry(picture(Material.WRITABLE_BOOK, "Requests", lines)) { player ->
-                shared.open(player, ClickMenu(player.server, "Requests", colony.owner) { page(colony, shared.wanted.answer(colony)) })
+                shared.open(player, ClickMenu(player.server, "Requests", colony) { page(colony, shared.wanted.answer(colony)) })
             },
         )
     }
@@ -70,7 +70,7 @@ internal class Requests(private val shared: Shared) : Running {
         }
         val lines = head +
             hint?.words?.inLines().orEmpty().map { it.color(NamedTextColor.YELLOW) }
-        return MenuEntry(pictureOf(request, lines), hint?.click)
+        return MenuEntry(pictureOf(request, lines), click = hint?.click)
     }
 
     /** Nobody has to do anything about it. */

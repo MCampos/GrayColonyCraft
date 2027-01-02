@@ -6,6 +6,7 @@ import graycolonycraft.building.letGo
 import graycolonycraft.building.posts
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.tell
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.World
@@ -102,7 +103,7 @@ internal class Crew(private val shared: Shared, private val type: String, privat
         place = Workshop(plugin, shared.colonies, shared.stores, colony, building, hands, personOf, { posts.workerAt(whose, building) }, shared.entrances) { reason ->
             plugin.logger.info("The ${place.title} of the colony ${colony.id} waits. The owner was told: $reason")
             val message = "The ${place.title} waits: $reason. Work goes on by itself as soon as possible."
-            plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
+            shared.colonies.tell(colony, plugin.server, text(message, NamedTextColor.YELLOW))
         }
         return Work(building, whose, hands, newWorker(place)).also { all[whose] = it }
     }

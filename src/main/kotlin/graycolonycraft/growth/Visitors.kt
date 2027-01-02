@@ -11,6 +11,7 @@ import graycolonycraft.building.placesAround
 import graycolonycraft.building.putSafely
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Shared
 import graycolonycraft.food.worldOf
@@ -220,7 +221,7 @@ internal class Visitors(
         if (event.hand != EquipmentSlot.HAND) return
         val colony = shared.colonies.all().find { it.id == id } ?: return
         val player = event.player
-        if (player.uniqueId == colony.owner) answer(player, colony)
+        if (shared.colonies.friends.may(player.uniqueId, Right.MANAGE, colony)) answer(player, colony)
         else player.refuse("The traveler is waiting for an answer from the owner of ${colony.name}.")
     }
 

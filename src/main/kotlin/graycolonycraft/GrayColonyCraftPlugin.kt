@@ -26,6 +26,8 @@ import graycolonycraft.feature.Features
 import graycolonycraft.feature.LooseThings
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
+import graycolonycraft.friends.FriendsCommand
+import graycolonycraft.friends.FriendsOf
 import graycolonycraft.home.Entrances
 import graycolonycraft.home.Guided
 import graycolonycraft.lumber.PlacedLogs
@@ -95,6 +97,8 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
                     ?: UnavailableCommand(InfoCommand.NAME, InfoCommand.PERMISSION),
                 builds?.let { BuildCommand(service, it) }
                     ?: UnavailableCommand(BuildCommand.NAME, BuildCommand.PERMISSION),
+                service?.let { FriendsCommand(it) { running.firstNotNullOfOrNull { one -> one as? FriendsOf } } }
+                    ?: UnavailableCommand(FriendsCommand.NAME, FriendsCommand.PERMISSION),
                 BorderCommand { running },
             ),
         )
@@ -107,7 +111,7 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         val placing = Placing(this, service, builds) { running }.also { server.pluginManager.registerEvents(it, this) }
         this.placing = placing
         // The mark is in the block, so it is guarded without colonies too.
-        server.pluginManager.registerEvents(CoreGuard(builds), this)
+        server.pluginManager.registerEvents(CoreGuard(builds, service), this)
         protectClaims(this, service)
         // Without colonies too: what somebody puts down now is his later.
         server.pluginManager.registerEvents(PlacedLogs, this)

@@ -3,54 +3,55 @@ package graycolonycraft.move
 import graycolonycraft.GrayColonyCraftPlugin
 import graycolonycraft.board.fits
 import graycolonycraft.building.Blueprint
+import graycolonycraft.building.Blueprints
 import graycolonycraft.building.BuildJob
 import graycolonycraft.building.Builder
-import graycolonycraft.building.Hands
-import graycolonycraft.building.InstantBuilder
-import graycolonycraft.building.Stores
-import graycolonycraft.building.Supply
-import graycolonycraft.colony.BlockPosition
-import graycolonycraft.placing.Outline
-import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingItem
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Cell
+import graycolonycraft.building.Hands
+import graycolonycraft.building.InstantBuilder
 import graycolonycraft.building.Look
 import graycolonycraft.building.OtherLevel
 import graycolonycraft.building.Part
 import graycolonycraft.building.Piece
+import graycolonycraft.building.Runs
 import graycolonycraft.building.Side
 import graycolonycraft.building.Site
 import graycolonycraft.building.Step
+import graycolonycraft.building.Stores
 import graycolonycraft.building.Styles
+import graycolonycraft.building.Supply
 import graycolonycraft.building.TakingDown
 import graycolonycraft.building.isOf
 import graycolonycraft.building.itemOf
+import graycolonycraft.colony.BlockPosition
 import graycolonycraft.command.STEP
 import graycolonycraft.feature.Features
 import graycolonycraft.feature.Shared
 import graycolonycraft.hutsign.hutOfSign
 import graycolonycraft.hutsign.signPlaces
 import graycolonycraft.placing.HallTest
+import graycolonycraft.placing.Outline
 import graycolonycraft.placing.SeeingWorld
 import graycolonycraft.storage.SqliteColonyStorage
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
-import org.bukkit.block.BlockFace
-import org.bukkit.block.data.Directional
-import org.bukkit.event.block.Action
-import org.bukkit.event.inventory.ClickType
-import org.bukkit.event.player.PlayerInteractEvent
-import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.Chunk
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
 import org.bukkit.block.Chest
 import org.bukkit.block.Container
+import org.bukkit.block.data.Directional
 import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Item
+import org.bukkit.event.block.Action
+import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataType
@@ -743,7 +744,7 @@ class MovesTest : HallTest() {
         }
         val down = TakingDown(old.site, old.blueprint!!)
         var done = false
-        val job = BuildJob(plugin, player.uniqueId, old.blueprint!!, old.site, { Supply.From(store) }, { _, _, _ -> builder }, {}, { done = true }, down = down)
+        val job = BuildJob(plugin, Runs(colony.id, { player }), old.blueprint!!, old.site, { Supply.From(store) }, { _, _, _ -> builder }, {}, { done = true }, down = down)
         job.start()
         repeat(400) { if (!done) tick(STEP) }
         // Only the plugin itself can take the core away: everybody else may not, and nobody has asked it here.
@@ -1316,7 +1317,7 @@ class MovesTest : HallTest() {
         val store = Stores(colonies).of(world, colonies.buildingsOf(colony).single { it.type == "builders_hut" })!!
         var done = false
         val down = if (to == null) TakingDown(site, from) else null
-        val job = BuildJob(plugin, player.uniqueId, to ?: from, site, { Supply.From(store) }, { _, _, _ -> InstantBuilder }, {}, { done = true }, old = if (to == null) null else from, down = down)
+        val job = BuildJob(plugin, Runs(colony.id, { player }), to ?: from, site, { Supply.From(store) }, { _, _, _ -> InstantBuilder }, {}, { done = true }, old = if (to == null) null else from, down = down)
         job.start()
         repeat(40) { if (!done) tick(STEP) }
         job.stop()
@@ -1616,12 +1617,12 @@ class MovesTest : HallTest() {
         // The rest of the old place is left as it is, so the upgrade is the only order.
         builds.callOff(row(new.id)!!)
         // The answer may be the list: he then says which one.
-        if (builds.cancel(colony) != null) assertNull(builds.cancel(colony, builds.inTurn(colony).indexOfFirst { it.id == old.id } + 1))
+        if (builds.cancel(colony) != null) assertNull(builds.cancel(colony, builds.inTurn(colony).indexOfFirst { it.id == old.id } + 1, colony.owner))
         until("cancelled") { row(old.id)!!.state == BuildingState.FINISHED }
         tick(600)
         assertEquals(1 to BuildingState.FINISHED, row(old.id)!!.run { level to state })
         assertNull(colonies.settingIn(row(old.id)!!, "goes_up_to"))
-        assertTrue(drain().any { it == "The Warehouse no longer goes up by itself, because you cancelled its upgrade." })
+        assertTrue(drain().any { it == "The Warehouse no longer goes up by itself, because it was cancelleds upgrade." })
 
         moves().goesUp(row(old.id)!!, 2)
         moves().menuOf(row(old.id)!!).last().click!!(player)

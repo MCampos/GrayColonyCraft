@@ -17,6 +17,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.Block
+import org.bukkit.entity.Player
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
@@ -228,14 +229,15 @@ class GhostsTest : HallTest() {
     }
 
     @Test
-    fun `the page of the Builder's Hut has the switch, and only for its owner`() {
+    fun `the page of the Builder's Hut has the switch, and each player has his own`() {
         order()
         val running = GrayColonyCraftPlugin::class.java.getDeclaredField("running").apply { isAccessible = true }.get(plugin) as List<*>
-        val entry = running.filterIsInstance<Running>().flatMap { it.menuOf(hutRow()) }
+        val other = newPlayer("Other")
+        fun entryFor(viewer: Player) = running.filterIsInstance<Running>().flatMap { it.menuOf(hutRow(), viewer) }
             .single { "Outline of unfinished buildings" in PlainTextComponentSerializer.plainText().serialize(it.picture.itemMeta.itemName()) }
-        entry.click!!(newPlayer("Other"))
-        assertTrue(colonies.seesOutlines(player.uniqueId))
-        entry.click!!(player)
+        entryFor(other).click!!(other)
+        assertEquals(listOf(true, false), listOf(player, other).map { colonies.seesOutlines(it.uniqueId) })
+        entryFor(player).click!!(player)
         assertFalse(colonies.seesOutlines(player.uniqueId))
     }
 }

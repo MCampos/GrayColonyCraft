@@ -6,6 +6,7 @@ import graycolonycraft.building.Style
 import graycolonycraft.building.Styles
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
@@ -43,17 +44,16 @@ private class StylePage(private val shared: Shared) : Running {
         return listOf(MenuEntry(picture(Material.PAINTING, PAGE, lines)) { player -> shared.open(player, page(colony)) })
     }
 
-    /** On the page of a Builder's Hut: whether its owner sees what is still to be built. */
-    override fun menuOf(building: Building): List<MenuEntry> {
+    /** On the page of a Builder's Hut: whether the [viewer] sees what is still to be built. */
+    override fun menuOf(building: Building, viewer: Player): List<MenuEntry> {
         if (building.type != Blueprints.BUILDERS_HUT.name || building.replaces != null) return emptyList()
-        val owner = shared.builds.colonyOf(building).owner
-        val isOn = colonies.seesOutlines(owner)
-        val lines = "Near your unfinished buildings you see the blocks that are still to come. Nobody else sees them.".inLines() +
+        val isOn = colonies.seesOutlines(viewer.uniqueId)
+        val lines = "Near your unfinished buildings you see the blocks that are still to come.".inLines() +
             line(if (isOn) "Click to turn it off" else "Click to turn it on", NamedTextColor.YELLOW)
-        return listOf(MenuEntry(picture(OUTLINE_ICON, outlineTitle(isOn), lines)) { player -> if (player.uniqueId == owner) colonies.switchOutlines(player) })
+        return listOf(MenuEntry(picture(OUTLINE_ICON, outlineTitle(isOn), lines), Right.BUILD) { player -> colonies.switchOutlines(player) })
     }
 
-    private fun page(colony: Colony) = ClickMenu(shared.plugin.server, PAGE, colony.owner) { Styles.offered().map { entry(colony, it) } }
+    private fun page(colony: Colony) = ClickMenu(shared.plugin.server, PAGE, colony) { Styles.offered().map { entry(colony, it) } }
 
     private fun entry(colony: Colony, style: Style): MenuEntry {
         val isPicked = colonies.styleOf(colony) == style.id
@@ -64,11 +64,11 @@ private class StylePage(private val shared: Shared) : Running {
 
     private fun pick(player: Player, shown: Colony, style: Style) {
         // It may have changed since the picture was drawn.
-        val colony = colonies.ownedBy(player.uniqueId)?.takeIf { it.id == shown.id } ?: return player.refuse("This is no longer your colony.")
+        val colony = colonies.where(player.uniqueId, Right.MANAGE, shown.id) ?: return player.refuse("This is no longer your colony.")
         if (colonies.styleOf(colony) == style.id) return
         colonies.restyle(colony, style.id) { result ->
             // The one who is there now: after leaving and coming back it is another object.
-            val now = shared.plugin.server.getPlayer(colony.owner) ?: return@restyle
+            val now = shared.plugin.server.getPlayer(player.uniqueId) ?: return@restyle
             when (result) {
                 StoreResult.STORED -> {
                     val words = "New buildings are now shown in the style ${style.title} first. Existing buildings keep theirs."

@@ -189,6 +189,17 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
     }
     override fun loadPlayerSettings() = playerSettings.toMap()
     override fun setForPlayer(player: UUID, name: String, value: Int?) = late().run { playerSettings.change(player, name, value) }
+    val members = HashMap<UUID, MutableMap<UUID, Member>>()
+    val rights = HashMap<UUID, MutableMap<RightOfRank, Boolean>>()
+
+    override fun loadMembers() = members.mapValues { it.value.toMap() }
+    override fun setMember(colony: UUID, player: UUID, member: Member?) = late().run {
+        members.getOrPut(colony, ::HashMap).let { if (member == null) it -= player else it[player] = member }
+    }
+    override fun loadRights() = rights.mapValues { it.value.toMap() }
+    override fun setRight(colony: UUID, of: RightOfRank, allowed: Boolean?) = late().run {
+        rights.getOrPut(colony, ::HashMap).let { if (allowed == null) it -= of else it[of] = allowed }
+    }
     val noSlaughter: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
     override fun loadNoSlaughter() = noSlaughter.toSet()

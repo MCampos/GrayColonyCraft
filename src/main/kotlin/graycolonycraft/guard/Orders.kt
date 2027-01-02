@@ -15,7 +15,10 @@ import graycolonycraft.building.placeOutside
 import graycolonycraft.building.posts
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.hearersOf
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Shared
@@ -61,7 +64,7 @@ internal sealed interface Order {
 }
 
 /** Whether [player] may tell the guards of [colony] what to do. This is the one place that decides it. */
-internal fun mayGiveOrders(player: Player, colony: Colony): Boolean = player.uniqueId == colony.owner
+internal fun ColonyService.mayGiveOrders(player: Player, colony: Colony): Boolean = friends.may(player.uniqueId, Right.MANAGE, colony)
 
 /**
  * The orders of all towers. To hold a place is stored, to follow is not: when that ends, what was before goes on. It also hears which block a player clicks
@@ -119,7 +122,7 @@ internal class Orders(private val shared: Shared) : Listener {
             val lines = words.inLines() + listOfNotNull(last) + line(click, NamedTextColor.YELLOW)
             return MenuEntry(picture(icon, if (isNow) "$title (now)" else title, lines)) { player ->
                 val colony = colonyOf(tower)
-                if (colony != null && mayGiveOrders(player, colony)) work(player)
+                if (colony != null && colonies.mayGiveOrders(player, colony)) work(player)
             }
         }
         val place = (now as? Order.Hold)?.at?.let { " They stand at ${it.words()}." }.orEmpty()
@@ -177,7 +180,7 @@ internal class Orders(private val shared: Shared) : Listener {
         val player = leaderOf(order) ?: return "you are not there"
         val here = player.location
         return when {
-            !mayGiveOrders(player, colony) -> "this is not your land"
+            !colonies.mayGiveOrders(player, colony) -> "this is not your land"
             !colony.claim.containsBlock(here.world.key.toString(), here.blockX, here.blockZ) -> "you are not in your land"
             else -> null
         }
@@ -356,8 +359,8 @@ internal class Orders(private val shared: Shared) : Listener {
         colonies.hold(tower, null) { result -> if (result == StoreResult.STORED && colonies.holdOf(tower) == null) lost -= tower.id }
         notes(tower)
         val next = if (of(tower) is Order.Follow) "will patrol afterwards" else "patrol again"
-        val owner = colonyOf(tower)?.let { server.getPlayer(it.owner) } ?: return
-        tell(owner, "The guards of ${nameOf(tower)} can no longer stand at ${at.words()}: $why. They $next.", NamedTextColor.YELLOW)
+        val colony = colonyOf(tower) ?: return
+        for (hearer in colonies.hearersOf(colony, server)) tell(hearer, "The guards of ${nameOf(tower)} can no longer stand at ${at.words()}: $why. They $next.", NamedTextColor.YELLOW)
     }
 
     // ---- Again and again
@@ -383,7 +386,7 @@ internal class Orders(private val shared: Shared) : Listener {
         leaders[tower.id]?.let { order -> whyNotLed(order, colony)?.let { stopsFollowing(tower.id, it) } }
         val at = colonies.holdOf(tower)?.takeIf { it != lost[tower.id] }
         // Its owner has to read it.
-        if (at == null || server.whyPaused(colony, tower) != null) return
+        if (at == null || server.whyPaused(colonies, colony, tower) != null) return
         val why = whyNot(colony, tower, at)
         // Something may be there for a moment only.
         if (why == null) bad -= tower.id else if (bad.merge(tower.id, 1, Int::plus)!! >= BAD_LOOKS) loses(tower, at, why)

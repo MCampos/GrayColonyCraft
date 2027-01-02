@@ -64,7 +64,7 @@ class RepairTest : UpgradeTest() {
         drain()
         assertTrue(player.performCommand("colony build cancel"))
         val answer = next(player)
-        assertTrue(answer.startsWith("Repairing the Depot stopped: you cancelled it.") && "It stays at level 1." in answer, answer)
+        assertTrue(answer.startsWith("Repairing the Depot stopped: it was cancelled.") && "It stays at level 1." in answer, answer)
         assertEquals(1 to BuildingState.FINISHED, depot.run { level to state })
         assertNull(builds.current(colonies.all().single()))
     }

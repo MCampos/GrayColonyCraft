@@ -7,6 +7,7 @@ import graycolonycraft.building.BuildingState
 import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.MenuEntry
 import graycolonycraft.feature.Running
@@ -34,7 +35,7 @@ internal class Upgrades(private val shared: Shared) : Running {
     override fun menu(colony: Colony): List<MenuEntry> {
         if (upgradable(colony).isEmpty()) return emptyList()
         val lines = "Shows each building with its level and what the next one costs.".inLines()
-        return listOf(MenuEntry(picture(Material.ANVIL, "Upgrades", lines)) { player -> shared.open(player, page(colony)) })
+        return listOf(MenuEntry(picture(Material.ANVIL, "Upgrades", lines), Right.BUILD) { player -> shared.open(player, page(colony)) })
     }
 
     /** The old hut without a core cannot be upgraded, and neither can what is only a box. */
@@ -42,7 +43,7 @@ internal class Upgrades(private val shared: Shared) : Running {
 
     private fun page(colony: Colony): ClickMenu {
         val choice = Choice()
-        return ClickMenu(server, "Upgrades", colony.owner) { upgradable(colony).map { entry(colony, it, choice) } }
+        return ClickMenu(server, "Upgrades", colony) { upgradable(colony).map { entry(colony, it, choice) } }
     }
 
     /** What the last click has chosen. The next one on the same picture confirms it. */
@@ -77,7 +78,7 @@ internal class Upgrades(private val shared: Shared) : Running {
             else -> listOf(line("Click to order level ${higher.level}.", NamedTextColor.YELLOW))
         }
         val lines = news(lower, higher) + price(world, building, higher) + last
-        return MenuEntry(picture(icon, name, lines)) { player -> clicked(player, colony, building, choice) }
+        return MenuEntry(picture(icon, name, lines), Right.BUILD) { player -> clicked(player, colony, building, choice) }
     }
 
     /** Those that could have one level more, by the design. */

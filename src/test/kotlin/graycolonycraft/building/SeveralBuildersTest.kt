@@ -502,7 +502,7 @@ internal class SeveralBuildersTest {
         val name = workers(hut).name
         assertEquals("Type /colony build cancel and the number of the building: 1: Lumberjack's Hut #2 ($name is there) and 2: Lumberjack's Hut #1.", builds.cancel(colony))
         assertEquals(2, builds.progress(colony).size)
-        assertNull(builds.cancel(colony, 2))
+        assertNull(builds.cancel(colony, 2, colony.owner))
         until("it is gone") { builds.progress(colony).size == 1 }
         assertEquals(orders[1].id, heldBy(hut))
         assertNull(builds.cancel(colony))
@@ -711,18 +711,18 @@ internal class SeveralBuildersTest {
         val list = "Type /colony build cancel and the number of the building: 1: Lumberjack's Hut #1 (${names[0]} is there), " +
             "2: Lumberjack's Hut #2 (${names[1]} is there) and 3: Lumberjack's Hut #3."
         // Nobody has read a number yet.
-        assertEquals(list, builds.cancel(colony, 2))
+        assertEquals(list, builds.cancel(colony, 2, colony.owner))
         assertEquals(list, builds.cancel(colony))
         assertEquals(3, builds.progress(colony).size)
         assertTrue("${names[1]} builds it" in builds.state(orders[1]), builds.state(orders[1]))
-        assertNull(builds.cancel(colony, 1))
+        assertNull(builds.cancel(colony, 1, colony.owner))
         until("it is gone") { orders[0].id !in service.buildingsOf(colony).map { it.id } }
-        val old = builds.cancel(colony, 1).orEmpty()
+        val old = builds.cancel(colony, 1, colony.owner).orEmpty()
         assertTrue(old.startsWith("There is no number 1 any more, so nothing was cancelled. Type "), old)
         assertEquals(2, builds.progress(colony).size)
         // This goes by the list in that answer.
-        assertTrue(builds.cancel(colony, 3).orEmpty().startsWith("There is no number 3 any more"))
-        assertNull(builds.cancel(colony, 2))
+        assertTrue(builds.cancel(colony, 3, colony.owner).orEmpty().startsWith("There is no number 3 any more"))
+        assertNull(builds.cancel(colony, 2, colony.owner))
         until("one is left") { builds.progress(colony).size == 1 }
         assertNull(builds.cancel(colony))
         until("all are gone") { builds.progress(colony).isEmpty() }

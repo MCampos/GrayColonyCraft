@@ -9,6 +9,9 @@ import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isOwnersBox
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.MenuEntry
@@ -115,7 +118,7 @@ internal class Repairs(private val shared: Shared) : Running {
         val ids = HashSet<UUID>()
         val open = mutableListOf<Building>()
         for (colony in shared.colonies.all()) {
-            val isThere = server.getPlayer(colony.owner) != null
+            val isThere = shared.colonies.runnerOf(colony, server) != null
             for (building in shared.colonies.buildingsOf(colony)) {
                 ids += building.id
                 if (!isThere || building.state != BuildingState.FINISHED || !canBeMended(building)) continue
@@ -145,7 +148,7 @@ internal class Repairs(private val shared: Shared) : Running {
         known[building.id] = damage
         if (isTold(look.world, building.id)) return
         val words = "${wordsOf(building, damage)} $HOW."
-        server.getPlayer(builds.colonyOf(building).owner)?.sendMessage(text(words, NamedTextColor.YELLOW)) ?: return
+        if (!shared.colonies.tell(builds.colonyOf(building), server, text(words, NamedTextColor.YELLOW))) return
         setTold(look.world, building.id, true)
         shared.plugin.logger.info("The owner of the colony ${building.colony} was told: $words")
     }
@@ -185,7 +188,7 @@ internal class Repairs(private val shared: Shared) : Running {
     override fun menu(colony: Colony): List<MenuEntry> {
         if (onPage(colony).isEmpty()) return emptyList()
         val lines = "Shows each damaged building, what is missing and what the repair costs.".inLines()
-        return listOf(MenuEntry(picture(Material.BRICKS, "Repairs", lines)) { player -> shared.open(player, page(colony)) })
+        return listOf(MenuEntry(picture(Material.BRICKS, "Repairs", lines), Right.BUILD) { player -> shared.open(player, page(colony)) })
     }
 
     /** Its last look is enough for the picture: the page looks anew. */
@@ -213,7 +216,7 @@ internal class Repairs(private val shared: Shared) : Running {
 
     private fun page(colony: Colony): ClickMenu {
         val choice = Choice()
-        return ClickMenu(server, "Repairs", colony.owner) {
+        return ClickMenu(server, "Repairs", colony) {
             onPage(colony).map { (building, damage) -> entry(colony, building, damage, choice) }
                 .ifEmpty { listOf(MenuEntry(picture(Material.PAPER, "Nothing is damaged", emptyList()))) }
         }
@@ -236,7 +239,7 @@ internal class Repairs(private val shared: Shared) : Running {
         val lines = listOf(line(missingBlocks(damage.blocks).replaceFirstChar(Char::uppercase) + ".", NamedTextColor.RED)) + price(world, building) +
             wordsOfOthers(damage.others)?.inLines().orEmpty() +
             "Blocks that you have taken out yourself count as missing too, and will be put back.".inLines() + last
-        return MenuEntry(picture(icon, name, lines)) { player -> clicked(player, colony, building, choice) }
+        return MenuEntry(picture(icon, name, lines), Right.BUILD) { player -> clicked(player, colony, building, choice) }
     }
 
     private fun price(world: World?, building: Building): List<Component> {

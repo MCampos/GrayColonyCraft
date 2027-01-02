@@ -154,7 +154,7 @@ internal class Guards(
     private fun lookAtArmour(colony: Colony, tower: Building) {
         val world = worldOf(tower) ?: return
         armoury.remember(world, tower)
-        if (looks % LOOKS_FOR_ARMOUR == 0 && server.whyPaused(colony, tower) == null) armoury.asksCouriers(world, tower)
+        if (looks % LOOKS_FOR_ARMOUR == 0 && server.whyPaused(shared.colonies, colony, tower) == null) armoury.asksCouriers(world, tower)
     }
 
     private fun fails(cause: Throwable) {
@@ -246,7 +246,7 @@ internal class Guards(
         return listOf(MenuEntry(picture(Material.SHIELD, "Guards", lines)) { player -> shared.open(player, page(colony)) })
     }
 
-    private fun page(colony: Colony) = ClickMenu(server, "Guards", colony.owner) { towersOf(colony).flatMap(::gearOf) }
+    private fun page(colony: Colony) = ClickMenu(server, "Guards", colony) { towersOf(colony).flatMap(::gearOf) }
 
     override fun menuOf(building: Building): List<MenuEntry> = if (building.type == GuardFeature.TYPE && building.isInUse) gearOf(building) + orders.entries(building) else emptyList()
 

@@ -22,6 +22,7 @@ import graycolonycraft.building.withoutNumbers
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.restsWithout
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Features
@@ -33,6 +34,7 @@ import graycolonycraft.feature.whyPaused
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.picture
 import graycolonycraft.protection.Strangers
+import graycolonycraft.protection.keepsOut
 import graycolonycraft.skill.neededNowBy
 import graycolonycraft.warehouse.KnowsRoom
 import graycolonycraft.warehouse.WAREHOUSE
@@ -167,7 +169,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
         val track = tracks.getOrPut(building.id) { Track(building) }
         val before = Notebook.of(chunk, building.id)
         if (track.sign == null) track.sign = before.sign
-        val works = !stops && !isLetGo(colony, building, world) && plugin.server.whyPaused(colony, building) == null
+        val works = !stops && !isLetGo(colony, building, world) && plugin.server.whyPaused(colonies, colony, building) == null
         val workers = colonies.workersOf(building)
         val matters = if (works && building.state == BuildingState.FINISHED) shared.mattersOf(building, workers) else null
         val noted = note(before, track, workers, matters)
@@ -193,7 +195,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
     private fun isLetGo(colony: Colony, building: Building, world: World): Boolean {
         if (colony.id !in letGo) return false
         val near = world.getPlayersSeeingChunk(building.corner.x shr 4, building.corner.z shr 4)
-        if (near.any { it.uniqueId == colony.owner }) letGo -= colony.id
+        if (near.any { colonies.friends.runs(it.uniqueId, colony) }) letGo -= colony.id
         return near.isEmpty()
     }
 
@@ -437,7 +439,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
     @EventHandler(priority = EventPriority.MONITOR)
     fun on(event: PlayerQuitEvent) {
         strangers.forget(event.player)
-        pause { it.owner == event.player.uniqueId }
+        pause { colonies.restsWithout(event.player, it) }
     }
 
     // ---- For the owner
@@ -464,9 +466,11 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
         if (player.isSneaking && !(hands.itemInMainHand.isEmpty && hands.itemInOffHand.isEmpty)) return
         if (event.useInteractedBlock() == Event.Result.DENY) return
         val building = at(block) ?: return
+        val colony = colonyOf(building)!!
+        // The guard of the land refuses it.
+        if (colonies.keepsOut(player, colony)) return
         event.isCancelled = true
         if (event.hand != EquipmentSlot.HAND) return
-        val colony = colonyOf(building)!!
         if (building.isOwnersBox) ownPage()?.open(player, colony, building) else page.open(player, colony, building)
     }
 
@@ -479,7 +483,7 @@ internal class HutSigns(private val shared: Shared) : Running, Listener, KeepsNe
         if (strangers.mayRead(event.player, colonyOf(building)!!)) refuse(event.player, building)
     }
 
-    private val strangers = Strangers(plugin)
+    private val strangers = Strangers(plugin, colonies)
 
     private fun refuse(player: Player, building: Building) =
         player.sendMessage(text("This sign belongs to the ${shared.builds.title(building)} and cannot be broken.", NamedTextColor.RED))

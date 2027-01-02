@@ -83,7 +83,7 @@ internal class WorkPage(private val shared: Shared) : Running {
     }
 
     fun open(player: Player, colony: Colony) =
-        shared.open(player, ClickMenu(player.server, WHO_WORKS_WHERE, colony.owner) { listOfNotNull(exchangeIn(colony)?.let { entry(colony, it) }) + postsOf(colony).map { entry(colony, it) } })
+        shared.open(player, ClickMenu(player.server, WHO_WORKS_WHERE, colony) { listOfNotNull(exchangeIn(colony)?.let { entry(colony, it) }) + postsOf(colony).map { entry(colony, it) } })
 
     private fun entry(colony: Colony, post: Post): MenuEntry {
         val building = post.building
@@ -95,7 +95,7 @@ internal class WorkPage(private val shared: Shared) : Running {
         val mark = post.worker?.let { worker -> neededAt(post)?.let { line(skills.markOf(worker, it)) } }
         val last = line(if (post.worker == null) "Click to choose somebody" else "Click to choose somebody else", NamedTextColor.YELLOW)
         return MenuEntry(picture(icon, name, listOfNotNull(at, who, mark, last))) { player ->
-            shared.open(player, ClickMenu(player.server, workerTitle(title(building)), colony.owner) { people(colony, post) })
+            shared.open(player, ClickMenu(player.server, workerTitle(title(building)), colony) { people(colony, post) })
         }
     }
 

@@ -30,6 +30,9 @@ permissions:
   graycolonycraft.command.build:
     description: Allows building with a building block, and /colony build cancel.
     default: true
+  graycolonycraft.command.friends:
+    description: Allows /colony friends.
+    default: true
   graycolonycraft.command.border:
     description: Allows /colony border.
     default: true

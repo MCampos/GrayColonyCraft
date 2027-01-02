@@ -4,11 +4,12 @@ import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Cell
-import graycolonycraft.repair.damageOf
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.withoutNumbers
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.feature.Call
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.MenuEntry
@@ -17,6 +18,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.home.HomeFeature
 import graycolonycraft.home.bedsOf
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.repair.damageOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Chunk
@@ -139,7 +141,7 @@ internal class Moves(private val shared: Shared, private val raises: Raises = Ra
             return
         }
         // The owner reads in the chat what happens, and without him nobody works.
-        if (server.getPlayer(colony.owner) == null) return waits(colony, row, "you are not on the server")
+        if (colonies.runnerOf(colony, server) == null) return waits(colony, row, "you are not on the server")
         val world = worldOf(row) ?: return waits(colony, row, "its world is not loaded")
         if (!builds.isWritten(row) || !builds.isWritten(moving)) return waitsForSaving(world, colony, moving, row)
         val far = if (!isLoaded(world, moving)) "old" else if (!isLoaded(world, row)) "new" else null
@@ -214,8 +216,9 @@ internal class Moves(private val shared: Shared, private val raises: Raises = Ra
     }
 
     private fun tell(colony: Colony, message: String, colour: NamedTextColor): Unit? {
+        if (!colonies.tell(colony, server, text(message, colour))) return null
         plugin.logger.info("The owner of the colony ${colony.id} was told: $message")
-        return server.getPlayer(colony.owner)?.sendMessage(text(message, colour))
+        return Unit
     }
 
     // ---- The change-over

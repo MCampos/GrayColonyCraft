@@ -138,7 +138,7 @@ class RememberedBuildingsTest : HutTest() {
         }
         val stood = built()
         val steps = if (moment == "right after a restart") "" else " after $stood of 74 steps"
-        assertEquals("Building the hut stopped$steps: you cancelled it. $KEPT", reply("colony build cancel"))
+        assertEquals("Building the hut stopped$steps: it was cancelled. $KEPT", reply("colony build cancel"))
         assertTrue(reply("colony info").endsWith("\nBuildings: none"))
         assertEquals("Nothing is being built in your colony.", reply("colony build cancel"))
         restart { assertEquals(emptyList<Any>(), stored()) }
@@ -200,7 +200,7 @@ class RememberedBuildingsTest : HutTest() {
         whileLocked {
             sendHut()
             player.performCommand("colony build cancel")
-            assertEquals("Building the hut stopped after 0 of 74 steps: you cancelled it.", next(player))
+            assertEquals("Building the hut stopped after 0 of 74 steps: it was cancelled.", next(player))
         }
         assertNothingHappens()
         assertTrue(reply("colony info").endsWith("Buildings: none"))
@@ -240,7 +240,7 @@ class RememberedBuildingsTest : HutTest() {
         found()
         sendHut()
         player.performCommand("colony build cancel")
-        assertEquals("Building the hut stopped after 0 of 74 steps: you cancelled it.", next(player))
+        assertEquals("Building the hut stopped after 0 of 74 steps: it was cancelled.", next(player))
         assertNothingHappens()
         restart { assertEquals(emptyList<Any>(), stored()) }
     }
@@ -268,8 +268,8 @@ class RememberedBuildingsTest : HutTest() {
         }
         tick(STEP * 5)
         assertEquals(4, built())
-        assertTrue(reply("colony info").endsWith("under construction, waits: you cancelled it, but that could not be saved"))
-        assertEquals("Building the hut stopped: you cancelled it. $KEPT", reply("colony build cancel"))
+        assertTrue(reply("colony info").endsWith("under construction, waits: it was cancelled, but that could not be saved"))
+        assertEquals("Building the hut stopped: it was cancelled. $KEPT", reply("colony build cancel"))
         restart { assertEquals(emptyList<Any>(), stored()) }
     }
 
@@ -289,7 +289,7 @@ class RememberedBuildingsTest : HutTest() {
         assertTrue(reply("colony info").endsWith("under construction, waits: $reason"))
         assertEquals(1, log.count { it.level == Level.WARNING && it.message.endsWith("does not go on. The owner was told: $reason") })
         restart { assertEquals(1, stored().size) }
-        assertTrue("stopped: you cancelled it" in reply("colony build cancel"))
+        assertTrue("stopped: it was cancelled" in reply("colony build cancel"))
         assertTrue(orderHut().startsWith("A hut goes up"))
     }
 
@@ -361,7 +361,7 @@ class RememberedBuildingsTest : HutTest() {
         restart { world.getBlockAt(100, 70, -17).type = Material.GOLD_BLOCK }
         tick(STEP * 2)
         assertEquals("The hut waits: gold block at 100, 70, -17 is in the way. $GOES_ON", said())
-        assertEquals("Building the hut stopped after 73 of 74 steps: you cancelled it. $KEPT", reply("colony build cancel"))
+        assertEquals("Building the hut stopped after 73 of 74 steps: it was cancelled. $KEPT", reply("colony build cancel"))
         assertNothingHappens()
         assertEquals(Material.GOLD_BLOCK, world.getBlockAt(100, 70, -17).type)
         restart { assertEquals(emptyList<Any>(), stored()) }
@@ -407,7 +407,7 @@ class RememberedBuildingsTest : HutTest() {
                 "server restart. Please tell an administrator. $KEPT",
             reply("colony build cancel"),
         )
-        assertTrue(reply("colony info").endsWith("waits: you cancelled it, but the colony database cannot be used"))
+        assertTrue(reply("colony info").endsWith("waits: it was cancelled, but the colony database cannot be used"))
         tick(STEP * 5)
         assertEquals(4, built())
     }

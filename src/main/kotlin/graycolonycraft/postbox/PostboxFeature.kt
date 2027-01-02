@@ -9,6 +9,7 @@ import graycolonycraft.building.blockAt
 import graycolonycraft.building.some
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.tell
 import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Request
@@ -17,6 +18,7 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.food.item
 import graycolonycraft.food.worldOf
 import graycolonycraft.hutsign.HasOwnPage
+import graycolonycraft.protection.keepsOut
 import graycolonycraft.warehouse.warehousesOf
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -104,7 +106,7 @@ internal class Postboxes(private val shared: Shared) : Running, Listener, HasOwn
             if (result != StoreResult.STORED) return@remove
             plugin.logger.info("The $title ${box.id} of the colony ${colony.id} is gone, with $open open orders")
             val orders = if (open == 0) "" else " ${some(open, "open order")} ${if (open == 1) "has" else "have"} ended. What was on the way goes back to a Warehouse."
-            plugin.server.getPlayer(colony.owner)?.sendMessage(text("Your $title is gone.$orders", NamedTextColor.YELLOW))
+            colonies.tell(colony, plugin.server, text("Your $title is gone.$orders", NamedTextColor.YELLOW))
         }
     }
 
@@ -146,8 +148,10 @@ internal class Postboxes(private val shared: Shared) : Running, Listener, HasOwn
         if (!event.player.isSneaking || !hands.itemInMainHand.isEmpty || !hands.itemInOffHand.isEmpty) return
         if (event.useInteractedBlock() == Event.Result.DENY) return
         val box = shared.builds.withCore(block)?.takeIf { it.type == POSTBOX } ?: return
+        val colony = shared.builds.colonyOf(box)
+        if (colonies.keepsOut(event.player, colony)) return
         event.isCancelled = true
-        if (event.hand == EquipmentSlot.HAND) open(event.player, shared.builds.colonyOf(box), box)
+        if (event.hand == EquipmentSlot.HAND) open(event.player, colony, box)
     }
 
     private companion object {

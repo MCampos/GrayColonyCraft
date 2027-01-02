@@ -2,6 +2,7 @@ package graycolonycraft.protection
 
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.BuildingItem
+import graycolonycraft.colony.Right
 import graycolonycraft.hutsign.isHutSign
 import org.bukkit.Material
 import org.bukkit.Tag
@@ -27,6 +28,7 @@ import org.bukkit.event.player.PlayerBucketFillEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.InventoryHolder
 
 /** What breaks under the feet. */
 private val trampled = setOf(Material.FARMLAND, Material.TURTLE_EGG)
@@ -40,6 +42,9 @@ private fun isWay(type: Material) = type == Material.LEVER ||
 
 /** The lectern of a Town Hall. `Placing` takes every such click, whatever is in the hand, and shows a menu that is only to look at. */
 private fun isTownHall(block: Block) = BuildingItem.blueprintOf(block) === Blueprints.TOWN_HALL
+
+/** Blocks in which things lie, and the ender chest: it takes the right to open chests to use them, and to break them too. */
+private fun holdsThings(block: Block) = block.type == Material.ENDER_CHEST || block.getState(false) is InventoryHolder
 
 /** Items for which the game fires no other event, or fires it only when the block has begun to change. */
 private fun changesSilently(type: Material) =
@@ -57,7 +62,7 @@ private fun otherHalf(block: Block): Block? {
 }
 
 /**
- * Keeps blocks from everybody but the owner. HIGH, so that the listeners of `placing`, at HIGHEST, see a refused click or block
+ * Keeps blocks from everybody whom the owner has not allowed them. HIGH, so that the listeners of `placing`, at HIGHEST, see a refused click or block
  * as refused and say nothing more.
  */
 internal class PlayerGuard(private val claims: Claims) : Listener {
@@ -67,7 +72,7 @@ internal class PlayerGuard(private val claims: Claims) : Listener {
         val block = event.clickedBlock ?: return
         val player = event.player
         when (event.action) {
-            Action.PHYSICAL -> if (block.type in trampled && claims.refuses(player, claims.of(block))) event.isCancelled = true
+            Action.PHYSICAL -> if (if (block.type in trampled) claims.refuses(player, claims.of(block)) else claims.shutsOut(player, claims.of(block))) event.isCancelled = true
             Action.LEFT_CLICK_BLOCK -> if (claims.refuses(player, claims.of(block))) event.isCancelled = true
             Action.RIGHT_CLICK_BLOCK -> rightClick(event, block, player)
             else -> Unit
@@ -81,11 +86,19 @@ internal class PlayerGuard(private val claims: Claims) : Listener {
         val usesBlock = !player.isSneaking ||
             (hands.itemInMainHand.isEmpty && (hands.itemInOffHand.isEmpty || event.hand == EquipmentSlot.HAND))
         if (usesBlock && block.type.isInteractable) {
-            if (isWay(block.type) || isTownHall(block)) return
-            // Our signs only show a page, and everybody may read it. The item in the hand is refused already when that has happened.
-            val isRead = block.isHutSign()
-            if (isRead && event.useItemInHand() == Event.Result.DENY) return
-            if (!isRead && (claims.refuses(player, claims.of(block)) || claims.refuses(player, otherHalf(block)?.let(claims::of)))) {
+            if (isWay(block.type)) {
+                if (claims.shutsOut(player, claims.of(block))) event.isCancelled = true
+                return
+            }
+            // Our signs and the lectern only show a page, and everybody may read it who is not hostile. The item in the hand is refused already when a sign has shown one.
+            val isRead = isTownHall(block) || block.isHutSign()
+            if (isRead && claims.isHostile(player, claims.of(block))) {
+                event.isCancelled = true
+                return
+            }
+            if (isTownHall(block) || isRead && event.useItemInHand() == Event.Result.DENY) return
+            val right = if (isRead) null else if (holdsThings(block)) Right.CHESTS else Right.BLOCKS
+            if (right != null && (claims.refuses(player, claims.of(block), right) || claims.refuses(player, otherHalf(block)?.let(claims::of), right))) {
                 event.isCancelled = true
                 return
             }
@@ -96,21 +109,25 @@ internal class PlayerGuard(private val claims: Claims) : Listener {
             changesSilently(item) -> block
             else -> return
         }
-        if (claims.refuses(player, claims.of(target))) event.setUseItemInHand(Event.Result.DENY)
+        val right = if (BuildingItem.blueprintOf(event.item) != null) Right.BUILD else Right.BLOCKS
+        if (claims.refuses(player, claims.of(target), right)) event.setUseItemInHand(Event.Result.DENY)
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: BlockBreakEvent) {
-        if (claims.refuses(event.player, claims.of(event.block))) event.isCancelled = true
+        val land = claims.of(event.block) ?: return
+        if (claims.refuses(event.player, land) || holdsThings(event.block) && claims.refuses(event.player, land, Right.CHESTS)) event.isCancelled = true
     }
 
-    /** Also hears of a building of ours that goes up, in the name of its owner. */
+    /** Also hears of a building of ours that goes up, see [OwnWork]. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: BlockPlaceEvent) {
         val blocks = if (event is BlockMultiPlaceEvent) event.replacedBlockStates.map { it.block } else listOf(event.block)
         // A chest that joins one in the claim would open it from outside.
         val joined = otherHalf(event.blockPlaced)
-        if ((blocks + listOfNotNull(joined)).any { claims.refuses(event.player, claims.of(it)) }) event.isCancelled = true
+        // And a hopper takes things out of the one above it.
+        val opens = joined != null || event.blockPlaced.type == Material.HOPPER
+        if ((blocks + listOfNotNull(joined)).any { claims.refuses(event.player, claims.of(it)) || opens && claims.refuses(event.player, claims.of(it), Right.CHESTS) }) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -134,10 +151,11 @@ internal class PlayerGuard(private val claims: Claims) : Listener {
         if (event.block.type !in touched && claims.refuses(event.entity, claims.of(event.block))) event.isCancelled = true
     }
 
-    /** A horse with a rider. */
+    /** A horse with a rider, and the arrow of somebody that hits a button. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun on(event: EntityInteractEvent) {
-        if (event.block.type in trampled && claims.refuses(event.entity, claims.of(event.block))) event.isCancelled = true
+        val land = claims.of(event.block) ?: return
+        if (if (event.block.type in trampled) claims.refuses(event.entity, land) else claims.shutsOut(event.entity, land)) event.isCancelled = true
     }
 
     /** Ice under the boots of somebody with frost walker. */

@@ -359,7 +359,7 @@ class BuildingBlockTest : PlacingTest() {
         val stood = built()
         player.performCommand("colony build cancel")
         player.performCommand("colony build cancel")
-        assertEquals("Building the Builder's Hut stopped after 4 of 75 steps: you cancelled it.$KEPT$BACK", next(player))
+        assertEquals("Building the Builder's Hut stopped after 4 of 75 steps: it was cancelled.$KEPT$BACK", next(player))
         tick(STEP * 5)
         assertNull(said())
         // Nothing has moved between the world and the player, so a crash now finds both as they were, whichever is saved.
@@ -403,7 +403,7 @@ class BuildingBlockTest : PlacingTest() {
         found()
         orderHut()
         tick(STEP * 2)
-        assertEquals("Building the hut stopped after 2 of 74 steps: you cancelled it.$KEPT", reply("colony build cancel"))
+        assertEquals("Building the hut stopped after 2 of 74 steps: it was cancelled.$KEPT", reply("colony build cancel"))
     }
 
     @Test
@@ -415,7 +415,7 @@ class BuildingBlockTest : PlacingTest() {
             for (x in 5..7) for (z in -3..0) world.unloadChunk(x, z)
         }
         server.removeWorld(world)
-        assertEquals("Building the Builder's Hut stopped: you cancelled it.$KEPT$BACK", reply("colony build cancel"))
+        assertEquals("Building the Builder's Hut stopped: it was cancelled.$KEPT$BACK", reply("colony build cancel"))
         server.addWorld(world)
         assertFalse(world.isChunkLoaded(6, -2))
         world.loadChunk(6, -2)
@@ -462,7 +462,7 @@ class BuildingBlockTest : PlacingTest() {
             press(BUTTON_CONFIRM)
             fillChest()
             player.performCommand("colony build cancel")
-            assertEquals("Building the Builder's Hut stopped after 0 of 75 steps: you cancelled it.$BACK", next(player))
+            assertEquals("Building the Builder's Hut stopped after 0 of 75 steps: it was cancelled.$BACK", next(player))
         }
         tick(STEP * 3)
         assertNull(said())
