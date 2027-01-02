@@ -63,9 +63,7 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
     private fun compare() {
         readHands()
         val given = linesIn(data, name, 0)
-        claims.forEach { claim ->
-            for (x in claim.chunkX - claim.radius..claim.chunkX + claim.radius) for (z in claim.chunkZ - claim.radius..claim.chunkZ + claim.radius) pageAt(x, z)
-        }
+        for (claim in claims) for (chunk in claim.chunks()) pageAt(chunk.x, chunk.z)
         val before = hands.values.flatten().groupingBy { it.type }.fold(0) { sum, lot -> sum + lot.count }
         cameSince()
         wentSince()

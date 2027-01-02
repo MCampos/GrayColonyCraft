@@ -1098,14 +1098,15 @@ class Builds internal constructor(
         blueprint.surroundings.map { site.at(it) }.filter { it.y < world.maxHeight }.map(world::blockAt).find { it.holdsLiquid() }
 
     private fun outsideClaim(site: Site, blueprint: Blueprint, colony: Colony): String? {
-        // The claim is a rectangle too, so the corners speak for the whole site.
-        fun corners(margin: Int) = listOf(-margin, blueprint.width - 1 + margin)
-            .flatMap { x -> listOf(-margin, blueprint.depth - 1 + margin).map { z -> site.at(Cell(x, 0, z)) } }
-        corners(0).firstNotNullOfOrNull { at -> colonies.at(at.world, at.x, at.z)?.takeIf { it.id != colony.id } }?.let {
+        val (one, two) = site.at(Cell(0, 0, 0)) to site.at(Cell(blueprint.width - 1, 0, blueprint.depth - 1))
+        val (xs, zs) = minOf(one.x, two.x)..maxOf(one.x, two.x) to minOf(one.z, two.z)..maxOf(one.z, two.z)
+        // One block of each chunk: land can have a gap between the corners.
+        fun inEachChunk(blocks: IntRange) = (blocks step 16) + blocks.last
+        inEachChunk(xs).firstNotNullOfOrNull { x -> inEachChunk(zs).firstNotNullOfOrNull { z -> colonies.at(site.world, x, z)?.takeIf { it.id != colony.id } } }?.let {
             return "This place belongs to the colony \"${it.name}\"."
         }
         // Blocks beside a new block react to it. With one block between, none of them is ever somebody else's.
-        if (!corners(1).all { colony.claim.containsBlock(it.world, it.x, it.z) }) {
+        if (!colony.claim.containsAll(site.world, xs.first - 1..xs.last + 1, zs.first - 1..zs.last + 1)) {
             return "The ${blueprint.title} must stand inside your claim, with at least one block between it and the edge."
         }
         return null

@@ -1,5 +1,6 @@
 package graycolonycraft.building
 
+import graycolonycraft.colony.Claim
 import org.bukkit.Bukkit
 import org.bukkit.HeightMap
 import org.bukkit.Location
@@ -36,15 +37,15 @@ internal object Overland {
 
     /**
      * Looks for the way from [start] to about [goal], each step one column further: around water and slopes, over bridges and through what
-     * stands open or a hand opens. It is a rough one, and the pathfinder finds the way between two of its points. None of the [shut] columns is on it. What was not found is not
+     * stands open or a hand opens. It keeps to the [land] unless that is very much longer. It is a rough one, and the pathfinder finds the way between two of its points. None of the [shut] columns is on it. What was not found is not
      * looked for again within [PAUSE].
      */
-    fun search(start: Location, goal: Location, shut: Set<Column>): OverlandSearch {
+    fun search(start: Location, goal: Location, shut: Set<Column>, land: Claim? = null): OverlandSearch {
         val key = listOf<Any>(start.world.uid, start.area(), goal.area())
         val now = Bukkit.getCurrentTick()
         nothing.values.removeIf { now - it !in 0 until PAUSE }
         // Around the shut columns it is another question.
-        return OverlandSearch(start.clone(), goal.clone(), shut.toSet(), isDone = shut.isEmpty() && key in nothing) {
+        return OverlandSearch(start.clone(), goal.clone(), shut.toSet(), land, isDone = shut.isEmpty() && key in nothing) {
             if (shut.isEmpty()) nothing[key] = Bukkit.getCurrentTick()
         }
     }
@@ -72,6 +73,7 @@ internal class OverlandSearch(
     private val start: Location,
     private val goal: Location,
     private val shut: Set<Column>,
+    private val land: Claim?,
     private var isDone: Boolean,
     private val foundNothing: () -> Unit,
 ) {
@@ -131,7 +133,7 @@ internal class OverlandSearch(
             val next = spotAt(Column(here.x + x, here.z + z), here.y) ?: continue
             // Not around the corner of something.
             if (x != 0 && z != 0 && (spotAt(Column(next.x, here.z), here.y) == null || spotAt(Column(here.x, next.z), here.y) == null)) continue
-            reach(next, cost.getValue(here) + between(x, z) * priceOf(next) + abs(next.y - here.y) * SLOPE, here)
+            reach(next, cost.getValue(here) + between(x, z) * (priceOf(next) + priceOfLand(next)) + abs(next.y - here.y) * SLOPE, here)
         }
     }
 
@@ -143,6 +145,14 @@ internal class OverlandSearch(
     }
 
     private fun wayTo(last: Spot) = generateSequence(last) { before[it] }.toList().asReversed().map { Location(world, it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
+
+    /** Not right along the edge either: who cuts a corner of the way is still on the land. */
+    private fun priceOfLand(spot: Spot): Double = when {
+        land == null -> 0.0
+        !land.containsChunk(spot.x shr 4, spot.z shr 4) -> OUTSIDE
+        listOf(-NEAR_EDGE, NEAR_EDGE).any { x -> listOf(-NEAR_EDGE, NEAR_EDGE).any { z -> !land.containsChunk(spot.x + x shr 4, spot.z + z shr 4) } } -> AT_EDGE
+        else -> 0.0
+    }
 
     private fun priceOf(spot: Spot) = when {
         spot in water -> WATER
@@ -225,6 +235,11 @@ private const val WORTH = 12
 private const val WATER = 8.0
 private const val FIELD = 8.0
 private const val GATE = 8.0
+
+/** What each step costs more outside of the land, and within [NEAR_EDGE] blocks of its edge. */
+private const val OUTSIDE = 8.0
+private const val AT_EDGE = 1.0
+private const val NEAR_EDGE = 3
 
 /** What it costs to begin at a place near the start that something stands before. */
 private const val BEHIND = 32.0

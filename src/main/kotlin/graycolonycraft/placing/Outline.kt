@@ -146,10 +146,10 @@ internal class Outline(
 
     /**
      * [refusal] is why the building cannot be here. Null: it can, and [founds] is the name of the colony that begins with it, if one does, and
-     * [warning] what else its owner should know. [default] is the id of the style of the colony, and [ground] what has to be done there first.
+     * [warning] what else its owner should know, and [promise] what the building brings. [default] is the id of the style of the colony, and [ground] what has to be done there first.
      * [hasHut]: there is a Builder's Hut already, which pays also for another one.
      */
-    fun fillMenu(refusal: String?, default: String, founds: String? = null, warning: String? = null, ground: Groundwork? = null, hasHut: Boolean = false) {
+    fun fillMenu(refusal: String?, default: String, founds: String? = null, warning: String? = null, ground: Groundwork? = null, hasHut: Boolean = false, promise: String? = null) {
         this.ground = ground
         menu.setItem(TURN_LEFT, button(Material.ARROW, "Turn left"))
         menu.setItem(TURN_RIGHT, button(Material.ARROW, "Turn right"))
@@ -167,7 +167,7 @@ internal class Outline(
                 val explanation = if (moves == null) "${colony}This uses up one ${blueprint.title}. $cost"
                 else "Your ${blueprint.title} moves here. ${offer?.lines.orEmpty().joinToString(" ")} The old one stays until everything has been carried over. Below is what level 1 costs, paid from the chest of your Builder's Hut."
                 val more = listOfNotNull(warning, ground?.warning).flatMap { it.inLines() }.map { it.color(NamedTextColor.YELLOW) }
-                picture(Material.LIME_CONCRETE, "Build it here", explanation.inLines() + ground?.outlook.orEmpty().flatMap { it.inLines() } + more)
+                picture(Material.LIME_CONCRETE, "Build it here", explanation.inLines() + promise?.inLines().orEmpty().map { it.color(NamedTextColor.GREEN) } + ground?.outlook.orEmpty().flatMap { it.inLines() } + more)
             } else {
                 button(Material.BARRIER, "It does not fit here", refusal)
             },

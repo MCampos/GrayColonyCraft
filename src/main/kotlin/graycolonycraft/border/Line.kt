@@ -15,52 +15,63 @@ import kotlin.math.min
 /** A straight piece of a border: its lowest corner in the world, and how far it reaches from there. */
 internal data class Bar(val x: Double, val y: Double, val z: Double, val dx: Float, val dy: Float, val dz: Float)
 
-/** One side of a claim: the row of blocks at the edge, from [first] on. It runs along x or z; [outside] is where in its block the edge lies, 0 or 1. */
-private class Edge(val first: BlockPosition, val alongX: Boolean, val outside: Int) {
+/**
+ * One side of a chunk, with nothing of the same land behind it: the row of blocks at the edge, from [first] on. It runs along x or z; [outside] is where in its block
+ * the edge lies, 0 or 1. It [goesOn] when the edge of the next chunk is its straight continuation.
+ */
+private class Edge(val first: BlockPosition, val alongX: Boolean, val outside: Int, val goesOn: Boolean) {
     fun x(i: Int) = if (alongX) first.x + i else first.x
     fun z(i: Int) = if (alongX) first.z else first.z + i
 }
 
 /**
  * The bars of the border of [claim] that are within [REACH] blocks of [from], the nearest first: a line on the ground, up and down with it, and a
- * post at each corner. In whole chunks, so that a bar stays the same while the player walks. What is not loaded has none, and nothing is
+ * post at each corner, also at those that point inwards. In whole chunks, so that a bar stays the same while the player walks. What is not loaded has none, and nothing is
  * loaded for it. [centre] is that of the colony. Server thread only.
  */
 internal fun World.border(claim: Claim, centre: BlockPosition, from: Location): List<Pair<Double, Bar>> {
-    val length = claim.blocks
-    val west = claim.square.xs.first
-    val north = claim.square.zs.first
-    val east = claim.square.xs.last
-    val south = claim.square.zs.last
     val top = highest(centre)
-    val edges = listOf(
-        Edge(centre.copy(x = west, z = north), true, 0), Edge(centre.copy(x = west, z = south), true, 1),
-        Edge(centre.copy(x = west, z = north), false, 0), Edge(centre.copy(x = east, z = north), false, 1),
-    )
-    val line = edges.flatMap { edge ->
-        // Only the chunks near him are looked at, however long the edge is.
-        val here = (if (edge.alongX) from.x - west else from.z - north).toInt()
-        val first = max(0, (here - REACH.toInt() - 16) shr 4 shl 4)
-        (first..min(length - 1, here + REACH.toInt() + 16) step 16).flatMap { start ->
-            val away = from.farFrom(edge.x(start), edge.z(start), edge.x(start + 15), edge.z(start + 15))
-            if (away > REACH) emptyList() else part(edge, start, length, top).map { away to it }
-        }
+    val reach = REACH.toInt() + 1
+    // Only the chunks near him are looked at, however large the land is.
+    val near = ((from.blockX - reach shr 4)..(from.blockX + reach shr 4)).flatMap { x -> ((from.blockZ - reach shr 4)..(from.blockZ + reach shr 4)).map { z -> x to z } }
+        .filter { (x, z) -> claim.containsChunk(x, z) }
+    val line = near.flatMap { (x, z) -> claim.edgesOf(x, z, centre) }.flatMap { edge ->
+        val away = from.farFrom(edge.x(0), edge.z(0), edge.x(15), edge.z(15))
+        if (away > REACH) emptyList() else part(edge, top).map { away to it }
     }
-    val posts = listOf(west to 0, east to 1).flatMap { (x, atX) ->
-        listOf(north to 0, south to 1).mapNotNull { (z, atZ) ->
+    val posts = near.flatMap { (chunkX, chunkZ) ->
+        listOf(-1, 1).flatMap { atX -> listOf(-1, 1).filter { atZ -> claim.hasCornerAt(chunkX, chunkZ, atX, atZ) }.map { atX to it } }.mapNotNull { (atX, atZ) ->
+            val (x, z) = (chunkX shl 4) + (if (atX > 0) 15 else 0) to (chunkZ shl 4) + if (atZ > 0) 15 else 0
             val away = from.farFrom(x, z, x, z)
             if (away > REACH) return@mapNotNull null
             val y = ground(x, z, top) ?: return@mapNotNull null
-            away to Bar(x + atX * (1.0 - POST), y, z + atZ * (1.0 - POST), POST.toFloat(), HEIGHT, POST.toFloat())
+            away to Bar(x + (if (atX > 0) 1.0 - POST else 0.0), y, z + if (atZ > 0) 1.0 - POST else 0.0, POST.toFloat(), HEIGHT, POST.toFloat())
         }
     }
     return (posts + line).sortedBy { it.first }
 }
 
-/** The line in one chunk. */
-private fun World.part(edge: Edge, start: Int, length: Int, top: Int): List<Bar> {
+/** Whether the border turns at this corner of the chunk [x], [z] of the land, and the post for it stands there: inside the turn or, where it points inwards, opposite of the gap. */
+private fun Claim.hasCornerAt(x: Int, z: Int, atX: Int, atZ: Int): Boolean {
+    val (one, other) = containsChunk(x + atX, z) to containsChunk(x, z + atZ)
+    return !one && !other || one && other && !containsChunk(x + atX, z + atZ)
+}
+
+private fun Claim.edgesOf(x: Int, z: Int, centre: BlockPosition): List<Edge> {
+    fun isEdge(x: Int, z: Int, dx: Int, dz: Int) = containsChunk(x, z) && !containsChunk(x + dx, z + dz)
+    fun edge(dx: Int, dz: Int): Edge? {
+        if (!isEdge(x, z, dx, dz)) return null
+        val first = centre.copy(x = (x shl 4) + if (dx > 0) 15 else 0, z = (z shl 4) + if (dz > 0) 15 else 0)
+        val alongX = dz != 0
+        return Edge(first, alongX, if (dx + dz > 0) 1 else 0, if (alongX) isEdge(x + 1, z, dx, dz) else isEdge(x, z + 1, dx, dz))
+    }
+    return listOfNotNull(edge(0, -1), edge(0, 1), edge(-1, 0), edge(1, 0))
+}
+
+/** The line at one side of a chunk. */
+private fun World.part(edge: Edge, top: Int): List<Bar> {
     // One more than the chunk has, for the step to the next one.
-    val heights = (start..start + 16).map { i -> if (i == length) null else ground(edge.x(i), edge.z(i), top) }
+    val heights = (0..16).map { i -> if (i == 16 && !edge.goesOn) null else ground(edge.x(i), edge.z(i), top) }
     val bars = mutableListOf<Bar>()
     val across = edge.outside * (1.0 - THICK)
     fun bar(along: Double, y: Double, length: Double, high: Double) {
@@ -76,10 +87,10 @@ private fun World.part(edge: Edge, start: Int, length: Int, top: Int): List<Bar>
         val y = heights[i]
         val until = (i + 1..16).first { it == 16 || heights[it] != y }
         if (y != null) {
-            bar((start + i).toDouble(), y, (until - i).toDouble(), THICK)
+            bar(i.toDouble(), y, (until - i).toDouble(), THICK)
             // Upright, before the higher block.
             heights[until]?.takeIf { it != y }?.let { next ->
-                bar(start + until - (if (next > y) THICK else 0.0), min(y, next), THICK, abs(next - y) + THICK)
+                bar(until - (if (next > y) THICK else 0.0), min(y, next), THICK, abs(next - y) + THICK)
             }
         }
         i = until

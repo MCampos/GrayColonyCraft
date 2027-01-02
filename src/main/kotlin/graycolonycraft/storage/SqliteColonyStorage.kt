@@ -10,6 +10,7 @@ import graycolonycraft.colony.Colonies
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyStorage
+import graycolonycraft.colony.LandChunk
 import graycolonycraft.colony.Life
 import graycolonycraft.colony.Member
 import graycolonycraft.colony.PassingStorageException
@@ -19,7 +20,9 @@ import graycolonycraft.colony.Refusal
 import graycolonycraft.colony.Right
 import graycolonycraft.colony.RightOfRank
 import graycolonycraft.colony.Settings
+import graycolonycraft.colony.TowerLand
 import graycolonycraft.colony.UnusableStorageException
+import graycolonycraft.colony.WonLand
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import org.sqlite.SQLiteDataSource
@@ -92,7 +95,10 @@ class SqliteColonyStorage internal constructor(
     }
 
     @Synchronized
-    override fun loadAll(): List<Colony> = load("colony") { toColony() }
+    override fun loadAll(): List<Colony> {
+        val won = loadRows("SELECT colony_id, chunk_x, chunk_z FROM won_land") { LandChunk(getInt(2), getInt(3)) }.groupBy({ it.first }, { it.second })
+        return load("colony") { toColony() }.map { colony -> won[colony.id]?.let { colony.copy(won = WonLand(it)) } ?: colony }
+    }
 
     @Synchronized
     override fun loadBuildings(): List<Building> = load("building") { toBuilding() }
@@ -152,10 +158,13 @@ class SqliteColonyStorage internal constructor(
     }
 
     @Synchronized
-    override fun grow(colony: UUID, hall: Int): Int = write {
+    override fun grow(colony: UUID, hall: Int, towers: Collection<TowerLand>): Colony = write {
         val all = loadAll()
         val now = checkNotNull(all.find { it.id == colony }) { "there is no such colony" }
-        Colonies(all).levelFor(now, hall).also { if (it > now.level) change("UPDATE colony SET level = ? WHERE id = ?", it, colony) }
+        Colonies(all).grown(now, hall, towers).also { larger ->
+            if (larger.level > now.level) change("UPDATE colony SET level = ? WHERE id = ?", larger.level, colony)
+            for (new in larger.won.chunks - now.won.chunks) change("INSERT INTO won_land (colony_id, chunk_x, chunk_z) VALUES (?, ?, ?)", colony, new.x, new.z)
+        }
     }
 
     @Synchronized

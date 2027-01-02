@@ -77,7 +77,8 @@ internal class Upgrades(private val shared: Shared) : Running {
             choice.isFor(building) -> listOf(line("Click again to confirm the order.", NamedTextColor.GREEN))
             else -> listOf(line("Click to order level ${higher.level}.", NamedTextColor.YELLOW))
         }
-        val lines = news(lower, higher) + price(world, building, higher) + last
+        val promise = shared.running.firstNotNullOfOrNull { it.promise(building.site, higher, colony) }?.inLines().orEmpty()
+        val lines = news(lower, higher) + promise + price(world, building, higher) + last
         return MenuEntry(picture(icon, name, lines), Right.BUILD) { player -> clicked(player, colony, building, choice) }
     }
 

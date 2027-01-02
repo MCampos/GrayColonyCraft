@@ -1,6 +1,7 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Claim
 import org.bukkit.HeightMap
 import org.bukkit.Location
 import org.bukkit.Material
@@ -42,6 +43,7 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
                 searches = 0
             }
             field = value
+            isLandKnown = false
             target = null
             tries = 0
             nearest = Double.MAX_VALUE
@@ -84,6 +86,10 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
     private var gate: Block? = null
     private var near: Boolean? = null
 
+    /** See [Body.landTo]. */
+    private var land: Claim? = null
+    private var isLandKnown = false
+
     /** Call it again and again, until it is there. [body] is at [here], and [since] is how many ticks the last call is ago. False: it is stuck. */
     fun goesOn(body: Body, here: Location, since: Int): Boolean {
         ticks += since
@@ -98,6 +104,10 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
             headwayAt = away
         }
         if (here.world == goal.world) follow(here) else route = null
+        if (!isLandKnown && !hurried) {
+            land = body.landTo(goal)
+            isLandKnown = true
+        }
         if (ticks > limit || !hurried && ticks - headway > NO_HEADWAY) return false
         if (seen.add(here.cell())) {
             isNew = true
@@ -165,7 +175,10 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
 
     /** Far away at once, and nearer after the walks straight to the goal. */
     private fun wantsToSearch(here: Location, away: Double) = !hurried && here.world == goal.world && searches < SEARCHES &&
-        (route == null || failed >= WALKS) && (away >= FAR || tries >= STRAIGHT.size - 1 && (away >= SOME_WAY || away >= NEAR && hasGateway(here)))
+        (route == null || failed >= WALKS) && (away >= FAR || searches == 0 && leavesLand(here, goal) || tries >= STRAIGHT.size - 1 && (away >= SOME_WAY || away >= NEAR && hasGateway(here)))
+
+    /** Whether the straight way from one to the other leads over a gap of the land. */
+    private fun leavesLand(from: Location, to: Location) = land?.outsideBetween(from.blockX, from.blockZ, to.blockX, to.blockZ).let { it != null && it > 0 }
 
     /** Whether it may be a shut door or gate that is in the way, so near to the goal. It is looked for once on a trip, after two walks have failed. */
     private fun hasGateway(here: Location): Boolean = near ?: (!isClear(here, goal) && run {
@@ -193,7 +206,7 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
             }
         }
         route = null
-        val now = search ?: Overland.search(here, body.frontOf(goal), shut).also { search = it }
+        val now = search ?: Overland.search(here, body.frontOf(goal), shut, land).also { search = it }
         if (now.goesOn()) return true
         search = null
         searches = if (now.way == null) SEARCHES else searches + 1
@@ -217,6 +230,10 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
         if (shutAt != null) {
             gate = way[shutAt].block.gateway()
             return way[shutAt + 1]
+        }
+        // The next point may be around a corner of the land: then only as far as it can go straight on.
+        if (leavesLand(here, way[min(passed + POINT, way.lastIndex)])) {
+            (min(passed + POINT, way.lastIndex) downTo passed + 1).find { isGood(way[it]) && !leavesLand(here, way[it]) }?.let { return way[it] }
         }
         // Not in the middle of water or of a field.
         return (passed + POINT..way.lastIndex).firstOrNull { isGood(way[it]) }?.let(way::get) ?: way.last().takeIf { it.isLoaded() }

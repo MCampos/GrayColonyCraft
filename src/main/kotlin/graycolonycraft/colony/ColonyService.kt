@@ -1,13 +1,17 @@
 package graycolonycraft.colony
 
+import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.Cell
 import graycolonycraft.building.Job
+import graycolonycraft.building.Site
 import graycolonycraft.building.Styles
 import graycolonycraft.building.changedOver
 import graycolonycraft.building.posts
 import graycolonycraft.feature.Features
+import graycolonycraft.guard.GuardFeature
 import graycolonycraft.mine.workingLevel
 import graycolonycraft.skill.Learning
 import graycolonycraft.skill.Skills
@@ -168,15 +172,18 @@ class ColonyService(
         begun = true
     }
 
-    /** Hears of a colony whose Town Hall has just been finished, when the land has the size that it gets by that. */
-    internal var landSettled: (Colony) -> Unit = {}
+    /**
+     * Hears of a colony whose Town Hall or one of whose towers has just been finished, when the land has the size that it gets by that. First the colony as it was
+     * before, and then whether it was the Town Hall.
+     */
+    internal var landSettled: (Colony, Boolean) -> Unit = { _, _ -> }
 
     init {
-        // Also colonies from before land could grow, and those whose land could not be stored the last time. The oldest first.
+        // Also colonies from before land could grow or towers won any, and those whose land could not be stored the last time. The oldest first.
         for (colony in colonies.all()) {
             if (!mayGrow(colony)) continue
             try {
-                hasGrown(colony, storage.grow(colony.id, hallLevelOf(colony)))
+                hasGrown(storage.grow(colony.id, hallLevelOf(colony), towersOf(colony)))
             } catch (e: PassingStorageException) {
                 logger.log(Level.SEVERE, "How large the land of the colony ${colony.id} is could not be stored. The next start tries it again", e)
             }
@@ -190,25 +197,48 @@ class ColonyService(
     /** Whose land keeps that of [colony] from being as large as its Town Hall allows, or null. */
     fun inTheWayOf(colony: Colony): Colony? = now(colony).let { if (it.level < hallLevelOf(it)) colonies.inTheWay(it, it.level + 1) else null }
 
-    private fun mayGrow(colony: Colony) = colonies.levelFor(colony, hallLevelOf(colony)) > colony.level
+    /** What the finished towers of [colony] add to its land, each at the level that it has reached. */
+    private fun towersOf(colony: Colony): List<TowerLand> = buildings
+        .filter { it.colony == colony.id && it.type == GuardFeature.TYPE && it.isInUse && it.corner.world == colony.centre.world }
+        .mapNotNull { tower -> tower.design?.let { landOf(tower.site, it, tower.workingLevel) } }
 
-    private fun hasGrown(colony: Colony, level: Int) {
-        val now = now(colony)
-        if (level <= now.level) return
-        colonies.replace(now.copy(level = level))
-        logger.info("The land of the colony ${colony.id} has grown to ${colony.claimAt(level).run { "$blocks x $blocks" }} blocks")
+    private fun landOf(site: Site, design: Blueprint, level: Int): TowerLand {
+        val (one, two) = site.at(Cell(0, 0, 0)) to site.at(Cell(design.width - 1, 0, design.depth - 1))
+        return TowerLand.around(minOf(one.x, two.x)..maxOf(one.x, two.x), minOf(one.z, two.z)..maxOf(one.z, two.z), level)
     }
 
-    /** The land gets the size that the Town Hall allows now. It counts when it is stored: until then a neighbour may be the first. */
-    private fun grow(colony: Colony) {
-        val hall = hallLevelOf(colony)
-        var level = colony.level
-        write("How large the land of the colony ${colony.id} is", { level = storage.grow(colony.id, hall) }) { result ->
+    /** How many chunks [colony] would win by a tower of this [design] at [site], with its neighbours and its square as they are now. */
+    internal fun landByTower(colony: Colony, site: Site, design: Blueprint): Int {
+        val now = now(colony)
+        val hall = hallLevelOf(now)
+        fun with(towers: List<TowerLand>) = colonies.grown(now, hall, towers).won.chunks.size
+        return towersOf(now).let { with(it + landOf(site, design, design.level)) - with(it) }
+    }
+
+    private fun mayGrow(colony: Colony) = colonies.grown(colony, hallLevelOf(colony), towersOf(colony)) != colony
+
+    private fun hasGrown(larger: Colony) {
+        val now = now(larger)
+        colonies.replace(now.copy(level = maxOf(now.level, larger.level), won = now.won + larger.won.chunks))
+        val claim = now(larger).claim
+        if (claim != now.claim) logger.info("The land of the colony ${now.id} has grown to ${claim.blocks} x ${claim.blocks} blocks and ${claim.outer.size} chunks around that")
+    }
+
+    /** The land gets the size that the Town Hall and the towers allow now. It counts when it is stored: until then a neighbour may be the first. */
+    private fun grow(colony: Colony, byHall: Boolean) {
+        val (hall, towers) = hallLevelOf(colony) to towersOf(colony)
+        var larger = colony
+        write("How large the land of the colony ${colony.id} is", { larger = storage.grow(colony.id, hall, towers) }) { result ->
             // When it is not stored the next start tries it again.
             if (result != StoreResult.STORED) return@write
-            hasGrown(colony, level)
-            landSettled(now(colony))
+            val before = now(colony)
+            hasGrown(larger)
+            landSettled(before, byHall)
         }
+    }
+
+    private fun growByTower(building: Building) {
+        if (building.type == GuardFeature.TYPE) colonyOf(building)?.takeIf(::mayGrow)?.let { grow(it, byHall = false) }
     }
 
     /** Everybody but those who [have] some gets skills. [hadWork] is what the storage says of that, by the id of the colonist. */
@@ -716,6 +746,7 @@ class ColonyService(
                 val (moved, left) = old.changedOver(new, at)
                 buildings.replaceAll { if (it.id == moved.id) moved else if (it.id == left.id) left else it }
                 colonyOf(moved)?.let(::giveJobs)
+                growByTower(moved)
             } else if (result == StoreResult.FAILED) {
                 // It may be finished only in memory, because storing that has failed. Everything that was written before has been answered by now.
                 buildings.filter { it.id in ids && it.state == BuildingState.FINISHED }.forEach(::storeFinished)
@@ -741,7 +772,7 @@ class ColonyService(
         buildings.replaceAll { if (it.id == building.id) building.copy(state = BuildingState.FINISHED) else it }
         val colony = colonyOf(building) ?: return
         giveJobs(colony)
-        if (building.type == Blueprints.TOWN_HALL.name && hallLevelOf(colony) > colony.level) grow(colony)
+        if (building.type == Blueprints.TOWN_HALL.name && hallLevelOf(colony) > colony.level) grow(colony, byHall = true) else growByTower(building)
     }
 
     /** For a building that was given to [finish]. If it cannot be stored, the log says so. */

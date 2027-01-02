@@ -23,7 +23,9 @@ import graycolonycraft.command.describe
 import graycolonycraft.command.explain
 import graycolonycraft.command.refuse
 import graycolonycraft.feature.Running
+import graycolonycraft.mine.workingLevel
 import graycolonycraft.move.PicksPlace
+import graycolonycraft.move.levelIn
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -268,7 +270,14 @@ internal class Placing(
         val warning = if (refusal == null) warning(outline, colony) else null
         outline.stays = colonies!!.seesOutlines(outline.player.uniqueId)
         outline.offer = outline.moves?.let { picks()?.offer(it, outline.blueprint) }
-        outline.fillMenu(refusal, defaultStyle(outline), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null }, colony?.let { builds!!.hasHut(it) } == true)
+        outline.fillMenu(refusal, defaultStyle(outline), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null }, colony?.let { builds!!.hasHut(it) } == true, promise(outline, colony))
+    }
+
+    /** What moves gets to its old level again. */
+    private fun promise(outline: Outline, colony: Colony?): String? {
+        val (design, moves) = outline.blueprint to outline.moves
+        val last = moves?.let { Blueprints.of(it.type, levelIn(it.type, design.style, it.workingLevel), design.style) } ?: design
+        return colony?.let { features().firstNotNullOfOrNull { it.promise(outline.site, last, colony) } }
     }
 
     private fun warning(outline: Outline, colony: Colony?): String? =

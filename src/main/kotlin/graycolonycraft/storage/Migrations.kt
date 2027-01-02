@@ -184,7 +184,7 @@ internal val MIGRATIONS: List<List<String>> = listOf(
         ) STRICT
         """,
     ),
-    // Who may do what in a colony, and the roads.
+    // Who may do what in a colony, the roads, and the land that towers have won.
     listOf(
         // Players by their ids; the name is only to show. Who is not in it is neutral. One who is neutral here has lost his rank and was not told yet.
         """
@@ -231,6 +231,15 @@ internal val MIGRATIONS: List<List<String>> = listOf(
             y       INTEGER NOT NULL,
             z       INTEGER NOT NULL,
             PRIMARY KEY (road_id, number)
+        ) STRICT
+        """,
+        // The chunks that the towers of a colony have added to its land, outside of the square. They stay when the tower goes. The square may have grown over one since.
+        """
+        CREATE TABLE won_land (
+            colony_id TEXT    NOT NULL REFERENCES colony (id) ON DELETE CASCADE,
+            chunk_x   INTEGER NOT NULL,
+            chunk_z   INTEGER NOT NULL,
+            PRIMARY KEY (colony_id, chunk_x, chunk_z)
         ) STRICT
         """,
     ),

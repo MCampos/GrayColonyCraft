@@ -154,6 +154,9 @@ internal interface Running {
 
     /** What the owner should know before [blueprint] is built at [site]. It refuses nothing. */
     fun warning(world: World, site: Site, blueprint: Blueprint, colony: Colony): String? = null
+
+    /** What [colony] gets by a building of this [design] at [site] beside the building itself, also when it goes up to that from a lower level. */
+    fun promise(site: Site, design: Blueprint, colony: Colony): String? = null
 }
 
 /** What every feature works with. */
