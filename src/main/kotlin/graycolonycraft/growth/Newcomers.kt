@@ -1,5 +1,6 @@
 package graycolonycraft.growth
 
+import graycolonycraft.building.Building
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
@@ -48,7 +49,7 @@ internal class Newcomers(private val colonies: ColonyService) {
 
     /**
      * One more for [colony]. False, and nothing happens, when it is full or somebody else is joining just now. Otherwise [answer] runs on the
-     * server thread, with null when nobody has come. [failed], [skills] and [home] as in [ColonyService.settle].
+     * server thread, with null when nobody has come. [failed], [skills], [home] and [waitedAt] as in [ColonyService.settle].
      */
     fun join(
         colony: Colony,
@@ -56,11 +57,12 @@ internal class Newcomers(private val colonies: ColonyService) {
         failed: (StoreResult) -> Unit = {},
         skills: Skills = Skills.ofSomebody(),
         home: UUID? = null,
+        waitedAt: Building? = null,
         answer: (Colonist?) -> Unit,
     ): Boolean {
         if (isBusy(colony) || !hasRoom(colony)) return false
         joining += colony.id
-        colonies.settle(colony, child, failed, skills, home) { new ->
+        colonies.settle(colony, child, failed, skills, home, waitedAt) { new ->
             joining -= colony.id
             answer(new)
         }

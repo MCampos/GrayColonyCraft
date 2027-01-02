@@ -62,8 +62,11 @@ interface ColonyStorage : AutoCloseable {
     /** All or none. Their colonies must be stored. Throws like [create], as the next ones do. */
     fun add(colonists: List<Colonist>)
 
-    /** One that lives like this from the start, and can this: all of it or nothing. Null: that begins later. Its colony must be stored. */
-    fun add(colonist: Colonist, life: Life, skills: Skills? = null)
+    /**
+     * One that lives like this from the start, and can this: all of it or nothing. Null: that begins later. Its colony must be stored.
+     * With [waitedAt], the id of a Town Hall, it was the traveler there: in the same step [Settings.TRAVELER] goes.
+     */
+    fun add(colonist: Colonist, life: Life, skills: Skills? = null, waitedAt: UUID? = null)
 
     /** It has died: everything that is known of it goes, and its name is one of the [loadDeadNames]. Nothing when it is not stored. */
     fun remove(colonist: Colonist)

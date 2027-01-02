@@ -4,20 +4,16 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
 import graycolonycraft.building.Look
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Life
 import graycolonycraft.colony.PostOrder
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.colony.UnusableStorageException
 import graycolonycraft.colony.building
 import graycolonycraft.colony.colony
-import org.junit.jupiter.api.Assertions.assertArrayEquals
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
+import graycolonycraft.skill.Traveler
 import java.nio.file.Path
 import java.sql.DriverManager
 import java.sql.SQLException
@@ -28,6 +24,14 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.logging.Logger
 import kotlin.io.path.readBytes
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
 
 /** The minimum stock, the orders of a postbox, the settings and where guards stand, in the file. */
 class StoredSettingsTest {
@@ -155,6 +159,24 @@ class StoredSettingsTest {
             it.add(one.id, last)
         }
         open { assertEquals(listOf(orders[0].copy(left = 60), orders[2], last), it.loadOrders()[one.id]) }
+    }
+
+    @Test
+    fun `a traveler becomes a colonist and waits no more in one step, or nothing of both happens`() {
+        founded()
+        val new = Colonist(UUID.randomUUID(), home.id, "Ada", Instant.ofEpochMilli(5))
+        val skills = Traveler(13).skills
+        open {
+            it.setInBuilding(one.id, Settings.TRAVELER, 13)
+            it.setInBuilding(two.id, Settings.TRAVELER, 21)
+            it.add(new, Life(), skills, one.id)
+            assertThrows<Exception> { it.add(new, Life(), skills, two.id) }
+        }
+        open {
+            assertEquals(mapOf(two.id to mapOf(Settings.TRAVELER to 21)), it.loadBuildingSettings())
+            assertEquals(listOf(new), it.loadColonists())
+            assertEquals(mapOf(new.id to skills), it.loadSkills())
+        }
     }
 
     @Test

@@ -1,6 +1,7 @@
 package graycolonycraft.growth
 
 import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Building
 import graycolonycraft.building.Job
 import graycolonycraft.building.Store
 import graycolonycraft.building.counted
@@ -94,18 +95,20 @@ private class Growth(private val shared: Shared) : Running {
     private fun clockOf(colony: Colony) = clocks.getOrPut(colony.id) {
         // Who waited before a restart still does, and has time again.
         Clock().apply {
-            guest = hallsOf(colony).firstNotNullOfOrNull { colonies.settingIn(it, Settings.TRAVELER) }?.let(::Traveler)
+            guest = hallOfGuest(colony)?.let { colonies.settingIn(it, Settings.TRAVELER) }?.let(::Traveler)
             if (guest != null) stays = DAY_MINUTES
         }
     }
 
-    private fun hallsOf(colony: Colony) = colonies.buildingsOf(colony).filter { it.type == Blueprints.TOWN_HALL.name }
-
     /** Who waits is stored with the Town Hall. When that fails the log says so, and he would be gone, or there again, after a restart. */
     private fun remember(colony: Colony, guest: Traveler?) {
         if (guest != null) shared.townHallOf(colony)?.let { colonies.setIn(it, Settings.TRAVELER, guest.number) {} }
-        else hallsOf(colony).filter { colonies.settingIn(it, Settings.TRAVELER) != null }.forEach { colonies.setIn(it, Settings.TRAVELER, null) {} }
+        else hallOfGuest(colony)?.let { colonies.setIn(it, Settings.TRAVELER, null) {} }
     }
+
+    /** The Town Hall with which it is stored that somebody waits. */
+    private fun hallOfGuest(colony: Colony): Building? =
+        colonies.buildingsOf(colony).find { it.type == Blueprints.TOWN_HALL.name && colonies.settingIn(it, Settings.TRAVELER) != null }
 
     private fun minute(colony: Colony) {
         if (ownerOf(colony) == null) return
@@ -182,7 +185,7 @@ private class Growth(private val shared: Shared) : Running {
     private fun travel(colony: Colony, clock: Clock) {
         if (clock.guest != null) {
             if (--clock.stays > 0) return
-            leave(colony, clock)
+            sendAway(colony, clock)
             tell(colony, "The traveler at the Town Hall of ${colony.name} has moved on.")
             return
         }
@@ -202,9 +205,13 @@ private class Growth(private val shared: Shared) : Running {
         )
     }
 
+    private fun sendAway(colony: Colony, clock: Clock) {
+        remember(colony, null)
+        leave(colony, clock)
+    }
+
     private fun leave(colony: Colony, clock: Clock) {
         clock.guest = null
-        remember(colony, null)
         clock.untilTraveller = BETWEEN_TRAVELLERS
         visitors.leave(colony.id)
     }
@@ -237,10 +244,11 @@ private class Growth(private val shared: Shared) : Running {
             val there = store.count(item)
             return player.refuse("You need ${price.count - there} more ${namesFor(price.count - there, item)}: the traveler wants ${price.count}, and there are only $there in ${store.name}.")
         }
-        // From here on nobody can pay for the same one again.
+        val hall = hallOfGuest(colony)
+        // From here on nobody can pay for the same one again. That he waits is taken out of the storage in the step that stores him as a colonist.
         leave(colony, clock)
         var result = StoreResult.STORED
-        val comes = newcomers.join(colony, child = false, failed = { result = it }, skills = guest.skills) { new ->
+        val comes = newcomers.join(colony, child = false, failed = { result = it }, skills = guest.skills, waitedAt = hall) { new ->
             if (new != null) {
                 tell(colony, "${new.name} has joined ${colony.name} for ${describe(price)}.")
             } else if (result != StoreResult.SWITCHED_OFF) {
@@ -248,7 +256,6 @@ private class Growth(private val shared: Shared) : Running {
                 giveBack(world, store, price)
                 clock.guest = guest
                 clock.stays = stays
-                remember(colony, guest)
                 ownerOf(colony)?.refuse("The traveler could not join ${colony.name}, and you got back what you paid. Try again later.")
             } else {
                 // It may be stored all the same, and would then be there after the next start.
@@ -296,7 +303,7 @@ private class Growth(private val shared: Shared) : Running {
             MenuEntry(picture(guest.price.item, "Take in for ${describe(guest.price)}", "Paid from the colony's store".inLines())) { takeIn(it, colony, guest) },
             MenuEntry(picture(Material.BARRIER, "Send away", emptyList())) {
                 val clock = clockOf(colony)
-                if (clock.guest === guest) leave(colony, clock)
+                if (clock.guest === guest) sendAway(colony, clock)
             },
         )
     }

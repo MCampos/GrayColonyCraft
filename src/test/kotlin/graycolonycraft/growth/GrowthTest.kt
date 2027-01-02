@@ -117,9 +117,9 @@ internal class GrowthTest {
             super.update(building)
         }
 
-        override fun add(colonist: Colonist, life: Life, skills: Skills?) {
+        override fun add(colonist: Colonist, life: Life, skills: Skills?, waitedAt: UUID?) {
             if (full) throw PassingStorageException(IOException("full"))
-            super.add(colonist, life, skills)
+            super.add(colonist, life, skills, waitedAt)
             check(!breaks) { "stored, and then broken" }
         }
     }
@@ -604,6 +604,8 @@ internal class GrowthTest {
         flush()
         assertEquals(4, people.size)
         assertEquals(8, count(Material.IRON_INGOT))
+        // He also does after a restart.
+        startAgain()
         storage.full = false
         click(answers()[1])
         flush()
@@ -628,6 +630,7 @@ internal class GrowthTest {
         assertEquals(8, count(Material.IRON_INGOT))
         startAgain()
         assertEquals(5, people.size)
+        assertTrue(growth.menu(colony).isEmpty(), "he does not wait and live there both")
     }
 
     @Test

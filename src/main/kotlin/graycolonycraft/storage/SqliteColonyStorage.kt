@@ -14,6 +14,7 @@ import graycolonycraft.colony.Life
 import graycolonycraft.colony.PassingStorageException
 import graycolonycraft.colony.PostOrder
 import graycolonycraft.colony.Refusal
+import graycolonycraft.colony.Settings
 import graycolonycraft.colony.UnusableStorageException
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
@@ -271,10 +272,11 @@ class SqliteColonyStorage internal constructor(
     override fun add(colonists: List<Colonist>) = write { insert(colonists) }
 
     @Synchronized
-    override fun add(colonist: Colonist, life: Life, skills: Skills?) = write {
+    override fun add(colonist: Colonist, life: Life, skills: Skills?, waitedAt: UUID?) = write {
         insert(listOf(colonist))
         set(colonist.id, life)
         if (skills != null) set(colonist.id, skills)
+        if (waitedAt != null) change("DELETE FROM building_setting WHERE building_id = ? AND name = ?", waitedAt, Settings.TRAVELER)
     }
 
     /** Its job, workplace and home are in the same row. */
