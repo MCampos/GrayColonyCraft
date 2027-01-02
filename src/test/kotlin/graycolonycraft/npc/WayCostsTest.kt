@@ -143,6 +143,7 @@ class WayCostsTest {
         assertEquals(1.3f, wading.paceOf(1.3f))
         wading.next(at(8.5), at(20.5), walking = false, flees = false)
         assertEquals(1f, wading.paceOf(1.3f))
+        assertTrue(wading.isCareful)
         wading.next(at(20.5), at(0.5), walking = false, flees = false)
         assertEquals(1.3f, wading.paceOf(1.3f))
     }

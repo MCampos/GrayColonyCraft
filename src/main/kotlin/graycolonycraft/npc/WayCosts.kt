@@ -75,6 +75,9 @@ internal class Wading {
     private var goal: Location? = null
     private var failed = false
 
+    /** It has not got there last time, and tries it again. */
+    val isCareful: Boolean get() = failed
+
     /** It is [here] and sets off to [place]. While it is still [walking] somewhere, nothing has failed. */
     fun next(here: Location, place: Location, walking: Boolean, flees: Boolean): Float {
         val last = goal

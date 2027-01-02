@@ -34,6 +34,7 @@ import graycolonycraft.npc.ChunkHolds
 import graycolonycraft.npc.CitizensBody
 import graycolonycraft.npc.FailedWalks
 import graycolonycraft.npc.Population
+import graycolonycraft.npc.Roads
 import graycolonycraft.placing.CoreGuard
 import graycolonycraft.placing.Placing
 import graycolonycraft.protection.protectClaims
@@ -74,9 +75,10 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         service?.let(copies::tellOwners)
         val holds = ChunkHolds(this)
         val failed = FailedWalks(this)
+        val roads = Roads(this)
         population = service?.let {
             Population(this, it, { running.flatMap { feature -> feature.activities } }) { colonist, name, place ->
-                if (citizensRuns()) Guided(CitizensBody(holds, failed, name, colonist.id, place)) { entrances } else null
+                if (citizensRuns()) Guided(CitizensBody(holds, failed, roads, name, colonist.id, place)) { entrances } else null
             }
         }
         val stores = service?.let(::Stores)
