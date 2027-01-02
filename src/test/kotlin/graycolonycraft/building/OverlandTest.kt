@@ -3,6 +3,7 @@ package graycolonycraft.building
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.block.data.Openable
+import org.bukkit.block.data.Powerable
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -64,14 +65,30 @@ class OverlandTest {
     }
 
     @Test
-    fun `an open gate is a way and a closed one is not`() {
+    fun `an open gate is a way, a closed one that a hand opens too, and one of iron or with power is not`() {
         fill(30..30, 70..73, -48..63, Material.STONE)
         fill(30..30, 71..71, 3..3, Material.AIR)
         val gate = world.getBlockAt(30, 70, 3)
-        gate.type = Material.OAK_FENCE_GATE
+        fun isThrough() = way()!!.any { it.blockX == 30 && it.blockZ == 3 }
+        gate.type = Material.IRON_DOOR
         assertTrue(way()!!.all { it.x < 30 })
+        gate.type = Material.OAK_FENCE_GATE
+        assertTrue(isThrough())
         gate.blockData = (gate.blockData as Openable).apply { isOpen = true }
-        assertTrue(way()!!.any { it.blockX == 30 && it.blockZ == 3 })
+        assertTrue(isThrough())
+        gate.blockData = (gate.blockData as Powerable).apply { isPowered = true }
+        assertTrue(isThrough())
+        gate.blockData = (gate.blockData as Openable).apply { isOpen = false }
+        assertTrue(way()!!.all { it.x < 30 })
+    }
+
+    @Test
+    fun `who stands right before a wall goes through the gate and not through the wall`() {
+        fill(1..1, 70..71, -48..63, Material.STONE)
+        world.getBlockAt(1, 71, 4).type = Material.AIR
+        world.getBlockAt(1, 70, 4).type = Material.OAK_FENCE_GATE
+        val way = way()!!
+        assertTrue(way.first().blockX == 0 && way.any { it.blockX == 1 && it.blockZ == 4 }, "${way.take(8)}")
     }
 
     @Test
