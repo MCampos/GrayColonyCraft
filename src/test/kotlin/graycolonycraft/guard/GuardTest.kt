@@ -204,7 +204,13 @@ internal class GuardTest {
     private lateinit var guards: Running
     private lateinit var home: Colony
     private lateinit var tower: Building
-    private val storage = MemoryStorage()
+    private var storesHolds = true
+    private val storage = object : MemoryStorage() {
+        override fun hold(building: UUID, at: BlockPosition?) {
+            check(storesHolds)
+            super.hold(building, at)
+        }
+    }
     private val registry = BodyRegistry()
     private val bodies = mutableListOf<FakeBody>()
     private val hidden = mutableSetOf<Entity>()
@@ -1675,6 +1681,38 @@ internal class GuardTest {
         until("it patrols", 600) { service.holdOf(tower) == null }
         assertTrue(track.none { (who, place) -> who == guard && place.distance(Location(world, 15.5, 70.0, -19.5)) < 1 })
         assertEquals(1, messages().count { "they find no way there" in it })
+    }
+
+    @Test
+    fun `when only one of two guards finds a way, that one holds the place and the order stays`() {
+        begin(level = 3)
+        hold(15, -20)
+        until("one is there") { service.workersOf(tower).any { isAt(15, -20, it) } }
+        val there = service.workersOf(tower).first { isAt(15, -20, it) }
+        val other = service.workersOf(tower).first { it != there }
+        bodyOf(other).at = walls.house.beforeDoor(world)!!
+        // The first one is inside of these walls, and the other one cannot get in.
+        for (x in 13..17) for (z in -22..-18) if (x in listOf(13, 17) || z in listOf(-22, -18)) for (y in 70..72) world.getBlockAt(x, y, z).type = Material.STONE
+        messages()
+        seconds(600)
+        assertEquals(at(15, -20), service.holdOf(tower))
+        assertTrue(isAt(15, -20, there), state)
+        assertTrue(messages().none { "can no longer stand" in it })
+        press("Patrol")
+        until("nobody holds it") { service.holdOf(tower) == null }
+    }
+
+    @Test
+    fun `an order that cannot be stored is told, and the one before goes on`() {
+        begin()
+        press("Hold")
+        messages()
+        storesHolds = false
+        assertTrue(click(ground(15, -20)))
+        until("he reads it") { messages().any { "could not be saved" in it } }
+        storesHolds = true
+        assertNull(service.holdOf(tower))
+        assertEquals("Patrol (now)", buttons().first())
     }
 
     @Test

@@ -45,7 +45,7 @@ internal class Escort(private val orders: Orders, private val guard: Guard) {
         chooses -= LOOK_TICKS
         rest -= LOOK_TICKS
         inTheWay = if (isInTheWay(here, to, away)) inTheWay + LOOK_TICKS else 0
-        val hasMoved = chosenAt?.let { it.world != to.world || it.distance(to) > if (rest > 0) MOVED_ON else MOVED } != false
+        val hasMoved = chosenAt?.let { it.world != to.world || it.distance(to) > if (rest > 0) MOVED_ON else max(MOVED, away / 4) } != false
         val isOnSite = chooses <= 0 && orders.isOnSite(colony, BlockPosition(here.world.key.toString(), here.blockX, here.blockY, here.blockZ))
         val isAsked = if (trip == null) isOnSite || (away > FAR || inTheWay > IN_THE_WAY_TICKS) && (rest <= 0 || hasMoved) else hasMoved
         if (isAsked && chooses <= 0) {
@@ -57,7 +57,8 @@ internal class Escort(private val orders: Orders, private val guard: Guard) {
             orders.takes(guard, place)
             val goal = Location(to.world, place.x + 0.5, place.y.toDouble(), place.z + 0.5)
             val now = trip
-            if (now == null) trip = Trip(goal) else now.goal = goal
+            // A new trip has all its time again. An old one still knows the way overland.
+            if (now == null || now.goal.distance(goal) > SAME_WAY || away < SAME_WAY) trip = Trip(goal) else now.goal = goal
         }
         body.hurries(if (trip != null && away > CATCHES_UP) max(pace, FAST) else pace)
         val now = trip ?: return
@@ -114,9 +115,10 @@ internal class Escort(private val orders: Orders, private val guard: Guard) {
         const val THERE = 0.8
         const val CLOSE = 1.2
         const val BEFORE_EYES = 3.5
-        const val CATCHES_UP = 8.0
-        const val MOVED = 1.5
+        const val CATCHES_UP = 5.5
+        const val MOVED = 2.5
         const val MOVED_ON = 6.0
+        const val SAME_WAY = 8.0
         val DISTANCES = listOf(3.2, 4.3, 2.5)
 
         /** In degrees to the left and to the right of straight behind. */
