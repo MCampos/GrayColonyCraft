@@ -130,8 +130,11 @@ class JournalTest {
         moment()
         for (w in moments.indices) for (a in moments.indices) for (b in moments.indices) {
             startWith(moments[w].first, listOf(moments[a].second[0], moments[b].second[1], moments[0].second[2]))
-            // Only when the first chest alone was saved after it nobody knows what became of it.
             assertEquals(50 * LOG, all(), "world $w, chests $a and $b")
+            // And when that start breaks off as soon as it is saved.
+            val hands = inHands()
+            startWith(worldNow(), barrels.indices.map(::pageOf))
+            assertEquals(50 * LOG to hands, all() to inHands(), "the second time, world $w, chests $a and $b")
         }
     }
 

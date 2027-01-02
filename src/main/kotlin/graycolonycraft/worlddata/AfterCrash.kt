@@ -26,7 +26,10 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
     /** The last change that the data of the world know of. */
     private val saved = data.get(NUMBER, PersistentDataType.LONG) ?: 0
 
-    private class Page(val chunk: Chunk, val number: Long, val lines: List<Line>)
+    private class Page(val chunk: Chunk, val number: Long, val lines: List<Line>) {
+        /** Something was missing here, and is done now. */
+        var isMended = false
+    }
 
     /** Null: there is no such chunk. */
     private val pages = HashMap<Long, Page?>()
@@ -86,7 +89,11 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
     private fun pageAt(at: BlockPosition) = pageAt(at.x shr 4, at.z shr 4)
 
     /** Whether the chunk on the disk is from before the change with this [number]. */
-    private fun isMissing(number: Long, at: BlockPosition) = (pageAt(at)?.number ?: 0) < number
+    private fun isMissing(number: Long, at: BlockPosition): Boolean {
+        val page = pageAt(at) ?: return true
+        if (page.number < number) page.isMended = true
+        return page.number < number
+    }
 
     private fun linesSince() = pages.values.filterNotNull().flatMap { it.lines }.filter { it.number > saved }
 
@@ -203,7 +210,7 @@ internal class AfterCrash(private val plugin: Plugin, private val world: World, 
         // Higher than all that may be on the disk from a time that is lost now.
         val number = maxOf(saved, pages.values.maxOfOrNull { it?.number ?: 0 } ?: 0, System.currentTimeMillis() shl Journal.NUMBERS_IN_A_MILLISECOND) + 1
         // All of them, and not only those that were mended: from now on each has all that is known, and nothing of it is done again.
-        for (page in pages.values) page?.takeIf { it.number > 0 || it.lines.isNotEmpty() }?.chunk?.persistentDataContainer?.run {
+        for (page in pages.values) page?.takeIf { it.number > 0 || it.isMended }?.chunk?.persistentDataContainer?.run {
             set(NUMBER, PersistentDataType.LONG, number)
         }
         // The lines stay in the chunks: the server may break off again before it has written the world.
