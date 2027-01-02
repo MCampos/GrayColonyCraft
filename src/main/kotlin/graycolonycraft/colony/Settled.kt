@@ -16,6 +16,9 @@ object Settings {
     /** Of a building, a switch: its worker uses bone meal. */
     const val BONE_MEAL = "bone_meal"
 
+    /** Of a Lumberjack's Hut, a switch: trees with a bee nest are cut down too. */
+    const val CUT_BEE_NESTS = "cut_bee_nests"
+
     /** Of a player, a switch: buildings that are not finished are shown in outline. */
     const val OUTLINE = "outline"
 }

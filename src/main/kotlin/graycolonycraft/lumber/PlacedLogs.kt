@@ -26,7 +26,7 @@ internal object PlacedLogs : Listener {
 
     /** They cover the ground of whole woods. Only those that somebody has put down are flowers of his. */
     val petals = setOf(Material.PINK_PETALS, Material.WILDFLOWERS)
-    private val kept = Tag.LOGS.values + hanging + petals
+    private val kept = Tag.LOGS.values + hanging + petals + Material.BEE_NEST
 
     /** What was put down in this tick. The event of a block that is replaced meanwhile may still run, and says nothing of the new one. */
     private val fresh = HashMap<Block, Int>()

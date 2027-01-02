@@ -14,8 +14,10 @@ import graycolonycraft.building.blockAt
 import graycolonycraft.building.canStandAt
 import graycolonycraft.building.isBeside
 import graycolonycraft.building.isFree
+import graycolonycraft.building.isUsable
 import graycolonycraft.building.place
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Settings
 import graycolonycraft.feature.Labourer
 import graycolonycraft.feature.NOBODY
 import graycolonycraft.feature.TURN_TICKS
@@ -27,6 +29,7 @@ import org.bukkit.Material
 import org.bukkit.Sound
 import org.bukkit.World
 import org.bukkit.block.Block
+import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Player
 import org.bukkit.event.block.BlockBreakEvent
 import kotlin.math.abs
@@ -37,7 +40,12 @@ import kotlin.math.max
  * hut, or where the colony has its things when that is full. A tree with a root that is [taken] is another lumberjack's. A log is in the world, or in
  * [Load.count], or in the chest, and changes over in one go. Its state says at any time what it does or waits for. Server thread only.
  */
-internal class Lumberjack(at: Workshop, private val load: Load, private val taken: () -> List<BlockPosition> = { emptyList() }) : Labourer(at) {
+internal class Lumberjack(
+    at: Workshop,
+    private val load: Load,
+    private val bees: (Block) -> Boolean = ::letBeesOut,
+    private val taken: () -> List<BlockPosition> = { emptyList() },
+) : Labourer(at) {
     private val plugin = at.plugin
     private val colonies = at.colonies
     private val colony get() = at.colony
@@ -60,6 +68,14 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
 
     /** Since the owner has read that there is no tree. */
     private var hasFelled = true
+
+    /** What was [refused] when the owner last read of it, and in which tick that was. */
+    private var told: Map<Block, String> = emptyMap()
+    private var toldAt = 0
+
+    /** Whether the owner wants trees with a bee nest to be felled too, and as it was at the last [search]. */
+    private val cutsNests get() = colonies.settingIn(hut, Settings.CUT_BEE_NESTS) == 1
+    private var didCutNests = cutsNests
 
     /** It has nothing to do and wants a [search]. */
     var searches = false
@@ -131,10 +147,10 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
     private fun fell(world: World, owner: Player) {
         val root = load.roots.first()
         if (!world.isLoadedAround(root.x, root.z, JUDGED)) throw Waits("the tree at ${root.x}, ${root.y}, ${root.z} is not loaded, because nobody is near")
-        if (!isAt(world, root) { placeAt(world, load.roots) }) return
+        if (!isAtTree(world, root)) return
         if (!judged) {
             // A walk ago it was one.
-            val judgement = judge(world.blockAt(root), ::belongs)
+            val judgement = judge(world.blockAt(root), cutsNests, ::belongs)
             val tree = judgement.tree ?: return giveUp(judgement.why)
             load.take(tree)
             judged = true
@@ -142,7 +158,59 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         if (load.left.isNotEmpty()) chop(world, owner) else plant(world, owner)
     }
 
+    /** A tree that nobody can walk to stays. Once it has begun with one it goes on all the same. */
+    private fun isAtTree(world: World, root: BlockPosition): Boolean {
+        val open = openWay(world, root) { placesAt(world, load.roots).toList() }
+        if (open.goesOn()) return false
+        if (open.place == null && !load.begun) {
+            giveUp(NO_WAY)
+            return false
+        }
+        if (open.place == null && moved) {
+            // Nothing stands there yet: the sapling finds another place.
+            load.roots.forEach { leaveAlone(it.x, it.z) }
+            load.owe()
+            leaves()
+            return false
+        }
+        return isAt(world, root) { open.place ?: placesAt(world, load.roots).firstOrNull() }
+    }
+
+    /**
+     * One step at the bee nests that hang at the tree, before its first log: the bees come out, and the nest is lost, or in the hands when the tool has
+     * Silk Touch. True: there is none.
+     */
+    private fun clearsNests(world: World, owner: Player): Boolean {
+        if (!cutsNests) return true
+        val nest = load.left.asSequence().map(world::blockAt).filter { it.type == load.kind.log }.flatMap { log -> level.map(log::beside) }.find(::isGrownNest) ?: return true
+        if (!breaks(nest)) return false
+        val before = nest.blockData
+        val event = BlockBreakEvent(nest, owner).apply { isDropItems = false }
+        if (!goesOnAfter { plugin.server.pluginManager.callEvent(event) }) return false
+        val why = if (event.isCancelled || nest.blockData != before || belongs(nest) != null) PROTECTED else {
+            var areOut = false
+            if (!goesOnAfter { areOut = bees(nest) }) return false
+            if (areOut) null else SHUT_NEST
+        }
+        if (why != null) {
+            if (load.begun) load.left.clear() else giveUp(why)
+            return false
+        }
+        val nests = if (hands.tool?.let { it.isUsable && it.containsEnchantment(Enchantment.SILK_TOUCH) } == true) 1 else 0
+        // First into the hands, as a log.
+        if (nests > 0) hands.add(Material.BEE_NEST, nests)
+        try {
+            nest.type = Material.AIR
+        } finally {
+            if (nest.type == Material.BEE_NEST && nests > 0) hands.take(Material.BEE_NEST, nests)
+        }
+        world.playSound(nest.location, Sound.BLOCK_WOOD_BREAK, 1f, 0.8f)
+        wear(nest)
+        return false
+    }
+
     private fun chop(world: World, owner: Player) {
+        if (!clearsNests(world, owner)) return
         val block = world.blockAt(load.left.first())
         // What is not a log any more takes no time.
         if (block.type == load.kind.log && !breaks(block)) return
@@ -189,7 +257,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
      * What is at the leaves needs all the logs that are left.
      */
     private fun stays(world: World, block: Block): Boolean {
-        val alone = block.type != load.kind.log || belongs(block) != null || isTouched(block, load.kind, load.roots.first().y)
+        val alone = block.type != load.kind.log || belongs(block) != null || isTouched(block, load.kind, load.roots.first().y, cutsNests)
         if (!alone && whatIsAtCrown(load.left.map(world::blockAt) + block) == null) return false
         if (!load.begun) giveUp("") else if (!alone) load.left.clear()
         return true
@@ -344,7 +412,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
     private fun fitsAgain(world: World, seek: Seek, roots: List<BlockPosition>): Boolean {
         val reach = reachOf(seek.tree.kind, roots)
         val others = taken()
-        return roots.all { it !in others && seek.isInside(it, GATHERED) && colony.claim.containsBlock(it.world, it.x, it.z) } &&
+        return roots.all { it !in others && !isLeftAlone(it.x, it.z) && seek.isInside(it, GATHERED) && colony.claim.containsBlock(it.world, it.x, it.z) } &&
             world.isLoadedAround(roots.first().x, roots.first().z, JUDGED) && roots.all { canPlant(world, it) } && !seek.land.isBuilt(roots, reach)
     }
 
@@ -357,7 +425,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         val (kind, first) = seek.tree.kind to seek.tree.roots.first()
         val (reach, apart) = reachOf(kind, seek.tree.roots) to apartOf(kind, seek.tree.roots)
         // As much as it needs loaded to work there, or it would stand and wait for it.
-        if (!world.isLoadedAround(x, z, JUDGED)) return null
+        if (!world.isLoadedAround(x, z, JUDGED) || isLeftAlone(x, z)) return null
         val y = world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING) + 1
         val places = seek.tree.roots.map { it.copy(x = it.x - first.x + x, y = y, z = it.z - first.z + z) }
         val fits = places.all { place ->
@@ -366,7 +434,7 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         }
         // Where another lumberjack is about to plant is a tree too.
         val isApart = fits && taken().none { other -> places.any { max(abs(it.x - other.x), abs(it.z - other.z)) <= apart } }
-        return places.takeIf { isApart && !seek.land.isBuilt(it, reach) && !seek.land.hasTree(it, apart) && placeAt(world, it) != null }
+        return places.takeIf { isApart && !seek.land.isBuilt(it, reach) && !seek.land.hasTree(it, apart) && placesAt(world, it).any() }
     }
 
     private fun giveUp(why: String) {
@@ -392,6 +460,8 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
 
     // ---- Searching
 
+    private fun isLeftAlone(x: Int, z: Int) = leftAlone[x to z]?.let { it > plugin.server.currentTick } == true
+
     private fun leaveAlone(x: Int, z: Int) {
         leftAlone[x to z] = plugin.server.currentTick + LEFT_ALONE
     }
@@ -403,18 +473,26 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
     fun search(world: World, most: Int) {
         val middle = hut.site.middle(blueprint)
         val now = plugin.server.currentTick
+        if (cutsNests != didCutNests) {
+            // What was left alone is looked at again at once.
+            didCutNests = cutsNests
+            leftAlone.clear()
+            refused.clear()
+            column = 0
+            foundOne = false
+        }
         load.owed.find { (noPlace[it.group] ?: now) <= now }?.let { return seek(world, it, SOUGHT) }
         repeat(most) {
             if (column == columns.size) return endOfSearch(now)
             val (x, z) = columns[column++].let { (dx, dz) -> middle.x + dx to middle.z + dz }
-            if (!world.isChunkLoaded(x shr 4, z shr 4) || leftAlone[x to z]?.let { it > now } == true) return@repeat
+            if (!world.isChunkLoaded(x shr 4, z shr 4) || isLeftAlone(x, z)) return@repeat
             val top = world.getBlockAt(x, world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES), z)
             if (TreeKind.of(top.type) == null || !world.isLoadedAround(x, z, JUDGED)) return@repeat
-            val judgement = judge(top, ::belongs)
+            val judgement = judge(top, cutsNests, ::belongs)
             val tree = judgement.tree
             val foot = judgement.logs.minWith(compareBy({ it.y }, { it.x }, { it.z }))
             refused -= foot
-            if (tree == null || placeAt(world, tree.roots.map { it.position() }) == null) {
+            if (tree == null || placesAt(world, tree.roots.map { it.position() }).none()) {
                 judgement.logs.forEach { leaveAlone(it.x, it.z) }
                 if (judgement.hasCrown) refused[foot] = if (tree == null) judgement.why else NO_WAY
             } else if (taken().let { others -> tree.roots.any { it.position() in others } }) {
@@ -429,15 +507,27 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         }
     }
 
-    /** The owner reads it once, and again only when it has felled another tree meanwhile. */
+    /**
+     * That there is no tree the owner reads once, and again only when it has felled another one meanwhile. Of trees that stay he reads again when most of them
+     * are others, or stay for another reason, or after a day.
+     */
     private fun endOfSearch(now: Int) {
         column = 0
         leftAlone.values.removeIf { it <= now }
         if (!foundOne) {
             refused.keys.removeIf { it.world.isChunkLoaded(it.x shr 4, it.z shr 4) && TreeKind.of(it.type) == null }
             val none = "there is no grown tree to cut down within $RADIUS blocks of the hut"
-            val why = Waits(whyRefused() ?: none, hasFelled, EMPTY, ADVICE, "no grown trees", "Plant trees near $house", stops = false)
-            if (waits(why)) hasFelled = false
+            val stay = whyRefused()
+            val isNews = if (stay == null) hasFelled else now - toldAt >= DAY || refused.count { (tree, why) -> told[tree] != why } * 2 > refused.size
+            // Also the same words again.
+            if (isNews) wentWell()
+            if (waits(Waits(stay ?: none, isNews, EMPTY, ADVICE, "no grown trees", "Plant trees near $house", stops = false))) {
+                hasFelled = false
+                if (stay != null) {
+                    told = refused.toMap()
+                    toldAt = now
+                }
+            }
         }
         foundOne = false
     }
@@ -453,12 +543,12 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         return "$count trees near the hut cannot be cut down: ${(told + listOfNotNull("$rest for other reasons".takeIf { rest > 0 })).joinToString()}"
     }
 
-    /** The nearest free place beside [roots], outside of every building. */
-    private fun placeAt(world: World, roots: List<BlockPosition>): BlockPosition? {
+    /** The free places beside [roots], the nearest first, outside of every building. */
+    private fun placesAt(world: World, roots: List<BlockPosition>): Sequence<BlockPosition> {
         val root = roots.first()
         val around = (-BESIDE..BESIDE + 1).flatMap { x -> (-BESIDE..BESIDE + 1).map { z -> root.x + x to root.z + z } }
         fun away(x: Int, z: Int) = roots.minOf { (it.x - x) * (it.x - x) + (it.z - z) * (it.z - z) }
-        return around.sortedBy { (x, z) -> away(x, z) }.firstNotNullOfOrNull { (x, z) ->
+        return around.sortedBy { (x, z) -> away(x, z) }.asSequence().mapNotNull { (x, z) ->
             HEIGHTS.map { BlockPosition(root.world, x, root.y + it, z) }.find(world::canStandAt)?.takeIf { buildingAt(x, z) == null }
         }
     }
@@ -501,5 +591,8 @@ internal class Lumberjack(at: Workshop, private val load: Load, private val take
         const val EMPTY = 20 * 20
         const val AGAIN = 20 * 120
         const val LEFT_ALONE = 20 * 600
+
+        /** A day of the game. */
+        const val DAY = 24000
     }
 }

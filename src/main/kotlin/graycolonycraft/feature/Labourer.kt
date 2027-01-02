@@ -3,6 +3,7 @@ package graycolonycraft.feature
 import graycolonycraft.building.Body
 import graycolonycraft.building.Building
 import graycolonycraft.building.Hands
+import graycolonycraft.building.OpenWay
 import graycolonycraft.building.Person
 import graycolonycraft.building.Store
 import graycolonycraft.building.Stores
@@ -155,6 +156,8 @@ internal abstract class Labourer(protected val at: Workshop) {
 
     /** The building in which its [way] ends. Null: that is outside. */
     private var inside: Building? = null
+    /** The last [openWay], and what it is for. */
+    private var open: Pair<BlockPosition, OpenWay>? = null
     private var missing = 0
     private var bodies = 0
     private var pause = 0
@@ -296,6 +299,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         way = null
         goal = null
         inside = null
+        open = null
         hit = null
         shownOn = null
         person?.run {
@@ -633,13 +637,17 @@ internal abstract class Labourer(protected val at: Workshop) {
         }
         val place = positionOf(item.location)
         val beside = (-1..1).flatMap { y -> (-1..1).flatMap { x -> (-1..1).map { z -> BlockPosition(place.world, place.x + x, place.y + y, place.z + z) } } }
-            .filter(world::canStandAt).minByOrNull { abs(it.x - place.x) + abs(it.y - place.y) + abs(it.z - place.z) }
-        if (beside == null) {
+            .sortedBy { abs(it.x - place.x) + abs(it.y - place.y) + abs(it.z - place.z) }
+        val open = openWay(world, place) { beside.filter(world::canStandAt) }
+        if (open.goesOn()) return true
+        if (open.place == null) {
             passedBy[item.uniqueId] = now + PASSED_TICKS
             prey = null
+            this.open = null
             return true
         }
-        if (!isAt(world, place) { beside }) return true
+        if (!isAt(world, place) { open.place }) return true
+        this.open = null
         world.playSound(item.location, Sound.ENTITY_ITEM_PICKUP, 0.5f, 1f)
         lying(item.location, 2).forEach {
             val stack = it.itemStack
@@ -682,6 +690,18 @@ internal abstract class Labourer(protected val at: Workshop) {
     private fun dropsOf(block: Block, tool: ItemStack?) = (if (tool == null) block.drops else block.getDrops(tool)).toList()
 
     // ---- Walking
+
+    /**
+     * Looks for the first of [places], the best first, that can be walked to from its building. The same one as long as it is for the same [goal] and
+     * somebody can stand at what it has found. Ask it whether it [OpenWay.goesOn].
+     */
+    protected fun openWay(world: World, goal: BlockPosition, places: () -> List<BlockPosition>): OpenWay {
+        open?.let { (last, way) -> if (last == goal && way.place?.let(world::canStandAt) != false) return way }
+        val design = at.building.design!!
+        val way = OpenWay(world, places(), at.building.site.middle(design), maxOf(design.width, design.depth) / 2 + BESIDE)
+        open = goal to way
+        return way
+    }
 
     /**
      * Brings it to the place for [goal] that [choose] finds, with the place where it is. True when it is there. Also when there is no place: then
@@ -765,5 +785,8 @@ internal abstract class Labourer(protected val at: Workshop) {
         // In blocks.
         const val REACH = 2.8
         const val SHOT = 16.0
+
+        /** So near to its building a way begins. */
+        const val BESIDE = 3
     }
 }

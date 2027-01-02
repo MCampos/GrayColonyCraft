@@ -14,6 +14,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.Settings
 import graycolonycraft.colony.untilStored
 import graycolonycraft.feature.HeardBlock
 import graycolonycraft.feature.LooseThings
@@ -29,6 +30,8 @@ import org.bukkit.NamespacedKey
 import org.bukkit.TreeType
 import org.bukkit.block.Block
 import org.bukkit.block.Chest
+import org.bukkit.block.BlockFace
+import org.bukkit.block.data.Directional
 import org.bukkit.block.data.Orientable
 import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Item
@@ -180,6 +183,10 @@ internal class LumberjackTest {
     private val broken_ = mutableListOf<Block>()
     private var onBreak: (BlockBreakEvent) -> Unit = {}
 
+    /** The mock cannot let bees out. */
+    private val freed = mutableListOf<Pair<Block, Material>>()
+    private var beesAreOut = true
+
     private var walksAtAll = true
     private var canBePut = true
     private var puts = 0
@@ -250,7 +257,7 @@ internal class LumberjackTest {
     }
 
     private fun startLumberjacks() {
-        lumberjacks = Lumberjacks(plugin, service, atWork = atWork) { at ->
+        lumberjacks = Lumberjacks(plugin, service, atWork = atWork, bees = { nest -> beesAreOut.also { freed += nest to nest.type } }) { at ->
             if (!somebody) null else people.getOrPut(at.id) { Person { place -> if (citizens) FakeBody(at.id, place).also { bodies += it } else null } }
         }
         lumberjacks.start()
@@ -741,9 +748,194 @@ internal class LumberjackTest {
             seconds(10)
             if (START in state) assertEquals(START + three, state)
         }
-        assertEquals(emptyList<String>(), messages())
+        // Most of them are others than those he has read of.
+        assertEquals(listOf(three), messages().map { it.removePrefix("The lumberjack waits: ").substringBefore(".") })
         nest.forEach { it.type = Material.AIR }
         until("the nest is not counted any more") { state == "${START}2 trees near the hut cannot be cut down: 2 have something attached that somebody may have built" }
+    }
+
+    @Test
+    fun `of the same trees he reads once, however many are felled meanwhile, and again after a day`() {
+        begin()
+        for (z in listOf(3, -10, 15)) {
+            world.growTree(12, z)
+            world.getBlockAt(13, GROUND + 2, z).type = Material.BEE_NEST
+        }
+        val three = "3 trees near the hut cannot be cut down: 3 have a bee nest"
+        until("it has looked everywhere") { state == START + three }
+        assertEquals(1, messages().size)
+        repeat(3) {
+            val logs = world.growTree(20, 3, TreeKind.BIRCH)
+            until("the birch is home", 400) { wood(Material.BIRCH_LOG) == (it + 1) * logs.size }
+            logs.forEach { log -> log.type = Material.AIR }
+            until("it has looked again", 400) { state == START + three }
+            seconds(70)
+        }
+        // One more is not most of them.
+        world.growTree(20, 15)
+        world.getBlockAt(21, GROUND + 2, 15).type = Material.BEE_NEST
+        until("the fourth is found", 400) { "4 have a bee nest" in state }
+        seconds(60)
+        assertEquals(emptyList<String>(), messages())
+        seconds(1300)
+        assertEquals(1, messages().size)
+        assertEquals("Plant trees near the Lumberjack's Hut", service.colonistsOf(home).firstNotNullOf(lumberjacks::workOf).needs!!.todo)
+    }
+
+    private fun cutNests(on: Boolean = true) {
+        service.setIn(hut, Settings.CUT_BEE_NESTS, if (on) 1 else 0) {}
+    }
+
+    private fun nested(type: Material = Material.BEE_NEST): Pair<List<Block>, Block> =
+        world.growTree(12, 3) to world.getBlockAt(13, GROUND + 2, 3).also { it.type = type }.also { face(it, BlockFace.SOUTH) }
+
+    private fun face(nest: Block, to: BlockFace) {
+        // A new one: the mock gives out its own, not a copy.
+        nest.blockData = (nest.type.createBlockData() as Directional).apply { facing = to }
+    }
+
+    @Test
+    fun `a tree with a bee nest is felled when the owner wants it, the nest first, and the nest is lost`() {
+        begin()
+        val (logs, nest) = nested()
+        until("it has looked everywhere") { "has a bee nest" in state }
+        // It does not wait until the tree is looked at again by itself.
+        cutNests()
+        until("the wood is home") { wood() == logs.size }
+        assertEquals(nest, broken_.first())
+        assertEquals(logs.size + 1, broken_.size)
+        assertTrue(nest.isEmpty)
+        // The nest still stood when the bees came out.
+        assertEquals(listOf(nest to Material.BEE_NEST), freed)
+        assertEquals(0, wood(Material.BEE_NEST))
+    }
+
+    @Test
+    fun `with Silk Touch the nest goes into the chest, once`() {
+        begin()
+        cutNests()
+        chest.setItem(3, axe(enchantment = Enchantment.SILK_TOUCH))
+        val (logs, _) = nested()
+        until("all is home") { wood() == logs.size && wood(Material.BEE_NEST) == 1 }
+        seconds(60)
+        assertEquals(1, wood(Material.BEE_NEST))
+        assertEquals(1, freed.size)
+    }
+
+    @Test
+    fun `when the bees cannot get out the nest and the tree stay`() {
+        begin()
+        beesAreOut = false
+        cutNests()
+        val (logs, nest) = nested()
+        until("it has given up") { state == "${START}1 tree near the hut cannot be cut down, because it has a bee nest that is blocked" }
+        assertEquals(logs.size, logs.standing().size)
+        assertEquals(Material.BEE_NEST, nest.type)
+    }
+
+    @Test
+    fun `switched off again such a tree stays`() {
+        begin()
+        cutNests()
+        cutNests(false)
+        nested()
+        until("it has looked everywhere") { state == "${START}1 tree near the hut cannot be cut down, because it has a bee nest" }
+        assertEquals(0, broken_.size)
+    }
+
+    @Test
+    fun `a beehive and a nest that somebody has put there keep the tree standing all the same`() {
+        for (type in listOf(Material.BEEHIVE, Material.BEE_NEST)) {
+            if (type == Material.BEEHIVE) begin().also { cutNests() }
+            val (logs, nest) = nested(type)
+            if (type == Material.BEE_NEST) server.pluginManager.registerEvents(PlacedLogs, plugin)
+            if (type == Material.BEE_NEST) {
+                BlockPlaceEvent(nest, nest.state, logs[1], ItemStack.of(type), player, true, EquipmentSlot.HAND).also(server.pluginManager::callEvent)
+            }
+            until("it has looked everywhere", 900) { "something attached that somebody may have built" in state }
+            seconds(30)
+            assertEquals(0, broken_.size)
+            assertEquals(type, nest.type)
+        }
+    }
+
+    @Test
+    fun `a nest that faces another way than those that grow is somebody's`() {
+        begin()
+        cutNests()
+        val (_, nest) = nested()
+        face(nest, BlockFace.WEST)
+        until("it has looked everywhere") { "something attached that somebody may have built" in state }
+        assertEquals(0, broken_.size)
+        assertEquals(0, freed.size)
+    }
+
+    @Test
+    fun `a nest that somebody puts into its place at the last moment stays with its bees, and so does the tree`() {
+        begin()
+        cutNests()
+        val (logs, nest) = nested()
+        onBreak = { if (it.block == nest) face(nest, BlockFace.EAST) }
+        until("it has given up") { "in a protected place" in state || "something attached" in state }
+        assertEquals(Material.BEE_NEST, nest.type)
+        assertEquals(0, freed.size)
+        assertEquals(logs.size, logs.standing().size)
+    }
+
+    @Test
+    fun `a nest that is protected keeps the whole tree standing`() {
+        begin()
+        cutNests()
+        val (logs, nest) = nested()
+        onBreak = { if (it.block == nest) it.isCancelled = true }
+        until("it has given up") { state == "${START}1 tree near the hut cannot be cut down, because it is in a protected place" }
+        assertEquals(logs.size, logs.standing().size)
+        assertEquals(Material.BEE_NEST, nest.type)
+    }
+
+    @Test
+    fun `a tree with no way to it stays, with its reason, and nobody is put there`() {
+        begin()
+        val logs = world.growTree(20, 3)
+        for (x in 10..30) for (z in -7..13) if (x in listOf(10, 30) || z in listOf(-7, 13)) world.getBlockAt(x, GROUND, z).type = Material.WATER
+        until("it has given up") { state == "${START}1 tree near the hut cannot be cut down, because it cannot be reached" }
+        assertEquals(logs.size, logs.standing().size)
+        assertEquals(0, puts)
+        // Over a bridge it can.
+        world.getBlockAt(10, GROUND, 3).type = Material.OAK_PLANKS
+        until("the wood is home", 1200) { wood() == logs.size }
+        assertEquals(0, puts)
+    }
+
+    @Test
+    fun `beside a tree it does not stand in a gap with no way out`() {
+        begin()
+        val logs = world.growTree(20, 3)
+        // All places right beside the trunk but those in the east are gaps of their own.
+        for (x in 17..19) for (z in 0..6) world.getBlockAt(x, GROUND + 1, z).type = if (x == 19 && z == 3) Material.AIR else Material.STONE
+        for (z in listOf(2, 4)) world.getBlockAt(20, GROUND + 1, z).type = Material.STONE
+        world.getBlockAt(21, GROUND + 1, 3).type = Material.AIR
+        val stood = mutableSetOf<Pair<Int, Int>>()
+        until("the wood is home", 300) {
+            if (logs.standing().size in 1 until logs.size) bodies.last().at?.let { stood += it.blockX to it.blockZ }
+            wood() == logs.size
+        }
+        assertFalse(19 to 3 in stood, "$stood")
+        assertEquals(0, puts)
+    }
+
+    @Test
+    fun `what lies in a closed hollow stays there, and nobody is put into it`() {
+        begin()
+        val lost = fall(Material.OAK_SAPLING, x = 20.5)
+        for (y in listOf(GROUND - 1, GROUND)) world.getBlockAt(20, y, 3).type = Material.AIR
+        world.getBlockAt(20, GROUND + 1, 3).type = Material.GRASS_BLOCK
+        lost.teleport(Location(world, 20.5, GROUND - 1.0, 3.5))
+        val other = fall(Material.OAK_SAPLING, x = 26.5)
+        until("the other one is picked up") { !other.isValid }
+        seconds(60)
+        assertTrue(lost.isValid)
+        assertEquals(0, puts)
     }
 
     @Test

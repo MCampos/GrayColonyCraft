@@ -22,6 +22,7 @@ import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Tag
 import org.bukkit.World
+import org.bukkit.block.Block
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
@@ -52,6 +53,8 @@ internal class Lumberjacks(
     /** The huts whose lumberjack has its things in its hands: a copy of them must not drop, see [LeftBehind]. */
     private val atWork: MutableSet<UUID> = HashSet(),
     private val entrances: Entrances? = null,
+    /** See [letBeesOut]. */
+    private val bees: (Block) -> Boolean = ::letBeesOut,
     private val personOf: (Building) -> Person?,
 ) : Running, Listener {
     private class Work(val colony: Colony, val hut: Building, val load: Load, val hands: Hands, val lumberjack: Lumberjack)
@@ -139,7 +142,7 @@ internal class Lumberjacks(
             plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
         }
         val taken = { all.values.filter { it.hut.id != hut.id }.flatMap { it.load.roots } }
-        return Work(colony, hut, load, hands, Lumberjack(place, load, taken).also { begins(hut, it) }).also { all[hut.id] = it }
+        return Work(colony, hut, load, hands, Lumberjack(place, load, bees, taken).also { begins(hut, it) }).also { all[hut.id] = it }
     }
 
     /**
