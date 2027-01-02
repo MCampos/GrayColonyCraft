@@ -187,7 +187,7 @@ internal class Farmer(
         for ((type, count) in hands.contents.toMap()) {
             // Of what this crop has brought, never of what it had before. It stays in the field and rots.
             val over = count - maxOf(before[type] ?: 0, sowing)
-            if (over > 0 && isStuck(world, barrel, type)) hands.take(type, over)
+            if (over > 0 && isStuck(world, barrel, type)) hands.take(type, over, place)
         }
         harvested = crop
         sown.forget(place)
@@ -352,9 +352,9 @@ internal class Farmer(
         val free = hands.count(Material.WHEAT) - leaves
         val lacking = (WHEAT_FOR_BREAD - free % WHEAT_FOR_BREAD) % WHEAT_FOR_BREAD
         val more = if (lacking > 0 && there - lacking >= wheatToLeave() && place.take("wheat", lacking)) lacking else 0
-        hands.add(Material.WHEAT, more)
+        hands.add(Material.WHEAT, more, place.chest, inOneGo = true)
         val breads = (free + more) / WHEAT_FOR_BREAD
-        if (breads > 0 && hands.take(Material.WHEAT, breads * WHEAT_FOR_BREAD)) hands.add(Material.BREAD, breads)
+        if (breads > 0) hands.make(mapOf(Material.WHEAT to breads * WHEAT_FOR_BREAD), Material.BREAD, breads)
         hands.putInto(place, Material.WHEAT)
     }
 

@@ -106,9 +106,8 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
             task.isOver = true
             return
         }
-        task.takes.forEach { (type, count) -> check(hands.take(type, count * times)) }
         // What it is made of has counted when it came in.
-        hands.addKnown(product, task.recipe.makes * times)
+        check(hands.make(task.takes.mapValues { (_, count) -> count * times }, product, task.recipe.makes * times, isKnown = true))
         learns(craft.act)
         task.times -= times
         if (task.times == 0) task.isOver = true

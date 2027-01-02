@@ -2,6 +2,7 @@ package graycolonycraft.feature
 
 import graycolonycraft.building.Hands
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.lumber.Load
 import org.bukkit.Location
 import org.bukkit.NamespacedKey
 import org.bukkit.World
@@ -50,12 +51,15 @@ internal object LeftBehind {
      * True: save the world at once.
      */
     fun keepTool(world: World, whose: UUID, place: BlockPosition, hands: Hands): Boolean {
-        val key = NamespacedKey(NAMESPACE, "$PLACE$whose")
-        when (hands.tool) {
-            null -> world.persistentDataContainer.remove(key)
-            else -> world.persistentDataContainer.set(key, PersistentDataType.STRING, "${place.x} ${place.y} ${place.z}")
-        }
+        keepPlace(world, whose, place, hands)
         return hands.keepTool(world, whose)
+    }
+
+    /** The [place] beside what the data of [world] have of the [hands], for as long as they have anything. */
+    fun keepPlace(world: World, whose: UUID, place: BlockPosition, hands: Hands) {
+        val key = NamespacedKey(NAMESPACE, "$PLACE$whose")
+        if (hands.tool == null && !Hands.areIn(world, whose)) world.persistentDataContainer.remove(key)
+        else world.persistentDataContainer.set(key, PersistentDataType.STRING, "${place.x} ${place.y} ${place.z}")
     }
 
     /**
@@ -97,7 +101,7 @@ internal object LeftBehind {
 
     private fun drop(plugin: Plugin, world: World, key: NamespacedKey, known: Set<UUID>) {
         val whose = UUID.fromString(key.key.removePrefix(PLACE))
-        if (whose in known) return
+        if (whose in known || known.any { Load.woodOf(it) == whose }) return
         val (x, y, z) = world.persistentDataContainer.get(key, PersistentDataType.STRING)!!.split(' ').map(String::toInt)
         if (!world.isChunkLoaded(x shr 4, z shr 4)) return
         // First, so that all of it stays there when some of it cannot be read.
@@ -131,7 +135,7 @@ internal object LeftBehind {
     /** What cannot drop stays in the [hands]. True: something has dropped. */
     private fun dropAll(plugin: Plugin, at: Location, whose: UUID, hands: Hands): Boolean {
         var some = false
-        hands.layDown { item ->
+        hands.layDown(BlockPosition(at.world.key.toString(), at.blockX, at.blockY, at.blockZ)) { item ->
             // The game shows it before it is in the world. So it can be told whether it lies there: after an error, and when another plugin
             // has cancelled it, which is no error.
             var shown: Item? = null

@@ -660,7 +660,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         lying(item.location, 2).forEach {
             val stack = it.itemStack
             it.remove()
-            hands.add(stack.type, stack.amount)
+            hands.add(stack.type, stack.amount, positionOf(it.location), inOneGo = true)
         }
         prey = null
         return true
@@ -681,11 +681,12 @@ internal abstract class Labourer(protected val at: Workshop) {
         if (!goesOnAfter { at.plugin.server.pluginManager.callEvent(event) }) return false
         if (event.isCancelled || block.blockData != before || block.getState(false) is Container) return false
         // Before the neighbours hear that it is gone: one of them may stop the plugin or unload the world, and that saves what is in the hands.
-        hands.add(drops)
+        val place = positionOf(block.location)
+        hands.add(drops, place)
         try {
             block.type = Material.AIR
         } finally {
-            if (block.blockData == before) drops.forEach { hands.take(it.type, it.amount) }
+            if (block.blockData == before) drops.forEach { hands.take(it.type, it.amount, place) }
         }
         if (block.blockData == before) return false
         if (before.material.hardness > 0) wear(block)

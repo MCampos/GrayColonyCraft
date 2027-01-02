@@ -260,7 +260,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         sheep.isSheared = true
         learns(Act.ANIMAL_SHORN)
         val (plain, other) = event.drops.filterNot { it.isEmpty }.partition(LooseThings::isPlain)
-        hands.add(plain)
+        hands.add(plain, sheep.location.position())
         // The hands hold plain things only.
         other.forEach { world.dropItem(sheep.location, it) }
         world.playSound(sheep.location, Sound.ENTITY_SHEEP_SHEAR, 1f, 1f)
@@ -322,7 +322,7 @@ internal class Herder(at: Workshop, private val shared: Shared, private val kind
         if (!gets(world, item) || !isYield(item)) return
         val stack = item.itemStack
         item.remove()
-        hands.add(stack.type, stack.amount)
+        hands.add(stack.type, stack.amount, item.location.position(), inOneGo = true)
         world.playSound(item.location, Sound.ENTITY_ITEM_PICKUP, 0.5f, 1f)
         pause(STEP)
         wentWell()

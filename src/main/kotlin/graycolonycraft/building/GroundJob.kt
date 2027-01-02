@@ -277,7 +277,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
             return job.waitFor("another plugin or a protected area does not allow the block at ${block.place()} to be removed", SLOW_TICKS)
         }
         // Before the neighbours hear that it is gone: one of them may stop the plugin, and that saves the hands.
-        hands?.add(drops)
+        hands?.add(drops, block.at())
         if (tool != null && before.material.hardness > 0) wear(job, block, hands!!, tool)
         now.clear.remove(block.at())
         // It is saved with the blocks: what a player puts here later is not on any list, also after a crash.
@@ -285,7 +285,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         try {
             block.type = Material.AIR
         } catch (e: Throwable) {
-            if (block.blockData == before) drops.forEach { hands?.take(it.type, it.amount) }
+            if (block.blockData == before) drops.forEach { hands?.take(it.type, it.amount, block.at()) }
             throw e
         }
         if (hands == null) drops.forEach { stack ->

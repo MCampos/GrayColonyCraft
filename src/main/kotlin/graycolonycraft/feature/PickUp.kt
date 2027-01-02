@@ -5,6 +5,7 @@ import graycolonycraft.building.Building
 import graycolonycraft.building.Hands
 import graycolonycraft.building.Job
 import graycolonycraft.building.Store
+import graycolonycraft.building.at
 import graycolonycraft.building.jobsOf
 import graycolonycraft.building.some
 import graycolonycraft.colony.BlockPosition
@@ -31,7 +32,7 @@ internal object PickUpFeature : Feature {
  * What a colonist picks up is in [Hands] of its own, apart from those that it works with, so that it never comes in the way of the work: plain
  * items, and in the place of the tool one stack that has a name, an enchantment or wear. It goes into the store as soon as the colonist reaches
  * it, and who has nothing to do brings it there. An item is on the ground, here, or in a store, and changes over in one go. After a stop it is
- * there again; after a crash it is lost. Server thread only.
+ * there again, and after a crash as [Hands] says. Server thread only.
  */
 internal class PickUp(private val shared: Shared) : Running, Activity, Listener {
     private class Pocket(val world: World, val hands: Hands, var worked: Int) {
@@ -51,6 +52,7 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
 
     /** By the id of the colonist. */
     private val pockets = HashMap<UUID, Pocket>()
+    private val copies = ToolCopies(plugin)
     private var failed = false
 
     override val activities = listOf(this)
@@ -78,7 +80,12 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
                 fails(e)
             }
         }
+        keepTools()
     }
+
+    override fun keepTools() = copies.keep(
+        pockets.map { (who, pocket) -> ToolCopies.Copy(pocket.hands, pocket.world) { pocket.hands.keepTool(pocket.world, keyOf(who)) } },
+    )
 
     private fun fails(cause: Throwable) {
         if (!failed) plugin.logger.log(Level.SEVERE, "A colonist cannot pick up what lies there. Further errors are not logged", cause)
@@ -117,7 +124,7 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
             // The game shows it flying to a player, with its sound.
             body.being?.playPickupItemAnimation(item) ?: world.playSound(item.location, Sound.ENTITY_ITEM_PICKUP, 0.5f, 1f)
             item.remove()
-            if (isPlain) pocket.hands.add(stack.type, stack.amount) else pocket.hands.tool = stack.clone()
+            if (isPlain) pocket.hands.add(stack.type, stack.amount, item.location.block.at(), inOneGo = true) else pocket.hands.tool = stack.clone()
         }
     }
 
@@ -225,13 +232,14 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
 
     private fun read(world: World, who: Colonist, toSave: MutableSet<World>): Pocket {
         val hands = try {
-            Hands.takeFrom(world, keyOf(who.id))?.also { toSave += world }
+            Hands.takeFrom(world, keyOf(who.id), keepsTool = true)?.also { toSave += world }
         } catch (e: RuntimeException) {
             toSave += world
             plugin.logger.log(Level.WARNING, "What the colonist ${who.name} had picked up cannot be read, and is lost", e)
             null
         }
         val all = (hands ?: Hands()).apply { brought = { type, count -> shared.stores.brought(who.colony, type, count) } }
+        all.isCarriedFor(world, keyOf(who.id))
         return Pocket(world, all, server.currentTick)
     }
 
@@ -242,10 +250,12 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
         val toSave = mutableSetOf<World>()
         val pocket = pockets.remove(who.id) ?: read(worldOf(colony) ?: return null, who, toSave)
         toSave.forEach { it.save() }
+        Hands.removeFrom(pocket.world, keyOf(who.id))
         pocket.hands.tool?.let { special ->
             pocket.hands.tool = null
             val place = shared.people.personOf(who)?.body?.location ?: middle(pocket.world, colony.centre)
-            LeftBehind.dropOrLeave(plugin, place, keyOf(who.id), Hands().apply { tool = special })
+            // Out of the data and on the ground in one saving.
+            if (LeftBehind.dropOrLeave(plugin, place, keyOf(who.id), Hands().apply { tool = special })) pocket.world.save()
         }
         return pocket.hands
     }
@@ -259,7 +269,7 @@ internal class PickUp(private val shared: Shared) : Running, Activity, Listener 
     private fun layDown(some: (Pocket) -> Boolean) {
         val ending = pockets.filterValues(some)
         pockets -= ending.keys
-        for ((who, pocket) in ending) if (!pocket.isEmpty) pocket.hands.saveTo(pocket.world, keyOf(who))
+        for ((who, pocket) in ending) pocket.hands.saveTo(pocket.world, keyOf(who))
     }
 
     private companion object {

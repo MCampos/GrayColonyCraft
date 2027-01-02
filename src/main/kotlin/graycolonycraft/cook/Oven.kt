@@ -67,8 +67,8 @@ internal class Oven(val place: BlockPosition, state: Furnace, private val trade:
     fun putFuel(hands: Hands, type: Material, count: Int): Boolean {
         val there = inventory.fuel?.takeUnless { it.isEmpty }
         if (count <= 0 || hands.count(type) + (there?.takeIf { it.type == type }?.amount ?: 0) < count) return false
-        there?.let { hands.addKnown(it.type, it.amount) }
-        check(hands.take(type, count))
+        there?.let { hands.addKnown(it.type, it.amount, place, inOneGo = true) }
+        check(hands.take(type, count, place, inOneGo = true))
         inventory.fuel = ItemStack.of(type, count)
         if (type == Material.LAVA_BUCKET) data.set(LAVA, PersistentDataType.BYTE, 1) else data.remove(LAVA)
         return true
@@ -79,7 +79,7 @@ internal class Oven(val place: BlockPosition, state: Furnace, private val trade:
         if (bucket == null) return
         inventory.fuel = null
         data.remove(LAVA)
-        hands.addKnown(bucket.type, bucket.amount)
+        hands.addKnown(bucket.type, bucket.amount, place, inOneGo = true)
     }
 
     private val ItemStack.isPlain get() = plain(type.item).isSimilar(this)

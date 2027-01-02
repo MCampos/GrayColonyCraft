@@ -149,9 +149,7 @@ internal class Lumberjack(
     }
 
     private fun putLogs(place: Store) {
-        val before = load.count
-        load.count = place.put(load.kind.log, before)
-        if (load.count < before) at.stores.brought(colony.id, load.kind.log, before - load.count)
+        load.wood.putInto(place, load.kind.log)
     }
 
     // ---- Felling
@@ -216,11 +214,11 @@ internal class Lumberjack(
         }
         val nests = if (hands.tool?.let { it.isUsable && it.containsEnchantment(Enchantment.SILK_TOUCH) } == true) 1 else 0
         // First into the hands, as a log.
-        if (nests > 0) hands.add(Material.BEE_NEST, nests)
+        if (nests > 0) hands.add(Material.BEE_NEST, nests, nest.position())
         try {
             nest.type = Material.AIR
         } finally {
-            if (nest.type == Material.BEE_NEST && nests > 0) hands.take(Material.BEE_NEST, nests)
+            if (nest.type == Material.BEE_NEST && nests > 0) hands.take(Material.BEE_NEST, nests, nest.position())
         }
         world.playSound(nest.location, Sound.BLOCK_WOOD_BREAK, 1f, 0.8f)
         wear(nest)
@@ -256,14 +254,14 @@ internal class Lumberjack(
         val (logs, rest) = drops.filterNot { it.isEmpty }.partition { it.type == log }
         val count = logs.sumOf { it.amount }
         // Before the neighbours hear that it is gone: one of them may stop the plugin or unload the world, and that saves what is in the hands.
-        load.count += count
-        hands.add(rest)
+        load.wood.add(log, count, block.position())
+        hands.add(rest, block.position())
         try {
             block.type = Material.AIR
         } finally {
             if (block.type == log) {
-                load.count -= count
-                rest.forEach { hands.take(it.type, it.amount) }
+                load.wood.take(log, count, block.position())
+                rest.forEach { hands.take(it.type, it.amount, block.position()) }
             }
         }
         if (block.type != log) learns(Act.LOG_FELLED)
@@ -442,11 +440,11 @@ internal class Lumberjack(
         if (now == null || !isThere()) return
         world.playSound(leaf.location, Sound.BLOCK_GRASS_BREAK, 1f, 1f)
         // First into the hands, as a log.
-        hands.add(kind, 1)
+        hands.add(kind, 1, leaf.position())
         try {
             leaf.type = Material.AIR
         } finally {
-            if (leaf.type == kind) hands.take(kind, 1)
+            if (leaf.type == kind) hands.take(kind, 1, leaf.position())
         }
         if (leaf.type == kind) return
         // Looked up again: whoever heard that the leaf is gone may have been at the chest.

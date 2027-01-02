@@ -242,9 +242,12 @@ internal class Mortals(private val shared: Shared) : Running, Listener, Activity
             }
         }
         if (all.isEmpty && all.tool == null) return false
-        LeftBehind.dropOrLeave(plugin, place, who.id, all)
+        val isPlain = all.tool == null
+        val lies = LeftBehind.dropOrLeave(plugin, place, who.id, all)
         // The tool is out of the data of its work in the same tick and the same saving in which it lies there.
         shared.running.forEach { it.keepTools() }
+        // Nobody has the rest any more who could have it again after a crash.
+        if (lies && isPlain) place.world.save()
         return true
     }
 

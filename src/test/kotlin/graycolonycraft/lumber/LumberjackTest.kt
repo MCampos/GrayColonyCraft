@@ -1238,11 +1238,11 @@ internal class LumberjackTest {
         var gone = false
         service.remove(hut) { gone = true }
         // Until it has let go nobody else drops the copy of its axe.
-        assertEquals(setOf(hut.id, second.id), atWork)
+        assertTrue(atWork.containsAll(setOf(hut.id, second.id)))
         service.untilStored(storage)
         until("it is gone") { gone }
         seconds(1)
-        assertEquals(setOf(second.id), atWork)
+        assertEquals(setOf(second.id, Load.woodOf(second.id)), atWork)
         // It has gone on until it knew.
         val had = broken_.size
         val left = Hands.readFrom(world, hut.id)!!

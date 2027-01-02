@@ -42,6 +42,8 @@ import graycolonycraft.skill.ToolLimit
 import graycolonycraft.skill.toolLimitOf
 import graycolonycraft.skill.toolsLastFor
 import graycolonycraft.storage.SqliteColonyStorage
+import graycolonycraft.worlddata.Journal
+import graycolonycraft.worlddata.Journals
 import graycolonycraft.worlddata.WorldCopies
 import org.bukkit.World
 import org.bukkit.entity.LivingEntity
@@ -73,6 +75,8 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         val service = openColonies()
         colonies = service
         service?.let(copies::tellOwners)
+        // Before anybody takes up what he had in his hands.
+        server.pluginManager.registerEvents(Journals(this, service, ::autosaveTicks).also { it.start() }, this)
         val holds = ChunkHolds(this)
         val failed = FailedWalks(this)
         val roads = Roads(this)
@@ -152,6 +156,8 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         placing = null
         builds?.close()
         builds = null
+        // After all who carry something.
+        Journal.endAll()
         population?.close()
         population = null
         colonies?.close()

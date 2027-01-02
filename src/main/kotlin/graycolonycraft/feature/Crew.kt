@@ -96,6 +96,7 @@ internal class Crew(private val shared: Shared, private val type: String, privat
 
     private fun begin(world: World, colony: Colony, building: Building, whose: UUID, toSave: MutableSet<World>): Work {
         val hands = LeftBehind.takeUp(plugin, world, whose, keepsTool = true)?.also { toSave += world } ?: Hands()
+        hands.isCarriedFor(world, whose) { LeftBehind.keepPlace(world, whose, placeOf(building), hands) }
         shared.atWork += whose
         lateinit var place: Workshop
         val personOf = { posts.workerAt(whose, building)?.let(shared.people::personOf) }
@@ -139,7 +140,8 @@ internal class Crew(private val shared: Shared, private val type: String, privat
             val world = worldOf(work.building) ?: return@forEach
             if (work.hands.isEmpty && work.hands.tool == null) {
                 // What is written may be older.
-                LeftBehind.keepTool(world, work.whose, placeOf(work.building), work.hands)
+                work.hands.saveTo(world, work.whose)
+                LeftBehind.keepPlace(world, work.whose, placeOf(work.building), work.hands)
             } else {
                 LeftBehind.leave(world, work.whose, placeOf(work.building), work.hands)
             }
