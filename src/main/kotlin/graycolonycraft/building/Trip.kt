@@ -168,12 +168,22 @@ internal class Trip(goal: Location, private val hurried: Boolean = false) {
         (route == null || failed >= WALKS) && (away >= FAR || tries >= STRAIGHT.size - 1 && (away >= SOME_WAY || away >= NEAR && hasGateway(here)))
 
     /** Whether it may be a shut door or gate that is in the way, so near to the goal. It is looked for once on a trip, after two walks have failed. */
-    private fun hasGateway(here: Location): Boolean = near ?: run {
+    private fun hasGateway(here: Location): Boolean = near ?: (isBlocked(here) && run {
         val (xs, ys, zs) = listOf(here.blockX to goal.blockX, here.blockY to goal.blockY, here.blockZ to goal.blockZ).map { (a, b) -> min(a, b) to max(a, b) }
         (xs.first - BESIDE..xs.second + BESIDE).any { x -> (zs.first - BESIDE..zs.second + BESIDE).any { z ->
             here.world.isChunkLoaded(x shr 4, z shr 4) && (ys.first..ys.second).any { y -> here.world.getBlockAt(x, y, z).let { !it.letsThrough() && it.gateway() != null } }
         } }
-    }.also { near = it }
+    }).also { near = it }
+
+    /** Whether anything stands on the straight line to the goal, at the height of the feet or the head. */
+    private fun isBlocked(here: Location): Boolean {
+        val way = goal.toVector().subtract(here.toVector())
+        val steps = (way.length() * 3).toInt() + 1
+        return (0..steps).any { i ->
+            val at = here.clone().add(way.clone().multiply(i.toDouble() / steps))
+            at.isLoaded() && (!at.block.letsThrough() || !at.clone().add(0.0, 1.0, 0.0).block.letsThrough())
+        }
+    }
 
     /** How far it has come on its way overland, also when it has left that in between. */
     private fun follow(here: Location) {

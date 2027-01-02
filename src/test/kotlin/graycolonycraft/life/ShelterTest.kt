@@ -84,7 +84,8 @@ internal class ShelterTest {
         }
 
         override fun putAt(place: Location) {
-            puts++
+            // A step on a ladder is shorter.
+            if (at?.let { it.distance(place) < 1.5 } != true) puts++
             steps.clear()
             target = null
             at = place.clone()
@@ -663,6 +664,8 @@ internal class ShelterTest {
     private fun assertComesDown(house: Building, who: Colonist) {
         val puts = bodyOf(who)!!.puts
         val out = Location(world, 0.5, 70.0, 8.5)
+        // It is not to stroll about meanwhile.
+        assertTrue(people.personOf(who)!!.work())
         people.personOf(who)!!.body!!.walkTo(out)
         until("he is down and out") { bodyOf(who)!!.at!!.distance(out) < 1.0 }
         assertEquals(puts, bodyOf(who)!!.puts)

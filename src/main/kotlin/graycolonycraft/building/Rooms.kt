@@ -7,8 +7,8 @@ import kotlin.math.sqrt
 
 /**
  * Where somebody stands who works in a building, as its design has it: worked out once for each design, without the world. Who uses this looks whether the world
- * is still like that. A place is the cell the feet are in. What is behind the gate of a pen or a field is its yard. What is joined on foot is one floor, and ladders lead from one
- * to another.
+ * is still like that. A place is the cell the feet are in. What is behind the gate of a pen or a field is its yard. What is joined on foot is one floor,
+ * and ladders lead from one to another.
  */
 internal class Rooms private constructor(private val design: Blueprint) {
     /** Where the lower half of its door is. Null: it has none. */

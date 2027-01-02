@@ -78,8 +78,8 @@ internal class Doors {
         return Bukkit.getCurrentTick() - stay.since > PATIENCE
     }
 
-    /** Whether somebody is on his way through that [gate]. */
-    fun isUsed(gate: Block) = all[gate]?.users?.isNotEmpty() == true
+    /** Whether a colonist goes through that [gate], or just has: then it is shut soon. */
+    fun isUsed(gate: Block) = gate in all
 
     /** Shuts it as soon as nobody goes through any more, also when it stood open before. */
     fun shutAfter(house: House, world: World) {

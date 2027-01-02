@@ -32,6 +32,7 @@ import java.util.UUID
 import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
+import kotlin.math.abs
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.DyeColor
@@ -127,7 +128,8 @@ internal class HerderTest {
             val before = isInPen(here)
             val way = to.toVector().subtract(here.toVector())
             if (way.length() < 0.01) target = null else here.add(way.multiply(minOf(0.25, way.length()) / way.length()))
-            if (isInPen(here) != before) through += "$here"
+            // Through the gate while that is open everybody may.
+            if (isInPen(here) != before && !(usesGate && (gate.blockData as Gate).isOpen && abs(here.x - gate.x - 0.5) < 0.5)) through += "$here"
         }
     }
 

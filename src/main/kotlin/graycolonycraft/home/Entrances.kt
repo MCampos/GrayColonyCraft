@@ -354,7 +354,7 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
         passages.entries.removeIf { (body, passage) ->
             val here = body.location
             val house = passage.known.house
-            val isThrough = here != null && if (passage.isIn) house.isBehindDoor(here) else !house.isNearDoor(here) || !house.isPastDoor(here) && !body.walking
+            val isThrough = here != null && if (passage.isIn) house.isBehindDoor(here) else !house.isNearDoor(here) && !house.isBehindDoor(here) || !house.isPastDoor(here) && !body.walking
             if (body.walking) passage.since = maxOf(passage.since, now - PATIENCE + GRACE)
             (here == null || isThrough || now - passage.since > PATIENCE).also { if (it) doors.forget(body) }
         }
