@@ -34,7 +34,7 @@ internal class Promise(
 
 /**
  * What a colony lacks, the most urgent first, and who makes it: first for the buildings that the builders are at, then what the features ask for, then
- * for the buildings that wait for a builder, and at last for the [Minimum] stock. It only looks, and loads no chunk. Never ask it from inside [Running.requests]. Nothing of it is
+ * for the buildings that wait for a builder, then what the owner has ordered for himself, and at last for the [Minimum] stock. It only looks, and loads no chunk. Never ask it from inside [Running.requests]. Nothing of it is
  * stored. Server thread only.
  */
 internal class Wanted(private val shared: Shared) {
@@ -74,10 +74,10 @@ internal class Wanted(private val shared: Shared) {
     fun answer(colony: Colony, age: Int = 0): Answer = answers[colony.id]?.takeIf { now - it.at < age } ?: look(colony)
 
     /**
-     * What is lacking in [building], as in [answer]. In the Builder's Hut that is the material for all that is ordered. What only the minimum stock lacks is not
-     * in it: nobody has to see to that.
+     * What is lacking in [building], as in [answer]. In the Builder's Hut that is the material for all that is ordered. What only the minimum stock lacks or
+     * the owner has ordered for himself is not in it: nobody has to see to that.
      */
-    fun lackingIn(colony: Colony, building: Building, age: Int): List<Standing> = answer(colony, age).all.filter { it.request.to?.id == building.id && !it.request.isForStore }
+    fun lackingIn(colony: Colony, building: Building, age: Int): List<Standing> = answer(colony, age).all.filter { it.request.to?.id == building.id && it.request.isNeeded }
 
     /** Without a Builder's Hut in use nothing gets to the builder, and it would be made again and again. */
     private fun canGetTo(request: Request) = if (request.isOfFeature) request.to != null else request.to?.isInUse == true
@@ -178,8 +178,9 @@ internal class Wanted(private val shared: Shared) {
         val carried = if (first.isEmpty() && later.isEmpty()) null else worldOf(colony)?.let { shared.builds.carried(it, colony) }
         fun of(orders: List<Order>) = orders.flatMap { ofBuilding(colony, it, payers, used, carried, unknown) }
         val now = of(first)
-        val (forStore, asked) = shared.running.flatMap { it.requests(colony) }.filter { it.count > 0 }.partition { it.isForStore }
-        return now + asked + of(later) + forStore + worldOf(colony)?.let { shared.minimum.requests(it, colony) }.orEmpty()
+        val (needed, others) = shared.running.flatMap { it.requests(colony) }.filter { it.count > 0 }.partition { it.isNeeded }
+        val (wishes, forStore) = others.partition { it.isWish }
+        return now + needed + of(later) + wishes + forStore + worldOf(colony)?.let { shared.minimum.requests(it, colony) }.orEmpty()
     }
 
     /** [all] without what lies ready for it or is on its way. */

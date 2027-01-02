@@ -543,6 +543,30 @@ class Builds internal constructor(
         }
     }
 
+    /**
+     * Puts down a [blueprint] that is no more than its core, see [Blueprint.isOwnersBox]: it is finished at once, and nobody builds it. It takes the item for it from
+     * [owner]. [refused] hears why not, and then nothing has changed, or the block stays there and is the item in another form. Else [done] hears of it when it is stored.
+     */
+    internal fun putDown(owner: Player, colony: Colony, blueprint: Blueprint, site: Site, refused: (String) -> Unit, done: (Building) -> Unit) {
+        require(blueprint.isOwnersBox) { blueprint.name }
+        refusal(owner.world, site, blueprint, colony)?.let { return refused(it) }
+        owner.world.putCoreDown(site, blueprint, owner)?.let { return refused(it) }
+        // Together on the disk, and before the database has it: after a crash he has the item or the building, and not both or none.
+        owner.saveData()
+        owner.world.save()
+        val building = Building(UUID.randomUUID(), colony.id, blueprint.name, 1, site.corner, site.look, BuildingState.FINISHED, timeOfOrder(), blueprint.style)
+        colonies.add(building) { result ->
+            when (result) {
+                StoreResult.STORED -> {
+                    plugin.logger.info("${name(building, colony)} is there")
+                    done(building)
+                }
+                StoreResult.FAILED -> refused("The ${blueprint.title} could not be saved, so it does not work. Please try again later.${howToGetBack(blueprint)}")
+                else -> refused("$DATABASE_OFF ${staysShut(blueprint.core!!.item)}")
+            }
+        }
+    }
+
     /** Why the finished [building] in [world] cannot go one level up now, or null when it can. It changes nothing. */
     fun upgradeRefusal(world: World, building: Building): String? {
         val colony = colonyOf(building)
@@ -985,6 +1009,7 @@ class Builds internal constructor(
     /** The [refusal], and without one what has to be done to the ground first. The old designs without a core need a free and flat place. */
     internal fun look(world: World, site: Site, blueprint: Blueprint, colony: Colony, moves: Building? = null): Pair<String?, Groundwork> {
         (moves?.let(::whyNotMove) ?: whyNoPlace(world, site, blueprint, colony, moves))?.let { return it to Groundwork() }
+        if (blueprint.isOwnersBox) return (whyNotFree(world, site, blueprint) ?: whyNoBox(world, site, blueprint)) to Groundwork()
         if (blueprint.core == null) return whyNotFree(world, site, blueprint) to Groundwork()
         val surveyor = Surveyor(world, site, blueprint, colonies.buildingsOf(colony), colony.claim)
         return surveyor.refusal() to surveyor.work
@@ -1043,6 +1068,14 @@ class Builds internal constructor(
         }
         return liquidBeside(world, site, blueprint)
             ?.let { "The ${blueprint.title} cannot stand right beside water or lava: ${it.describe()} is too close." }
+    }
+
+    /** A block of the same kind that stands there already is somebody's, with what lies in it. And whoever brings something stands right beside the box. */
+    private fun whyNoBox(world: World, site: Site, blueprint: Blueprint): String? {
+        val core = site.at(blueprint.core!!.cell)
+        world.blockAt(core).takeUnless { it.isFree() }?.let { return "There is no room for the ${blueprint.title}: ${it.describe()} is in the way." }
+        val isRoom = Side.entries.any { world.canStandAt(core.copy(x = core.x + it.dx, z = core.z + it.dz)) }
+        return if (isRoom) null else "There is no room for a courier beside the ${blueprint.title}. Leave one side of it free."
     }
 
     /** Another building than [but] in the box of [blueprint] at [site]. Its empty cells count too: it may still go up, and one would stand in the way of the other. */

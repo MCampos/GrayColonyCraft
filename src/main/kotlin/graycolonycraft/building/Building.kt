@@ -1,6 +1,9 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.feature.Features
 import java.time.Instant
 import java.util.UUID
 
@@ -56,8 +59,14 @@ data class Building(
     /** While it goes up from the level below to this one. */
     val isUpgraded: Boolean get() = state == BuildingState.UNDER_CONSTRUCTION && level > 1
 
+    /** What lies in it belongs to its owner alone, see [Blueprint.isOwnersBox]. */
+    internal val isOwnersBox: Boolean get() = Features.designs[type]?.first()?.isOwnersBox == true
+
     fun isAtPlaceOf(other: Building): Boolean = corner == other.corner && look == other.look
 }
+
+/** The buildings of [colony] whose things are for all who live there, without what is its owner's alone. Ask here before you look into the chests of all. */
+internal fun ColonyService.commonBuildingsOf(colony: Colony): List<Building> = buildingsOf(colony).filterNot { it.isOwnersBox }
 
 /**
  * This building and the [new] one that replaces it, after both have changed their places, with the designs that stand there. Everything that goes by the id of this

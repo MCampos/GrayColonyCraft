@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.colony.Colony
 import graycolonycraft.courier.CourierFeature
@@ -91,7 +92,7 @@ internal class MovePages(private val shared: Shared) : PicksPlace {
         })
     }
 
-    private fun all(colony: Colony) = colonies.buildingsOf(colony).filter { it.replaces == null && it.isInUse && builds.coreOf(it) != null }
+    private fun all(colony: Colony) = colonies.commonBuildingsOf(colony).filter { it.replaces == null && it.isInUse && builds.coreOf(it) != null }
 
     private fun now(colony: Colony, id: UUID) = all(colony).find { it.id == id }
 

@@ -51,6 +51,11 @@ class Blueprint(
     val level: Int = 1,
     /** The id of one of the [Styles]. The database holds it, as the [name]. */
     val style: String = STYLE,
+    /**
+     * It is no more than its [core], so it is there as soon as that is put down, and its owner can break it. What lies in it is his alone: whoever goes through the
+     * chests of a colony leaves it out, see [commonBuildingsOf]. It is not repaired, has no other level and does not move.
+     */
+    val isOwnersBox: Boolean = false,
 ) {
     val width = layers.first().first().length
     val height = layers.size
@@ -103,6 +108,7 @@ class Blueprint(
         steps = planSteps(name, pieces)
         parts = steps.flatMap { it.parts.entries }.associate { it.key to it.value }
         this.core = core?.let { key -> steps.single { layers[it.cell.y][it.cell.z][it.cell.x] == key } }
+        require(!isOwnersBox || steps.singleOrNull() != null && steps.single() === this.core) { "$name is more than a box" }
     }
 
     companion object {

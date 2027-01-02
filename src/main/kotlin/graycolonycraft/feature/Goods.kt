@@ -12,6 +12,7 @@ import graycolonycraft.building.Stock
 import graycolonycraft.building.Store
 import graycolonycraft.building.Together
 import graycolonycraft.building.Tool
+import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.hasRoom
@@ -200,7 +201,7 @@ internal class Goods(private val shared: Shared) {
     /** What somebody can bring: for the buildings that the builders are at, to the chests of their huts, and what features ask for with [Request.to]. */
     fun lacking(world: World, colony: Colony): List<Request> = orders(world, colony).flatten().filter { it.isFirst } + asked(world, colony)
 
-    /** What features ask for with [Request.to], but for tools. Of what is to be used up only as much as [free] allows. */
+    /** What features ask for with [Request.to], but for tools. Of what is to be used up, and of what the owner has ordered, only as much as [free] allows. */
     fun asked(world: World, colony: Colony): List<Request> = Tally(world, colony).asked()
 
     private fun askedIn(colony: Colony) = shared.running.flatMap { it.requests(colony) }.filter { it.count > 0 && it.to != null && it.kind == null }
@@ -224,8 +225,8 @@ internal class Goods(private val shared: Shared) {
 
         fun chestsOf(building: Building): List<Stock> = chests.getOrPut(building) { containersOf(world, building) }
 
-        /** All plain items in its containers. */
-        private fun inside(building: Building): Map<Material, Int> = insides.getOrPut(building) { contentsOf(chestsOf(building)) }
+        /** All plain items in its containers, but for what is its owner's alone. */
+        private fun inside(building: Building): Map<Material, Int> = insides.getOrPut(building) { if (building.isOwnersBox) emptyMap() else contentsOf(chestsOf(building)) }
 
         fun count(building: Building, type: Material): Int = inside(building)[type] ?: 0
 
@@ -237,14 +238,20 @@ internal class Goods(private val shared: Shared) {
 
         /** As [Goods.asked]. */
         fun asked(): List<Request> = requests.mapNotNull { request ->
-            val count = if (request.usesUp) minOf(request.count, freeElsewhere(request)) else request.count
+            val count = if (request.usesUp || request.isWish) minOf(request.count, freeElsewhere(request)) else request.count
             if (count > 0) request.with(count) else null
         }
 
         private fun freeElsewhere(request: Request): Int {
             val type = Material.matchMaterial(request.item) ?: return 0
-            return maxOf(0, free(request.to!!, type, if (request.isForStore) Purpose.STORE else Purpose.NEED) - count(request.to, type))
+            return maxOf(0, free(request.to!!, type, if (request.isWish) Purpose.WISH else if (request.isForStore) Purpose.STORE else Purpose.NEED) - count(request.to, type))
         }
+
+        /** Whether any of [type] lies where somebody could bring it to [building] from. */
+        fun isThere(building: Building, type: Material): Boolean = inReach(building, type) > 0
+
+        /** Whether the builder still needs some of [type]. */
+        fun isForBuilder(type: Material): Boolean = (ordered[type] ?: 0) > 0
 
         /** As [Goods.free]. */
         fun free(building: Building, type: Material, purpose: Purpose = Purpose.NEED): Int = maxOf(0, inReach(building, type) - spokenFor(building, type, ordered, purpose))
@@ -262,13 +269,15 @@ internal class Goods(private val shared: Shared) {
         /**
          * What others than [building] still need of [type]: all [orders] of the builder, what other huts run short of while a courier brings it, and what was
          * asked for before [building] did. Nobody holds something for longer than [HELD] by asking, or two could wait for each other. Who does not work for a
-         * need leaves all that is asked for to the others, however long, and the minimum stock too: none of them ever waits for him.
+         * need leaves all that is asked for to the others, however long, and the minimum stock too: none of them ever waits for him. What the owner has ordered for
+         * himself waits for all needs, and holds nothing back from them, but it may go below the minimum stock.
          */
         fun spokenFor(building: Building, type: Material, orders: Map<Material, Int>, purpose: Purpose = Purpose.NEED): Int {
             val of = requests.filter { it.item == type.key.key }
-            val asked = if (purpose == Purpose.NEED) of.filter { !it.isForStore }.takeWhile { it.to!!.id != building.id }.filter(::isHeld)
+            val asked = if (purpose == Purpose.NEED) of.filter { it.isNeeded }.takeWhile { it.to!!.id != building.id }.filter(::isHeld)
+            else if (purpose == Purpose.WISH) of.filter { it.isNeeded } + of.filter { it.isWish }.takeWhile { it.to!!.id != building.id }
             else of.filter { it.to!!.id != building.id && (!it.isForStore || purpose == Purpose.SURPLUS) }
-            val kept = if (purpose == Purpose.NEED) 0 else minimum[type] ?: 0
+            val kept = if (purpose == Purpose.NEED || purpose == Purpose.WISH) 0 else minimum[type] ?: 0
             return (orders[type] ?: 0) + shortOf(lacking, building, type) + asked.sumOf { it.count } + kept
         }
     }
@@ -310,7 +319,7 @@ internal class Goods(private val shared: Shared) {
         val shorts by lazy(LazyThreadSafetyMode.NONE) { shortsIn(colony, ::inHut) }
         // Many may ask for tools, and all of them look at the same chests.
         val tools by lazy(LazyThreadSafetyMode.NONE) {
-            shared.colonies.buildingsOf(colony).map { place -> place to toolsIn(place, shared.stores.containersOf(world, place)).map { (chest, tools) -> chest.chest to tools }.filter { (_, tools) -> tools.isNotEmpty() } }
+            shared.colonies.commonBuildingsOf(colony).map { place -> place to toolsIn(place, shared.stores.containersOf(world, place)).map { (chest, tools) -> chest.chest to tools }.filter { (_, tools) -> tools.isNotEmpty() } }
                 .filter { (_, chests) -> chests.isNotEmpty() }
         }
         // Which tools those may use who ask for one of a kind, the fewest first.

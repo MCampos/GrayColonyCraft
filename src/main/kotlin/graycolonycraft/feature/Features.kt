@@ -26,6 +26,7 @@ import graycolonycraft.lumber.LumberFeature
 import graycolonycraft.mine.MineFeature
 import graycolonycraft.move.MoveFeature
 import graycolonycraft.placing.StyleFeature
+import graycolonycraft.postbox.PostboxFeature
 import graycolonycraft.repair.RepairFeature
 import graycolonycraft.request.RequestFeature
 import graycolonycraft.skill.SkillFeature
@@ -42,7 +43,7 @@ internal object Features {
         GrowthFeature, LifeFeature, ShelterFeature, StyleFeature,
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
         RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, HerdFeature, WorkFeature, SkillFeature,
-        HutSignFeature, LandNewsFeature, MoveFeature,
+        HutSignFeature, LandNewsFeature, MoveFeature, PostboxFeature,
     )
 
     var all: List<Feature> = emptyList()

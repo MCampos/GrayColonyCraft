@@ -72,6 +72,9 @@ internal enum class Purpose {
     /** A building, or what somebody needs for his work. */
     NEED,
 
+    /** What the owner has ordered for himself: after all needs, but before the minimum stock, and out of that too. */
+    WISH,
+
     /** The minimum stock: after all needs, and nothing goes below its own number for it. */
     STORE,
 

@@ -20,6 +20,8 @@ import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
 import graycolonycraft.mine.workingLevel
+import graycolonycraft.postbox.hasBrought
+import graycolonycraft.postbox.orderedIn
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.fits
 import graycolonycraft.warehouse.Stop
@@ -120,8 +122,8 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
             val next = errand ?: all.next(this, world)?.also { errand = it; gotOnAt = now() } ?: throw Waits("there is nothing to carry")
             return collect(world, next)
         }
-        // After a start it does not know any more where that was to go, and food may have been forbidden on the way.
-        val now = errand?.takeUnless { shared.goods.isForbidden(it.to, hands.contents.keys) }
+        // After a start it does not know any more where that was to go. Food may have been forbidden on the way, and the owner may have cancelled what he had ordered.
+        val now = errand?.takeUnless { shared.goods.isForbidden(it.to, hands.contents.keys) || it.isLoaded && it.to.isOwnersBox && stillOrdered(it.to).isEmpty() }
             ?: Errand(hut, house ?: hut, mutableMapOf()).also { it.isLoaded = true; it.isLeftover = true; errand = it; forgetsGoal() }
         // It goes to another place when that one is gone or not loaded any more.
         if (goal?.whyNot != null) forgetsGoal()
@@ -138,6 +140,10 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         goal = null
         stops = emptyList()
     }
+
+    /** What of the things in its hands the owner still waits for in his [box]. Nothing when that is gone. */
+    private fun stillOrdered(box: Building): Map<Material, Int> =
+        shared.colonies.orderedIn(box).mapValues { (type, count) -> minOf(count, hands.count(type)) }.filterValues { it > 0 }
 
     private fun finish() {
         errand?.let(all::isOver)
@@ -199,6 +205,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         /** In a Warehouse things lie in order. Everywhere else the first container with room will do. */
         fun placeIn(building: Building): Store? {
             val chests = shared.stores.containersOf(world, building)
+            if (building.isOwnersBox) return stillOrdered(building).keys.let { open -> chests.find { chest -> open.any(chest::hasRoom) } }
             if (building.type != WAREHOUSE) return chests.find(::fits)
             stops = world.stopsFor(chests, hands.contents, hands.tool)
             return stops.firstOrNull()?.chest
@@ -216,6 +223,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
         val stop = stops.firstOrNull()?.takeIf { it.chest.chest == next.chest }
         stops = stops.drop(1)
         val chest = shared.stores.containersOf(world, next.building).find { it.chest == next.chest }?.takeIf(::fits) ?: return
+        if (chest.building.isOwnersBox) return bringOrdered(world, errand, chest)
         swingAt(world, chest.chest)
         // All Warehouses are one store.
         val isGoal = chest.building.id == errand.to.id || chest.building.type == WAREHOUSE && errand.to.type == WAREHOUSE
@@ -232,6 +240,22 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
                 val message = "The courier has brought the ${nameOf(tool.type)} of the ${title(errand.from)} to the ${title(chest.building)}: it is almost broken. Please repair it."
                 owner.sendMessage(text(message, NamedTextColor.YELLOW))
             }
+        }
+        if (hands.isEmpty && hands.tool == null) finish()
+        gotOnAt = now()
+        pause(HANDLE)
+    }
+
+    /** Into the box of the owner comes no more than he waits for, and that is no longer ordered in the same moment. The rest goes to a Warehouse. */
+    private fun bringOrdered(world: World, errand: Errand, chest: Stock) {
+        swingAt(world, chest.chest)
+        for ((type, count) in stillOrdered(chest.building)) {
+            val before = hands.count(type)
+            hands.putInto(chest, type, count)
+            val some = before - hands.count(type)
+            if (some == 0) continue
+            shared.colonies.hasBrought(chest.building, type, some)
+            hasBrought(errand, type, some)
         }
         if (hands.isEmpty && hands.tool == null) finish()
         gotOnAt = now()

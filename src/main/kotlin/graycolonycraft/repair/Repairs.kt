@@ -128,8 +128,8 @@ internal class Repairs(private val shared: Shared) : Running {
         }
     }
 
-    /** One without a core comes from an old database and is free: it would give its blocks away. */
-    private fun canBeMended(building: Building) = building.blueprint?.core != null
+    /** One without a core comes from an old database and is free: it would give its blocks away. A box is there or it is gone. */
+    private fun canBeMended(building: Building) = building.blueprint?.core != null && !building.isOwnersBox
 
     private fun done(look: Look) {
         val building = look.building

@@ -2,6 +2,7 @@ package graycolonycraft.craft
 
 import graycolonycraft.building.Building
 import graycolonycraft.building.Hands
+import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.colony.Colony
 import graycolonycraft.feature.Promise
 import graycolonycraft.feature.Purpose
@@ -103,7 +104,7 @@ internal class Desk(private val shared: Shared, val trade: Trade, private val co
 
     /** Every material that [plan] may ask for and that lies in some chest of the colony. Of the others nothing is free. */
     private fun toCount(world: World, wanted: List<Request>): ArrayDeque<Material> {
-        val there = shared.colonies.buildingsOf(colony).flatMap { shared.stores.containersOf(world, it) }.flatMapTo(HashSet()) { it.contents().keys }
+        val there = shared.colonies.commonBuildingsOf(colony).flatMap { shared.stores.containersOf(world, it) }.flatMapTo(HashSet()) { it.contents().keys }
         val needs = wanted.flatMap(::knownFor).distinct().flatMap { it.needs }
         val behind = needs.filter { it.any.size > 1 }.flatMap { it.any }.mapNotNull { demand.knownFor(colony, it) }.flatMap { it.needs }
         return (needs + behind).flatMap { it.any }.distinct().filterTo(ArrayDeque()) { it in there }

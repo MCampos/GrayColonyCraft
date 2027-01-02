@@ -4,6 +4,7 @@ import graycolonycraft.building.Blueprint
 import graycolonycraft.building.Blueprints
 import graycolonycraft.building.Building
 import graycolonycraft.building.BuildingState
+import graycolonycraft.building.commonBuildingsOf
 import graycolonycraft.building.counted
 import graycolonycraft.colony.Colony
 import graycolonycraft.command.refuse
@@ -36,8 +37,8 @@ internal class Upgrades(private val shared: Shared) : Running {
         return listOf(MenuEntry(picture(Material.ANVIL, "Upgrades", lines)) { player -> shared.open(player, page(colony)) })
     }
 
-    /** The old hut without a core cannot be upgraded. */
-    private fun upgradable(colony: Colony) = shared.colonies.buildingsOf(colony).filter { it.isInUse && builds.coreOf(it) != null }
+    /** The old hut without a core cannot be upgraded, and neither can what is only a box. */
+    private fun upgradable(colony: Colony) = shared.colonies.commonBuildingsOf(colony).filter { it.isInUse && builds.coreOf(it) != null }
 
     private fun page(colony: Colony): ClickMenu {
         val choice = Choice()

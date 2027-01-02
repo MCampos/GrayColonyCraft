@@ -16,6 +16,11 @@ import org.bukkit.inventory.ItemStack
 
 /** The containers of one [building] as they were at the [Survey]. [spare] is what may be fetched there, and [tools] are those that are not in use there. */
 internal class Place(val building: Building, private val chests: List<Stock>, val spare: Map<Material, Int>, val tools: List<ItemStack>) {
+    /** What of each kind still fits beside its like, without an empty slot. */
+    private val gaps by lazy(LazyThreadSafetyMode.NONE) {
+        chests.flatMap { it.slots() }.filterNotNull().filter { it.amount < it.maxStackSize && it.isSimilar(ItemStack.of(it.type)) }.groupBy { it.type }.mapValues { (_, stacks) -> stacks.sumOf { it.maxStackSize - it.amount } }
+    }
+
     private val slots = chests.flatMap { it.emptySlots() }
     val empty = slots.count { it }
     val isAlmostFull = empty * 4 <= slots.size
@@ -26,6 +31,20 @@ internal class Place(val building: Building, private val chests: List<Stock>, va
     fun count(type: Material) = chests.sumOf { it.count(type.key.key) }
 
     fun hasRoom(type: Material) = empty > 0 || type in partlyFull
+
+    /** As much of [things], the first first, as has room here together. */
+    fun fitting(things: Map<Material, Int>): MutableMap<Material, Int> {
+        var left = empty
+        val all = LinkedHashMap<Material, Int>()
+        for ((type, count) in things) {
+            val gap = gaps[type] ?: 0
+            val some = minOf(count, gap + left * type.maxStackSize)
+            if (some <= 0) continue
+            all[type] = some
+            left -= (maxOf(0, some - gap) + type.maxStackSize - 1) / type.maxStackSize
+        }
+        return all
+    }
 
     fun awayFrom(here: Location): Double = chests.first().chest.run { (x - here.x) * (x - here.x) + (z - here.z) * (z - here.z) }
 
@@ -40,6 +59,9 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
 
     /** The Builder's Huts. Together they are one store too. */
     val builders: List<Place>
+
+    /** The boxes of the owner to which something is ordered. Nobody takes anything out of them: they have nothing to spare. The others are not looked at. */
+    val boxes: List<Place>
     val all: List<Place>
 
     /** The places that have some of it to spare, in the order of [all]. */
@@ -51,6 +73,9 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
 
     /** What features ask for. */
     val asked: List<Lack>
+
+    /** What the owner has ordered into his [boxes], as far as nobody else needs it. */
+    val wishes: List<Lack>
 
     /**
      * What a hut runs short of, before its worker lacks it. Less than what it keeps, so it is never carried away again. Then the material for the minimum stock.
@@ -65,13 +90,17 @@ internal class Survey(private val shared: Shared, world: World, colony: Colony, 
         houses = warehouses.mapNotNull(::look)
         huts = tally.huts.mapNotNull(::look)
         builders = shared.colonies.buildingsOf(colony).filter { it.type == Blueprints.BUILDERS_HUT.name && it.isInUse }.mapNotNull(::look)
-        all = houses + huts + builders
+        val ordered = shared.colonies.buildingsOf(colony).filter { it.isOwnersBox && it.isInUse && shared.colonies.ordersIn(it).isNotEmpty() }
+        boxes = ordered.mapNotNull { box -> tally.chestsOf(box).takeIf { it.isNotEmpty() }?.let { Place(box, it, emptyMap(), emptyList()) } }
+        all = houses + huts + builders + boxes
         givers = all.flatMap { place -> place.spare.keys.map { it to place } }.groupBy({ it.first }, { it.second })
         val (first, others) = shared.goods.orders(world, colony).flatten().partition { it.isFirst }
         urgent = first.mapNotNull(::lackOf)
         later = others.mapNotNull(::lackOf)
-        val (forStore, needed) = tally.asked().partition { it.isForStore }
+        val (needed, rest) = tally.asked().partition { it.isNeeded }
+        val (wished, forStore) = rest.partition { it.isWish }
         asked = needed.mapNotNull(::lackOf)
+        wishes = wished.mapNotNull(::lackOf)
         stocks = huts.flatMap { hut -> tally.runsShortOf(hut.building).flatMap { it.entries }.map { (type, count) -> Lack(hut.building, type, count) } } + forStore.mapNotNull(::lackOf)
     }
 

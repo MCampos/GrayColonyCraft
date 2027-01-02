@@ -86,7 +86,7 @@ private class SignPlaces(private val design: Blueprint) {
 
     private fun Cell.beside(side: Side) = this + Cell(side.dx, 0, side.dz)
 
-    private fun isFull(block: String) = block in FULL || block.endsWith("_planks") || block.endsWith("_log")
+    private fun isFull(block: String) = design.isOwnersBox || block in FULL || block.endsWith("_planks") || block.endsWith("_log")
 
     private companion object {
         val FULL = setOf("cobblestone", "stone_bricks", "bricks", "stone")
