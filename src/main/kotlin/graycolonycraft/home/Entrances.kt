@@ -18,6 +18,7 @@ import graycolonycraft.building.putSafely
 import graycolonycraft.building.standsOpen
 import graycolonycraft.building.turnGateway
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.colony.Claim
 import graycolonycraft.colony.ColonyService
 import org.bukkit.Location
 import org.bukkit.Tag
@@ -355,6 +356,13 @@ internal class Entrances(private val plugin: Plugin, private val colonies: Colon
     /** Whether [place] is upstairs, and somebody gets there by ladders that are all there. */
     internal fun climbsTo(place: Location): Boolean = around(place)?.let { it.floor > 0 && it.known.leadsTo(place.world, 0, it.floor) } == true
 
+    /** See [Body.landTo]. */
+    fun landBetween(from: Location, to: Location): Claim? {
+        if (from.world != to.world) return null
+        val land = colonies.at(from.world.key.toString(), from.blockX, from.blockZ)?.claim?.takeIf { it.outer.isNotEmpty() } ?: return null
+        return land.takeIf { it.containsBlock(it.world, to.blockX, to.blockZ) }
+    }
+
     /** Where the way over the land to [place] ends: before the door of the building that it is in, or at its ladder. */
     fun frontOf(place: Location): Location {
         val spot = around(place) ?: return place
@@ -684,6 +692,8 @@ internal class Guided(internal val body: Body, private val entrances: () -> Entr
     }
 
     override fun frontOf(place: Location): Location = entrances()?.frontOf(place) ?: place
+
+    override fun landTo(place: Location): Claim? = location?.let { entrances()?.landBetween(it, place) }
 
     override fun passesTo(place: Location): Boolean = location?.let { entrances()?.passesTo(it, place) } == true
 

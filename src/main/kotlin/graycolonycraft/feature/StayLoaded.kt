@@ -177,7 +177,7 @@ internal class Stays(private val shared: Shared, private val lasts: Int = LASTS)
         const val LOOKS_FOR_LAND = 60
 
         /**
-         * So many chunks at most for one colony. A colony of nine buildings needs about 50. The claim has 121 to 441, and a player has 441 around him at
+         * So many chunks at most for one colony. A colony of nine buildings needs about 50. The claim has 121 to 729, and a player has 441 around him at
          * the usual distance.
          */
         const val MOST = 80

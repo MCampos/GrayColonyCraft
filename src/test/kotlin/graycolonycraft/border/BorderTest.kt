@@ -9,7 +9,9 @@ import graycolonycraft.building.Stores
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.LandChunk
 import graycolonycraft.colony.MemoryStorage
+import graycolonycraft.colony.WonLand
 import graycolonycraft.feature.Running
 import graycolonycraft.feature.Shared
 import graycolonycraft.npc.Population
@@ -330,5 +332,26 @@ class BorderTest {
         assertEquals(shown, answer())
         player.addAttachment(plugin, "graycolonycraft.command.border", false)
         assertEquals("You do not have permission to use /colony border (graycolonycraft.command.border).", answer())
+    }
+
+    /** Two arms to the north of the square with a gap between them, and a chunk that hangs on a corner only. */
+    @Test
+    fun `it follows won land, with posts at the corners that point inwards, and without the edges between`() {
+        val won = setOf(4 to -1, 4 to -2, 6 to -1, 6 to -2, 7 to -1)
+        val id = colony(player.uniqueId).id
+        storage.stored.replaceAll { if (it.id == id) it.copy(won = WonLand(won.map { (x, z) -> LandChunk(x, z) })) else it }
+        begin()
+        player.goTo(88, -5)
+        borders.toggle(player)
+        fun isLand(x: Int, z: Int) = x in 0..175 && z in 0..175 || (x shr 4) to (z shr 4) in won
+        fun isEdge(x: Int, z: Int) = isLand(x, z) && !(isLand(x - 1, z) && isLand(x + 1, z) && isLand(x, z - 1) && isLand(x, z + 1))
+        val line = line().keys
+        assertEquals(emptyList<Pair<Int, Int>>(), line.filter { (x, z) -> !isEdge(x, z) })
+        val near = (88 - 33..88 + 33).flatMap { x -> (-5 - 33..-5 + 33).map { z -> x to z } }
+        assertEquals(emptyList<Pair<Int, Int>>(), near.filter { (x, z) -> isEdge(x, z) && (x to z) !in line })
+        val posts = bars().filter { it.isPost() }.map { it.location.blockX to it.location.blockZ }.sortedWith(compareBy({ it.second }, { it.first }))
+        // At the heads of the arms, where the shorter one begins, where they stand on the square, and where the border of that goes on.
+        val corners = listOf(64 to -32, 79 to -32, 96 to -32, 111 to -32, 111 to -16, 127 to -16, 64 to 0, 79 to 0, 96 to 0, 127 to 0)
+        assertEquals(corners.map { (x, z) -> x to if (x to z == 111 to -16) -16 else z }.sortedWith(compareBy({ it.second }, { it.first })), posts)
     }
 }

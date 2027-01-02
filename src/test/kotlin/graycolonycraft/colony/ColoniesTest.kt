@@ -75,10 +75,10 @@ open class MemoryStorage(vararg colonies: Colony) : ColonyStorage {
         late()
         if (it == null) stored.replaceAll { old -> if (old.id == colony.id) old.copy(name = colony.name) else old }
     }
-    override fun grow(colony: UUID, hall: Int): Int {
+    override fun grow(colony: UUID, hall: Int, towers: Collection<TowerLand>): Colony {
         late()
         val now = stored.single { it.id == colony }
-        return Colonies(stored).levelFor(now, hall).also { level -> stored.replaceAll { if (it.id == colony) it.copy(level = level) else it } }
+        return Colonies(stored).grown(now, hall, towers).also { larger -> stored.replaceAll { if (it.id == colony) larger else it } }
     }
     override fun restyle(colony: UUID, style: String) = late().run { stored.replaceAll { if (it.id == colony) it.copy(style = style) else it } }
     val deadNames = ConcurrentHashMap<UUID, Set<String>>()

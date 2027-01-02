@@ -1,5 +1,8 @@
 package graycolonycraft.building
 
+import graycolonycraft.colony.Claim
+import graycolonycraft.colony.LandChunk
+import graycolonycraft.colony.WonLand
 import graycolonycraft.feature.Arrival
 import graycolonycraft.feature.Way
 import org.bukkit.Location
@@ -10,6 +13,8 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.mockbukkit.mockbukkit.MockBukkit
 import org.mockbukkit.mockbukkit.ServerMock
 import org.mockbukkit.mockbukkit.world.WorldMock
@@ -223,5 +228,29 @@ class TripTest {
         repeat(3) { assertTrue(trip.goesOn(body, body.at, 2)) }
         assertFalse(trip.goesOn(body, body.at, 2))
         assertEquals(List(3) { place(20, 0) }, body.walks)
+    }
+
+    /** The land has two arms to the south with a gap between them, 48 blocks wide. */
+    @ParameterizedTest
+    @ValueSource(ints = [1, 2])
+    fun `it goes around a gap in the land, not through it`(wide: Int) {
+        val east = 2 + wide
+        val land = Claim(world.key.toString(), 3, -3, 2, WonLand(listOf(1, east).flatMap { x -> (0..1).map { LandChunk(x, it) } }))
+        for (x in -5..18) for (z in -7..5) world.loadChunk(x, z)
+        val inLand = object : Body by body {
+            override fun landTo(place: Location) = land
+        }
+        val goal = place(16 * east + 8, 24)
+        body.at = place(24, 24)
+        val way = Way(goal)
+        var ticks = 0
+        do {
+            server.scheduler.performOneTick()
+            body.tick()
+            assertTrue(land.containsBlock(land.world, body.at.blockX, body.at.blockZ), "${body.at} after $ticks")
+            val now = if (++ticks % 2 == 0) way.look(inLand, 2) else Arrival.ON_THE_WAY
+        } while (now == Arrival.ON_THE_WAY && ticks < 3000)
+        assertTrue(body.at.distance(goal) < 1, "${body.at}")
+        assertEquals(emptyList<Location>(), body.puts)
     }
 }

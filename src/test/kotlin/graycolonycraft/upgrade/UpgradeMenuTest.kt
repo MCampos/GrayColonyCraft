@@ -190,4 +190,28 @@ class UpgradeMenuTest : UpgradeTest() {
         open()
         assertEquals(3, items().count { it != null })
     }
+
+    /** With this Town Hall the land of the colony ends at x 271. */
+    @Test
+    fun `the page says how much land a higher Guard Tower wins`() {
+        begin(hall = 5, hut = 5)
+        fun added(x: Int, level: Int): String {
+            val tower = Building(UUID.randomUUID(), depot.colony, "guard_tower", level, depot.corner.copy(x = x), Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH)
+            var stored = false
+            colonies.add(tower) { stored = true }
+            waitUntil { stored }
+            open()
+            val words = words("Guard Tower")
+            player.closeInventory()
+            colonies.remove(tower) {}
+            tick(5)
+            return words
+        }
+        val land = Regex("When it is finished, it adds (\\d+) squares of 16 x 16 blocks to the land of your colony\\.")
+        // It reaches one chunk at levels 1 and 2, and two at level 3.
+        val three = added(268, 2).let { words -> land.find(words)?.groupValues?.get(1)?.toInt() ?: error(words) }
+        assertTrue(three in 7..8, "$three")
+        assertTrue("It adds no land to your colony here." in added(268, 1))
+        assertTrue("It adds no land to your colony here." in added(100, 2))
+    }
 }

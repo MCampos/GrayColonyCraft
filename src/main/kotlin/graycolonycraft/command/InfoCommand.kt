@@ -27,8 +27,13 @@ internal fun ColonyService.whyNone(player: Player): String = all().find { friend
 
 private const val NO_TOWN_HALL = "Town Hall: none yet. Craft one from a lectern with eight planks around it, and use it in your claim."
 
-/** As in "176 x 176 blocks". */
-internal val Claim.size: String get() = "$blocks x $blocks blocks"
+/** As in "176 x 176 blocks", and what towers have won around that. */
+internal val Claim.size: String get() = squareSize + outer.size.let { if (it == 0) "" else " and ${squares(it)} around it" }
+
+private val Claim.squareSize get() = "$blocks x $blocks blocks"
+
+/** So many chunks, as in "5 squares of 16 x 16 blocks". */
+internal fun squares(chunks: Int) = "${if (chunks == 1) "1 square" else "$chunks squares"} of 16 x 16 blocks"
 
 internal class InfoCommand(
     private val colonies: ColonyService,
@@ -63,7 +68,7 @@ internal class InfoCommand(
         return colony.claim.size + when {
             other != null -> ". It cannot grow: the land of the colony \"${other.name}\" is in the way"
             next !in Claim.LEVELS -> ""
-            else -> ". With the Town Hall at level $next: ${colony.claimAt(next).size}"
+            else -> ". With the Town Hall at level $next: ${colony.claimAt(next).squareSize}"
         }
     }
 
