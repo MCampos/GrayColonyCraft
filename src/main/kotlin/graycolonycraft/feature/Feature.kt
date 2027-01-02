@@ -80,8 +80,8 @@ internal interface Running {
     /** Pictures for one [building] alone: what the owner can see and change there. The pages of the Town Hall show the same ones. */
     fun menuOf(building: Building): List<MenuEntry> = emptyList()
 
-    /** The same for the page that this [viewer] sees, when something on it is about himself. */
-    fun menuOf(building: Building, viewer: Player): List<MenuEntry> = menuOf(building)
+    /** What comes after [menuOf] on the page that this [viewer] sees, and is about himself. */
+    fun menuFor(building: Building, viewer: Player): List<MenuEntry> = emptyList()
 
     /** What [who] does just now. Null: it does not work in this feature. */
     fun workOf(who: Colonist): WorkNow? = null

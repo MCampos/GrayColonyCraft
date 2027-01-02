@@ -58,7 +58,7 @@ internal class FriendsOf(private val shared: Shared) : Running, Listener {
                 return@give server.getPlayer(by.uniqueId)?.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be saved, so nothing has changed for $name.") ?: Unit
             }
             shared.plugin.logger.info("$name ($id) is ${rank.id} in the colony ${colony.id} now, by ${by.name}")
-            val words = if (rank == Rank.NEUTRAL) "$name has no rank in \"${colony.name}\" any more." else "$name is now ${inWords(rank)} of \"${colony.name}\"."
+            val words = if (rank == Rank.NEUTRAL) "$name has no rank in \"${colony.name}\" any more." else "$name is now ${inWords(rank)} ${if (rank == Rank.HOSTILE) "to" else "of"} \"${colony.name}\"."
             // The owner hears of it too when an officer has done it.
             for (reader in setOf(by.uniqueId, colony.owner)) server.getPlayer(reader)?.sendMessage(text(words, NamedTextColor.GREEN))
             server.getPlayer(id)?.let(::tell)

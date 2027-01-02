@@ -45,7 +45,7 @@ private class StylePage(private val shared: Shared) : Running {
     }
 
     /** On the page of a Builder's Hut: whether the [viewer] sees what is still to be built. */
-    override fun menuOf(building: Building, viewer: Player): List<MenuEntry> {
+    override fun menuFor(building: Building, viewer: Player): List<MenuEntry> {
         if (building.type != Blueprints.BUILDERS_HUT.name || building.replaces != null) return emptyList()
         val isOn = colonies.seesOutlines(viewer.uniqueId)
         val lines = "Near your unfinished buildings you see the blocks that are still to come.".inLines() +

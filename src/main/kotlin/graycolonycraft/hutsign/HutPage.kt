@@ -55,7 +55,7 @@ internal class HutPage(private val shared: Shared) {
         val rows = listOf(
             listOf(summary(building, matters.size, paused)) + people.take(ROW - 1),
             if (matters.size <= ROW) matters else matters.take(ROW - 1) + MenuEntry(picture(Material.PAPER, "and ${matters.size - ROW + 1} more", emptyList())),
-            shared.running.flatMap { it.menuOf(building, player) }.take(ROW),
+            shared.running.flatMap { it.menuOf(building) + it.menuFor(building, player) }.take(ROW),
         ).filter { it.isNotEmpty() }
         val top = rows.flatMapIndexed { row, entries -> entries.mapIndexed { i, entry -> row * ROW + i to entry } }
         return (top + news(colony, building).mapIndexed { i, entry -> rows.size * ROW + i to entry }).toMap()

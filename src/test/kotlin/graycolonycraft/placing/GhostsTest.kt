@@ -233,7 +233,7 @@ class GhostsTest : HallTest() {
         order()
         val running = GrayColonyCraftPlugin::class.java.getDeclaredField("running").apply { isAccessible = true }.get(plugin) as List<*>
         val other = newPlayer("Other")
-        fun entryFor(viewer: Player) = running.filterIsInstance<Running>().flatMap { it.menuOf(hutRow(), viewer) }
+        fun entryFor(viewer: Player) = running.filterIsInstance<Running>().flatMap { it.menuFor(hutRow(), viewer) }
             .single { "Outline of unfinished buildings" in PlainTextComponentSerializer.plainText().serialize(it.picture.itemMeta.itemName()) }
         entryFor(other).click!!(other)
         assertEquals(listOf(true, false), listOf(player, other).map { colonies.seesOutlines(it.uniqueId) })
