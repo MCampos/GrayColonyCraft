@@ -47,6 +47,7 @@ import graycolonycraft.storage.SqliteColonyStorage
 import graycolonycraft.worlddata.Journal
 import graycolonycraft.worlddata.Journals
 import graycolonycraft.worlddata.WorldCopies
+import graycolonycraft.worlddata.isOnDisk
 import org.bukkit.World
 import org.bukkit.entity.LivingEntity
 import org.bukkit.plugin.IllegalPluginAccessException
@@ -161,7 +162,10 @@ open class GrayColonyCraftPlugin : JavaPlugin() {
         builds?.close()
         builds = null
         // After all who carry something.
-        Journal.endAll { world -> copies?.saveAll(world) ?: world.save(true) }
+        Journal.endAll { world ->
+            copies?.saveAll(world) ?: world.save(true)
+            colonies?.isOnDisk(world)
+        }
         population?.close()
         population = null
         colonies?.close()
