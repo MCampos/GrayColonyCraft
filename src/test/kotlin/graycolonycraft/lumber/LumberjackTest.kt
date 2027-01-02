@@ -30,6 +30,8 @@ import org.bukkit.NamespacedKey
 import org.bukkit.TreeType
 import org.bukkit.block.Block
 import org.bukkit.block.Chest
+import org.bukkit.block.BlockFace
+import org.bukkit.block.data.Directional
 import org.bukkit.block.data.Orientable
 import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.Item
@@ -785,7 +787,12 @@ internal class LumberjackTest {
     }
 
     private fun nested(type: Material = Material.BEE_NEST): Pair<List<Block>, Block> =
-        world.growTree(12, 3) to world.getBlockAt(13, GROUND + 2, 3).also { it.type = type }
+        world.growTree(12, 3) to world.getBlockAt(13, GROUND + 2, 3).also { it.type = type }.also { face(it, BlockFace.SOUTH) }
+
+    private fun face(nest: Block, to: BlockFace) {
+        // A new one: the mock gives out its own, not a copy.
+        nest.blockData = (nest.type.createBlockData() as Directional).apply { facing = to }
+    }
 
     @Test
     fun `a tree with a bee nest is felled when the owner wants it, the nest first, and the nest is lost`() {
@@ -850,6 +857,29 @@ internal class LumberjackTest {
             assertEquals(0, broken_.size)
             assertEquals(type, nest.type)
         }
+    }
+
+    @Test
+    fun `a nest that faces another way than those that grow is somebody's`() {
+        begin()
+        cutNests()
+        val (_, nest) = nested()
+        face(nest, BlockFace.WEST)
+        until("it has looked everywhere") { "something attached that somebody may have built" in state }
+        assertEquals(0, broken_.size)
+        assertEquals(0, freed.size)
+    }
+
+    @Test
+    fun `a nest that somebody puts into its place at the last moment stays with its bees, and so does the tree`() {
+        begin()
+        cutNests()
+        val (logs, nest) = nested()
+        onBreak = { if (it.block == nest) face(nest, BlockFace.EAST) }
+        until("it has given up") { "in a protected place" in state || "something attached" in state }
+        assertEquals(Material.BEE_NEST, nest.type)
+        assertEquals(0, freed.size)
+        assertEquals(logs.size, logs.standing().size)
     }
 
     @Test

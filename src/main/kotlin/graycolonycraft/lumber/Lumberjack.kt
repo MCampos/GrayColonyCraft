@@ -184,9 +184,10 @@ internal class Lumberjack(
         if (!cutsNests) return true
         val nest = load.left.asSequence().map(world::blockAt).filter { it.type == load.kind.log }.flatMap { log -> level.map(log::beside) }.find(::isGrownNest) ?: return true
         if (!breaks(nest)) return false
+        val before = nest.blockData
         val event = BlockBreakEvent(nest, owner).apply { isDropItems = false }
         if (!goesOnAfter { plugin.server.pluginManager.callEvent(event) }) return false
-        val why = if (event.isCancelled || belongs(nest) != null) PROTECTED else if (nest.type != Material.BEE_NEST) return false else {
+        val why = if (event.isCancelled || nest.blockData != before || belongs(nest) != null) PROTECTED else {
             var areOut = false
             if (!goesOnAfter { areOut = bees(nest) }) return false
             if (areOut) null else SHUT_NEST

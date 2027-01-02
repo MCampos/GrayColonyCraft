@@ -7,6 +7,8 @@ import org.bukkit.Tag
 import org.bukkit.World
 import org.bukkit.block.Beehive
 import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
+import org.bukkit.block.data.Directional
 import org.bukkit.block.data.type.Leaves
 import org.bukkit.entity.Hanging
 import org.bukkit.persistence.PersistentDataType
@@ -147,9 +149,11 @@ internal fun judge(start: Block, cutsNests: Boolean = false, belongs: (Block) ->
     if (!limbs.isKnown || grove.isTooLarge) return stays(TOO_LARGE)
     val floor = trunk.floor
     val trees = limbs.beside.flatMapTo(HashSet()) { grove.limbsOf(it).logs }
-    val (nests, others) = limbs.around.filter { it !in trees }.partition { cutsNests && it.type == Material.BEE_NEST }
+    val (nests, others) = limbs.around.filter { it !in trees }.partition { cutsNests && isGrownNest(it) }
     nests.firstNotNullOfOrNull(belongs)?.let { return stays(it) }
-    others.find { isForeign(it, floor) }?.let { return stays("${it.type.key.key} touches it") }
+    others.find { isForeign(it, floor) }?.let {
+        return stays(if (cutsNests && it.type == Material.BEE_NEST) "somebody has put a nest there" else "${it.type.key.key} touches it")
+    }
     if (!trunk.isWhole) return stays(NO_TRUNK)
     if (!trunk.isAllThatStandsOf(logs)) return stays("it stands on the ground in more than one place")
     if (!kind.lie && !logs.all(Block::isUpright)) return stays("a log lies")
@@ -187,8 +191,12 @@ internal fun inPlainWords(why: String): Pair<String, String> = when {
 internal fun isTouched(log: Block, kind: TreeKind, floor: Int, cutsNests: Boolean = false): Boolean =
     touching.map(log::beside).filterNot { cutsNests && isGrownNest(it) }.any { it.type != kind.log && (TreeKind.of(it.type) == null || it in PlacedLogs) && isForeign(it, floor) }
 
-/** Whether [block] is a bee nest that nobody has put there. A beehive is never one. */
-internal fun isGrownNest(block: Block) = block.type == Material.BEE_NEST && block !in PlacedLogs
+/**
+ * Whether [block] is a bee nest that nobody has put there. A beehive is never one. The nest of a tree that grows always faces south (net.minecraft
+ * BeehiveDecorator), so one that faces another way is somebody's, also when it is from before [PlacedLogs] has known of nests.
+ */
+internal fun isGrownNest(block: Block) =
+    block.type == Material.BEE_NEST && (block.blockData as? Directional)?.facing == BlockFace.SOUTH && block !in PlacedLogs
 
 /**
  * Lets the bees out of the nest or hive at [block], and they are angry at nobody. False: some cannot get out, for example because something is right
