@@ -734,6 +734,9 @@ internal abstract class Labourer(protected val at: Workshop) {
     private fun isStillGood(world: World, place: Location) =
         inside?.let { at.entrances!!.isStillGood(world, positionOf(place), it) } ?: world.canStandAt(positionOf(place))
 
+    /** Whether it is on its way to something in its own building, or there. */
+    protected val worksInside: Boolean get() = inside?.id == at.building.id
+
     /** At the next look it chooses a place outside. */
     private fun fromOutside(): Boolean {
         at.entrances!!.hasFailed(inside!!)

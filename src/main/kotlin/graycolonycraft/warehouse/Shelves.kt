@@ -105,6 +105,6 @@ internal fun World.stopsFor(containers: List<Stock>, goods: Map<Material, Int>, 
         left[type] = left.getValue(type) - some
     }
     if (tool != null) placeFor(tool.type)?.let { shelf -> toolAt = shelf.halves[shelf.fill(tool.type)] }
-    // In the order in which the containers stand, and not to and fro.
-    return shelves.flatMap { it.halves }.filter { it in stops || it === toolAt }.map { Stop(it, stops[it].orEmpty(), it === toolAt) }
+    // In the order in which the containers stand, one floor after the other, and not to and fro.
+    return shelves.flatMap { it.halves }.filter { it in stops || it === toolAt }.sortedBy { it.chest.y }.map { Stop(it, stops[it].orEmpty(), it === toolAt) }
 }

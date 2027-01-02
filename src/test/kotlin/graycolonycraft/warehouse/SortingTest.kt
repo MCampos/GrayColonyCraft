@@ -41,8 +41,8 @@ internal class SortingTest {
     @AfterEach
     fun stop() = MockBukkit.unmock()
 
-    private fun stock(x: Int, data: String): Stock {
-        val place = BlockPosition(world.key.toString(), x, 70, 4)
+    private fun stock(x: Int, data: String, y: Int = 70): Stock {
+        val place = BlockPosition(world.key.toString(), x, y, 4)
         world.blockAt(place).type = Material.CHEST
         world.blockAt(place).blockData = server.createBlockData("minecraft:$data")
         val house = Building(UUID.randomUUID(), UUID.randomUUID(), WAREHOUSE, 3, place, Look.SOUTH, BuildingState.FINISHED, Instant.EPOCH)
@@ -80,6 +80,14 @@ internal class SortingTest {
         // Half of one that has lost the other half, beside a chest of a player that is not in the list.
         assertEquals(listOf(listOf(one[0])), world.asChests(listOf(one[0])))
         assertEquals(listOf(listOf(one[0]), listOf(two[1])), world.asChests(listOf(one[0], two[1])))
+    }
+
+    @Test
+    fun `who has things for several chests goes from floor to floor only once`() {
+        val chests = listOf(0 to 70, 1 to 74, 2 to 70, 3 to 78, 4 to 74).map { (x, y) -> stock(x, "chest[facing=south,type=single]", y) }
+        val types = listOf(Material.OAK_LOG, Material.COBBLESTONE, Material.BREAD, Material.STRING, Material.EGG)
+        chests.zip(types).forEach { (chest, type) -> chest.fill(of(type)) }
+        assertEquals(listOf(0, 2, 1, 4, 3), world.stopsFor(chests, types.associateWith { 3 }, null).map { it.chest.chest.x })
     }
 
     @Test

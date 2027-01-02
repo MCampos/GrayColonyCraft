@@ -420,11 +420,13 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
     }
 
     override fun canWalkToChest(world: World): Boolean {
+        // The chest may be upstairs in the tower itself.
+        if (worksInside) return true
         val body = at.personOf()?.body ?: return true
         return tower()?.let { leavesTower(world, it, body) } ?: true
     }
 
-    /** It is called away, or cannot go on: nobody finds the way down a ladder, so it is put behind the door, and that is open. */
+    /** It is called away, or cannot go on: it climbs down when it is sent somewhere. Where it cannot, it is put behind the door, and that is open. */
     override fun waits(why: Waits): Boolean {
         val told = super.waits(why)
         way = null
@@ -433,6 +435,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         val body = at.personOf()?.body
         val here = body?.location ?: return told
         val tower = tower()?.takeIf { it.isInside(here) && it.house.isLoaded(here.world) } ?: return told
+        if (body.climbsTo(here)) return told
         if (tower.isUp(here)) tower.house.behindDoor(here.world)?.let { body.putSafely(it, orNear = true) }
         shared.doors.open(tower.house, here.world, body)
         return told

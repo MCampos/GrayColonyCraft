@@ -113,7 +113,7 @@ internal class Night(val body: Body, val house: House, val bed: BedPlace, privat
 
     private fun wayTo(place: Location, goal: Goal): Way {
         way?.takeIf { it.place == place }?.let { return it }
-        if (goal == Goal.BED && house.isUpstairs(bed)) body.putSafely(place)
+        if (goal == Goal.BED && house.isUpstairs(bed) && !body.climbsTo(place)) body.putSafely(place)
         // From the door on it is a few steps, and the door is open meanwhile.
         return Way(place, hurried = goal != Goal.DOOR).also { way = it }
     }
@@ -134,7 +134,7 @@ internal class Night(val body: Body, val house: House, val bed: BedPlace, privat
     }
 
     /**
-     * It is morning, or it does not live here any more. It stands beside its bed, or behind the door when the bed is upstairs, and can get out.
+     * It is morning, or it does not live here any more. It stands beside its bed, or behind the door when the bed is upstairs and no ladder leads there, and can get out.
      * When it [stays] inside, for the rain for one, the door is not opened.
      */
     fun end(stays: Boolean = false) {
@@ -146,7 +146,11 @@ internal class Night(val body: Body, val house: House, val bed: BedPlace, privat
         if (!house.isLoaded(world)) return
         if (lay) {
             house.clearMark(world, bed)
-            (if (house.isUpstairs(bed)) house.behindDoor(world) else house.beside(world, bed))?.let { body.putSafely(it, orNear = true) }
+            val beside = house.beside(world, bed)
+            val climbs = house.isUpstairs(bed) && beside != null && body.climbsTo(beside)
+            (if (house.isUpstairs(bed) && !climbs) house.behindDoor(world) else beside)?.let { body.putSafely(it, orNear = true) }
+            // The door opens when it has come down.
+            if (climbs) return doors.forget(body)
         }
         if (stays) doors.forget(body) else if (house.holds(here)) doors.open(house, world, body)
     }

@@ -47,6 +47,9 @@ interface Body {
     /** Where the way over the land to [place] ends: before the door, when it is behind one that somebody has to open. */
     fun frontOf(place: Location): Location = place
 
+    /** Whether it gets to [place] upstairs by a ladder. */
+    fun climbsTo(place: Location): Boolean = false
+
     /** Whether it flees. Then it walks through water at once, and not only after a walk that has failed. */
     fun flees(yes: Boolean) = Unit
 
