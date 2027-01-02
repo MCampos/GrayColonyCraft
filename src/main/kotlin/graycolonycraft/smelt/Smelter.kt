@@ -8,6 +8,7 @@ import graycolonycraft.craft.Desk
 import graycolonycraft.craft.Task
 import graycolonycraft.craft.many
 import graycolonycraft.feature.LOOK_TICKS
+import graycolonycraft.feature.Purpose
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
@@ -34,6 +35,9 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
     private val without = mutableSetOf<Material>()
 
     private var lackedAt: Int? = null
+
+    /** What it had no fuel for was only for the minimum stock, which asks for none. */
+    private var isForStore = false
     private var askedAt: Int? = null
     private var toldAt: Int? = null
 
@@ -41,7 +45,7 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
     private var stuck: Pair<Waits, Int>? = null
 
     /** It had something to smelt a moment ago, and nothing to burn that is not for the cook. */
-    val lacksFuel: Boolean get() = lackedAt?.let { now - it < LACKS_FOR } == true && !lastCoal.isForCook(now)
+    val lacksFuel: Boolean get() = !isForStore && lackedAt?.let { now - it < LACKS_FOR } == true && !lastCoal.isForCook(now)
 
     private fun seeCook() {
         askedAt = now
@@ -109,8 +113,10 @@ internal class Smelter(at: Workshop, private val shared: Shared, private val des
             if (inUse.isNotEmpty()) burns()
             task.isOver = true
             lackedAt = now
+            isForStore = task.purpose != Purpose.NEED
             isStuck(
                 if (lastCoal.isForCook(now)) Waits("the last coal is left for the cook", ticks = AGAIN, brief = "no coal to spare")
+                else if (isForStore) Waits("there is no coal to spare for what is kept in store", ticks = AGAIN, brief = "no coal to spare")
                 else Waits("there is nothing to burn", told = true, ticks = AGAIN, advice = ". Coal or charcoal will do", brief = "nothing to burn", todo = "Put coal into $house"),
             )
         }

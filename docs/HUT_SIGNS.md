@@ -26,4 +26,11 @@ Nobody works there, and it has a sign all the same: how many slots are used and 
   once for a whole load, and moves nothing that lies there.
 - `Sorting` lays everything out anew in one tick. It counts before and after, and puts everything back when that is not the same.
 
+The button "Keep in store" opens `StockPage`, one list for the whole colony. `Minimum` compares it with what lies in all Warehouses together:
+
+- What is lacking stands last in `Wanted`, as a `Request` with `isForStore`. It calls nobody and turns no sign red.
+- `Purpose` says how much somebody leaves to others. `NEED` may take what is kept in store, `STORE` never takes one kind below its number to make another,
+  and `SURPLUS` only gets what nobody wants: `Goods.over` says how much that is, and `Goods.toUseUp` with `SURPLUS` gives it.
+- No courier is sent for it. What is made lies over in its hut, and comes to a Warehouse as everything that is over does.
+
 Nobody may remember in which slot of a Warehouse something lies, nor rely on the chest in which he has seen it: look again on arrival.

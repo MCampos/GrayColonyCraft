@@ -11,6 +11,7 @@ import graycolonycraft.building.placeWith
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.farm.Crop
 import graycolonycraft.feature.Labourer
+import graycolonycraft.feature.Purpose
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
@@ -22,6 +23,7 @@ import graycolonycraft.food.contentsOf
 import graycolonycraft.food.foodIn
 import graycolonycraft.food.item
 import graycolonycraft.skill.Act
+import graycolonycraft.warehouse.WAREHOUSE
 import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.World
@@ -52,11 +54,16 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         val raw: Material? = null,
         /** How many of [product] come of it that are in no oven yet. */
         val makes: Int = 0,
+        /** The colonists have enough, and this is for the minimum stock. */
+        val isForStore: Boolean = false,
         val ends: (Rules) -> Unit,
     ) {
         /** Of two cooks who plan the same the one who began first goes on. */
         val turn = ++turns
     }
+
+    /** Of a meal that the minimum stock lacks: so many that lie [here] may go there, and so many are [lacking] in all Cookhouses. */
+    private class Share(val here: Int, val lacking: Int)
 
     private var errand: Errand? = null
 
@@ -69,6 +76,12 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         val now = errand ?: return hands.contents.filterKeys { it in Dish.products }
         return if (now.product != null && now.makes > 0 && now.turn < turn) mapOf(now.product to now.makes) else emptyMap()
     }
+
+    /** Of what the minimum stock lacks: so many stay in this hut for the colonists, as it was at the last look. Of all else everything does. */
+    private var stays: Map<Material, Int> = emptyMap()
+
+    /** How many of [type], a meal, stay here. */
+    fun keeps(type: Material): Int = stays[type]?.takeIf { type in shared.minimum.of(at.colony) } ?: Int.MAX_VALUE
 
     override var doing = "the cook checks the kitchen"
         private set
@@ -84,7 +97,9 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         workedAt = at.plugin.server.currentTick
         errand?.let { return run(world, design, it) { Rules(world, design, own, it.turn) } }
         if (!hands.isEmpty) return putAway(world, own)
-        errand = next(world, design, own, Rules(world, design, own))
+        val rules = Rules(world, design, own)
+        stays = rules.forStore.filterValues { it.here > 0 }.mapValues { (type, share) -> own.sumOf { it.count(type.item) } - share.here }
+        errand = next(world, design, own, rules)
     }
 
     /**
@@ -111,6 +126,34 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
             .flatMap { oven -> listOfNotNull(oven.raw?.let { Dish.ofRaw.getValue(it.type).product to it.amount }, oven.done?.let { it.type to it.amount }) }
             .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
 
+        /**
+         * What the minimum stock lacks of the meals. The colonists come first: only what is over when they have enough for [DAYS] days goes to the Warehouse. Of
+         * several Cookhouses the oldest gives first.
+         */
+        val forStore: Map<Material, Share> by lazy(LazyThreadSafetyMode.NONE) {
+            if (shared.minimum.of(at.colony).keys.none { it in Dish.products }) return@lazy emptyMap()
+            val isOnItsWay = shared.goods.onTheWay(at.colony).filter { it.to.type == WAREHOUSE }
+            val older = at.colonies.buildingsOf(at.colony).filter { it.type == COOKHOUSE }.takeWhile { it.id != at.building.id }.map { contentsOf(at.stores.containersOf(world, it)) }
+            var over = meals - DAYS * aDay
+            shared.minimum.requests(world, at.colony).mapNotNull { request ->
+                val type = Dish.products.find { it.item == request.item } ?: return@mapNotNull null
+                val wanted = request.count - isOnItsWay.sumOf { it.things[type] ?: 0 }
+                if (wanted <= 0) return@mapNotNull null
+                val here = own.sumOf { it.count(type.item) }
+                // What the owner keeps for himself is no meal: all of it may go.
+                val worth = if (type.item in kept) 0.0 else FOODS.getValue(type).points * PER_POINT
+                val all = here + (elsewhere[type] ?: 0) + (cooking[type] ?: 0)
+                val share = minOf(wanted, all, if (worth == 0.0) all else maxOf(0, (over / worth).toInt()))
+                over -= share * worth
+                type to Share((share - older.sumOf { it[type] ?: 0 }).coerceIn(0, here), wanted - share)
+            }.toMap()
+        }
+
+        private val tally by lazy(LazyThreadSafetyMode.NONE) { shared.goods.Tally(world, at.colony) }
+
+        /** How much of [type] may become something for the minimum stock. */
+        fun mayUseForStore(type: Material): Int = tally.free(at.building, type, Purpose.STORE)
+
         /** While a farm waits for seed, potatoes, carrots and beetroot seed are for sowing. */
         private val seeds = Crop.entries.map { it.seed }.toSet()
             .takeIf { shared.running.any { feature -> feature.requests(at.colony).any { it.item == Material.WHEAT_SEEDS.item } } }.orEmpty()
@@ -120,20 +163,23 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         fun mayMake(product: Material, from: Collection<Material>) = product.item !in kept && from.all(::mayUse)
 
         /** Whether more of [product] is to be made. What lies in an oven already is cooked in any case. */
-        fun wants(product: Material) = !areEnough && own.any { it.hasRoom(product) } &&
+        fun wants(product: Material) = !areEnough && isRoomFor(product)
+
+        fun isRoomFor(product: Material) = own.any { it.hasRoom(product) } &&
             (product.maxStackSize > 1 || own.sumOf { it.count(product.item) } < SOUPS)
 
         /** How much of the fuel [type] nobody else needs, when there are so many in [all]. */
         fun spareOf(type: Material, all: Int): Int = if (type in FIRE) all else all - WOOD - neededToBuild(type)
 
         fun isStillRight(errand: Errand, all: Store): Boolean = isStillWanted(errand) &&
+            (!errand.isForStore || errand.takes.all { (type, count) -> count <= hands.count(type) || mayUseForStore(type) >= count - hands.count(type) }) &&
             errand.fuel.let { it == null || spareOf(it, all.count(it.item) + hands.count(it)) >= errand.takes.getValue(it) }
 
         /** Without the fuel: a courier who brings it may have it in his hands. */
         fun isStillWanted(errand: Errand): Boolean {
             val product = errand.product ?: return true
             val from = errand.takes.keys - setOfNotNull(errand.fuel) + setOfNotNull(errand.raw)
-            return mayMake(product, from) && (errand.raw != null || wants(product))
+            return mayMake(product, from) && (errand.raw != null || if (errand.isForStore) isRoomFor(product) && forStore[product].let { it != null && it.lacking > 0 } else wants(product))
         }
     }
 
@@ -200,7 +246,10 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
                 ovenAt(world, oven.place)?.takeIf { it.raw?.type == raw.type }?.let { addFuel(it, fuel) }
             }
         }
-        if (rules.areEnough) throw Waits("there are enough meals for $DAYS days", ticks = AGAIN)
+        if (rules.areEnough) {
+            if (ovens.none { it.isIts && it.raw != null && it.burns }) forStore(world, design, ovens.find { it.isFree }, rules)?.let { return it }
+            throw Waits("there are enough meals for $DAYS days", ticks = AGAIN)
+        }
 
         fun foodOf(kind: Kind) = listOf(there, cooking, rules.elsewhere).sumOf { all -> foodIn(all.filterKeys { kind in FOODS[it]?.kinds.orEmpty() }, kept) }
         val least = Kind.entries.associateWith(::foodOf)
@@ -234,11 +283,31 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
         )
     }
 
+    /** The first meal that the minimum stock lacks and that can be made without taking something else below its number. */
+    private fun forStore(world: World, design: Blueprint, free: Oven?, rules: Rules): Errand? {
+        for ((product, share) in rules.forStore) {
+            val dish = Dish.entries.first { it.product == product }
+            if (share.lacking <= 0 || !rules.isRoomFor(product) || dish.inOven && free == null) continue
+            val takes = dish.needs.map { need -> need to (need.options.filter(rules::mayUse).maxByOrNull(rules::mayUseForStore) ?: return@map null) }
+            if (null in takes) continue
+            val sets = takes.filterNotNull().minOf { (need, type) -> rules.mayUseForStore(type) / need.many }
+            val times = minOf(sets, ceil(share.lacking / dish.makes.toDouble()).toInt(), if (product.maxStackSize == 1) FEW else MANY)
+            val things = takes.filterNotNull().associate { (need, type) -> type to need.many * times }
+            if (times <= 0 || !rules.mayMake(product, things.keys)) continue
+            if (!dish.inOven) return make(design, dish, times, things, isForStore = true)
+            // Only coal: without any to spare it does not ask for some, as it does for the colonists.
+            val fires = FIRE.associateWith(rules::mayUseForStore).filterValues { it > 0 }
+            if (free!!.fuel == null && fires.isEmpty()) continue
+            cook(world, free, dish, things, fires, rules, isForStore = true)?.let { return it }
+        }
+        return null
+    }
+
     // ---- The table
 
-    private fun make(design: Blueprint, dish: Dish, times: Int, things: Map<Material, Int>): Errand {
+    private fun make(design: Blueprint, dish: Dish, times: Int, things: Map<Material, Int>, isForStore: Boolean = false): Errand {
         val table = design.parts.entries.first { it.value.block == "crafting_table" }.key
-        return Errand("makes ${manyOf(dish.product.item)}", things, at.building.site.at(table), dish.product, makes = dish.makes * times) {
+        return Errand("makes ${manyOf(dish.product.item)}", things, at.building.site.at(table), dish.product, makes = dish.makes * times, isForStore = isForStore) {
             things.forEach { (type, count) -> check(hands.take(type, count)) }
             hands.add(dish.product, dish.makes * times)
             learns(Act.MEAL_COOKED, times)
@@ -267,10 +336,18 @@ internal class Cook(at: Workshop, private val shared: Shared, private val others
     }
 
     /** Null: there is no fuel. */
-    private fun cook(world: World, oven: Oven, dish: Dish, things: Map<Material, Int>, there: Map<Material, Int>, rules: Rules): Errand? {
+    private fun cook(
+        world: World,
+        oven: Oven,
+        dish: Dish,
+        things: Map<Material, Int>,
+        there: Map<Material, Int>,
+        rules: Rules,
+        isForStore: Boolean = false,
+    ): Errand? {
         val (raw, count) = things.entries.single()
         val fuel = if (oven.fuel == null) fuelFor(count, there, rules) ?: return null else null
-        return Errand("cooks ${manyOf(dish.product.item)}", things + listOfNotNull(fuel), oven.place, dish.product, fuel?.first, makes = count) {
+        return Errand("cooks ${manyOf(dish.product.item)}", things + listOfNotNull(fuel), oven.place, dish.product, fuel?.first, makes = count, isForStore = isForStore) {
             val now = ovenAt(world, oven.place)
             if (now?.isFree == true && hands.take(raw, count)) {
                 now.holds = raw.item

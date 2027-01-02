@@ -163,6 +163,7 @@ internal class Shared(
     val alarm = Alarm(plugin.server::getCurrentTick)
     val goods = Goods(this)
     val wanted = Wanted(this)
+    val minimum = Minimum(this)
     val leaves = Leaves(plugin.server::getCurrentTick)
 
     /** The plugin puts the one in here that the bodies of the colonists use: two would take the tickets of each other away. */
@@ -203,15 +204,19 @@ internal class Request(
     /** It is for a building that a builder is at. */
     val isFirst: Boolean = false,
     val level: Int = TOP_LEVEL,
+    /** It is for the [Minimum] stock, or for who makes something for that. It comes after all else, and the owner need not see to it. */
+    val isForStore: Boolean = false,
 ) {
     /** What two requests have alike that one and the same thing can fulfil. */
     val what: String get() = when {
+        // Who makes something for the store has to leave more to others, so the two are never one task.
+        isForStore -> "$item for the store"
         kind == null -> item
         kind.hasLimit && tierOf(level) < tierOf(TOP_LEVEL) -> "${kind.name} for ${tierOf(level)}"
         else -> kind.name
     }
 
-    fun with(count: Int) = if (count == this.count) this else Request(item, count, who, to, kind, usesUp, isOfFeature, isFirst, level)
+    fun with(count: Int) = if (count == this.count) this else Request(item, count, who, to, kind, usesUp, isOfFeature, isFirst, level, isForStore)
 }
 
 /** Why nobody makes what is missing although somebody could, in a whole sentence for the owner. [click] is what a click on it does. */

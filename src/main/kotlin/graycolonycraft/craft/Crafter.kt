@@ -7,6 +7,7 @@ import graycolonycraft.building.placeFor
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.feature.LOOK_TICKS
 import graycolonycraft.feature.Labourer
+import graycolonycraft.feature.Purpose
 import graycolonycraft.feature.Shared
 import graycolonycraft.feature.Waits
 import graycolonycraft.feature.Workshop
@@ -124,10 +125,14 @@ internal open class Crafter(at: Workshop, private val shared: Shared, private va
         source?.let { if (!isAt(world, it)) return }
         // What is free there is worked out over all orders: once when it sets off, and once when it takes.
         if (!desk.isItsTurn()) return staysInLine()
-        val chests = shared.goods.toUseUp(world, at.building)?.from ?: return
+        val chests = shared.goods.toUseUp(world, at.building, task.purpose)?.from ?: return
         val left = each * task.times - hands.count(type)
         val place = chests.find { it.count(type.item) > 0 }
-        if (place?.building?.id != at.building.id && at.stores.carrier.brings(at.building, type.item, left)) {
+        // For the minimum stock a courier brings no more than may be used up for it, or he would take this below its own number.
+        val toBring = if (task.purpose == Purpose.NEED) left else minOf(
+            left, chests.sumOf { it.count(type.item) } + shared.goods.onTheWay(at.colony).filter { it.to.id == at.building.id }.sumOf { it.things[type] ?: 0 },
+        )
+        if (place?.building?.id != at.building.id && toBring > 0 && at.stores.carrier.brings(at.building, type.item, toBring)) {
             source = null
             throw awaits(type.many)
         }

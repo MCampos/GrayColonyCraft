@@ -90,11 +90,14 @@ internal class Demand private constructor(private val shared: Shared) {
         hutsOf(colony, trade).any { recipe.key in shared.colonies.taughtIn(it) && shared.colonies.workerOf(it) != null }
     }?.second
 
-    /** What is wanted of [trade], no hut of it has been taught, and this [hut] should be, the most urgent first. See [hutToTeach]. */
+    /**
+     * What is wanted of [trade], no hut of it has been taught, and this [hut] should be, the most urgent first. See [hutToTeach]. What only the minimum stock
+     * lacks is not in it: that stands on the list, and calls nobody.
+     */
     fun untaught(colony: Colony, trade: Trade, hut: Building, age: Int = SECOND): List<Recipe> {
         if (hutToTeach(colony, trade)?.id != hut.id) return emptyList()
         val taught = taughtIn(colony, trade)
-        return of(colony, age).mapNotNull { toTeachFor(trade, it, taught) }.distinct()
+        return of(colony, age).filter { !it.isForStore }.mapNotNull { toTeachFor(trade, it, taught) }.distinct()
     }
 
     /** What the owner should teach, so that [request] can be made. Null: this [trade] does not make it, or knows how to. */

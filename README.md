@@ -21,6 +21,8 @@ This is an early version. Back up your world before you try it.
 - **Chest menus and signs** show what goes on, who is hungry and what is missing. Every building where somebody works has a sign of its own
   beside the door. Right-click it for its workers, recipes, settings and news. The sign of a Warehouse says how full it is.
 - **Warehouses stay tidy.** Couriers put things of a kind together, and from level 3 on you can sort all chests of a Warehouse at its sign.
+- **Keep in store:** at the sign of any Warehouse you choose up to 27 kinds of items and how many of each the colony keeps. Workers make more when
+  there is less, after everything that somebody needs.
 - **The land of a colony** is protected from other players. It is a square around the Town Hall where the colony was founded, and grows with the level
   of the Town Hall: 176, 208, 240, 272 and 336 blocks long at the levels 1 to 5. It never gets smaller. A new colony needs at least 200 blocks
   between its land and that of every other one. `/colony border` shows where the land ends.

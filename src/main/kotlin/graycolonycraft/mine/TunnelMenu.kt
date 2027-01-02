@@ -27,7 +27,7 @@ internal class TunnelMenu(private val shared: Shared) {
     }
 
     private fun entry(colony: Colony, words: String, page: () -> List<MenuEntry>) =
-        MenuEntry(picture(Material.OAK_FENCE, "Mine tunnels", words.inLines())) { player -> shared.open(player, ClickMenu(server, "Mine tunnels", colony.owner, page)) }
+        MenuEntry(picture(Material.OAK_FENCE, "Mine tunnels", words.inLines())) { player -> shared.open(player, ClickMenu(server, "Mine tunnels", colony.owner, entries = page)) }
 
     private fun minesOf(colony: Colony) = shared.colonies.buildingsOf(colony).filter { it.type == MineFeature.TYPE && it.isInUse }
 

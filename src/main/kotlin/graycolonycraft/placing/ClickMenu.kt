@@ -9,6 +9,7 @@ import org.bukkit.Material
 import org.bukkit.Server
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.ItemStack
 import java.util.UUID
 
 /** A menu with pictures that the [owner] can click on. Others only look. [Placing] hears the clicks. */
@@ -17,6 +18,9 @@ internal interface Clickable : LookOnly {
 
     /** What a click on this slot does, or null. */
     fun at(slot: Int): ((Player) -> Unit)?
+
+    /** What a click on [item] in the own inventory does, below the menu, or null. It is a copy: nothing leaves the inventory. */
+    fun atOwn(item: ItemStack): ((Player) -> Unit)? = null
 
     /** The same menu as it is now. */
     fun again(): Clickable
@@ -41,11 +45,12 @@ internal fun turnPage(page: Int, pages: Int, turn: (Int) -> Unit): MenuEntry {
     return MenuEntry(picture(Material.ARROW, "Page ${page + 1} of $pages", lines)) { turn(if (isLast) 0 else page + 1) }
 }
 
-/** Nothing but [entries], which are asked for again after each click. At most six rows are shown. */
+/** Nothing but [entries], which are asked for again after each click. At most six rows are shown. [own] is as [atOwn]. */
 internal class ClickMenu(
     private val server: Server,
     val title: String,
     override val owner: UUID,
+    private val own: (ItemStack) -> ((Player) -> Unit)? = { null },
     private val entries: () -> List<MenuEntry>,
 ) : Clickable {
     private val shown = entries().take(MOST)
@@ -57,7 +62,9 @@ internal class ClickMenu(
 
     override fun at(slot: Int) = shown.getOrNull(slot)?.click
 
-    override fun again() = ClickMenu(server, title, owner, entries)
+    override fun atOwn(item: ItemStack) = own(item)
+
+    override fun again() = ClickMenu(server, title, owner, own, entries)
 
     override fun getInventory(): Inventory = menu
 
