@@ -303,7 +303,10 @@ internal class Farmer(
             fed = null
             if (!hands.take(BoneMeal.ITEM, 1)) return@workAt
             var done = false
-            if (!goesOnAfter { done = boneMeal!!.giveTo(world.blockAt(place)) }) return@workAt
+            if (!goesOnAfter { done = boneMeal!!.giveTo(world.blockAt(place)) }) {
+                if (!done) boneMeal!!.leaveAt(world.blockAt(place))
+                return@workAt
+            }
             if (done) return@workAt portions.isUsed()
             hands.addKnown(BoneMeal.ITEM, 1)
             unfed[place] = now + LEFT_ALONE

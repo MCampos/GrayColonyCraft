@@ -536,10 +536,13 @@ internal class Lumberjack(
         if (!hands.take(BoneMeal.ITEM, 1)) return true
         val block = world.blockAt(goal)
         var done = false
-        if (!goesOnAfter { done = meal.giveTo(block) }) return true
+        if (!goesOnAfter { done = meal.giveTo(block) }) {
+            if (!done) meal.leaveAt(block)
+            return true
+        }
         if (done) {
             portions.isUsed()
-            if (pieces.merge(goal, 1, Int::plus)!! >= ENOUGH || !Tag.SAPLINGS.isTagged(block.type)) hasEnough(goal)
+            if (!Tag.SAPLINGS.isTagged(block.type)) hasEnough(goal) else if (pieces.merge(goal, 1, Int::plus)!! >= ENOUGH) hasEnough(goal, GIVEN_UP)
         } else {
             hands.addKnown(BoneMeal.ITEM, 1)
             hasEnough(goal)
@@ -548,10 +551,10 @@ internal class Lumberjack(
     }
 
     /** It is a tree, or will not become one: something is in the way that cannot be seen from here. */
-    private fun hasEnough(sapling: BlockPosition) {
+    private fun hasEnough(sapling: BlockPosition, ticks: Int = LEFT_ALONE) {
         fed = null
         pieces -= sapling
-        fedEnough[sapling] = plugin.server.currentTick + LEFT_ALONE
+        fedEnough[sapling] = plugin.server.currentTick + ticks
     }
 
     /** The nearest one that a lumberjack has planted, and that can become a tree. It loads nothing. */
@@ -569,16 +572,21 @@ internal class Lumberjack(
         if (!world.isLoadedAround(place.x, place.z, JUDGED) || !colony.claim.containsBlock(place.world, place.x, place.z)) return false
         val type = world.blockAt(place).type
         val kind = TreeKind.entries.find { it.sapling == type } ?: return false
-        fun isOne(x: Int, z: Int) = world.blockAt(place.copy(x = x, z = z)).let { it.type == type && it in PlantedTrees }
-        if (!isOne(place.x, place.z)) return false
-        // Four in a square become one thick tree. Some kinds grow in no other way.
-        val square = if (!kind.thick) null else listOf(-1 to -1, -1 to 0, 0 to -1, 0 to 0).map { (dx, dz) ->
+        if (world.blockAt(place) !in PlantedTrees) return false
+        // Four in a square become one thick tree, whoever has planted them. Some kinds grow in no other way.
+        val squares = if (!kind.thick) emptyList() else listOf(-1 to -1, -1 to 0, 0 to -1, 0 to 0).map { (dx, dz) ->
             listOf(0 to 0, 1 to 0, 0 to 1, 1 to 1).map { (x, z) -> place.copy(x = place.x + dx + x, z = place.z + dz + z) }
-        }.find { all -> all.all { isOne(it.x, it.z) } }
-        val roots = square ?: if (kind.thin) listOf(place) else return false
-        return roots.all { root ->
-            (1..ROOM).all { up -> world.getBlockAt(root.x, root.y + up, root.z).let { it.isEmpty || Tag.LEAVES.isTagged(it.type) } } && buildingAt(root.x, root.z) == null
-        } && !Land(world).isBuilt(roots, reachOf(kind, roots))
+        }.filter { all -> all.all { world.blockAt(it).type == type } }
+        // The sapling of somebody else is not to be used up for it.
+        if (squares.any { all -> all.any { world.blockAt(it) !in PlantedTrees } }) return false
+        // Which one of several squares becomes the tree is for the game to choose, so each needs its room.
+        val trees = squares.ifEmpty { if (kind.thin) listOf(listOf(place)) else return false }
+        val land = Land(world)
+        return trees.all { roots ->
+            roots.all { root ->
+                (1..ROOM).all { up -> world.getBlockAt(root.x, root.y + up, root.z).let { it.isEmpty || Tag.LEAVES.isTagged(it.type) } } && buildingAt(root.x, root.z) == null
+            } && !land.isBuilt(roots, reachOf(kind, roots))
+        }
     }
 
     // ---- Trees that it owes
@@ -833,6 +841,9 @@ internal class Lumberjack(
         /** So many pieces of bone meal it fetches at least, and so many one sapling gets at most: nearly all are trees before that. */
         const val BATCH = 4
         const val ENOUGH = 12
+
+        /** In ticks: two days. Until then others have their turn. */
+        const val GIVEN_UP = 48000
 
         /** So much above a sapling has to be free, and so many of the nearest ones it looks at in one go. */
         const val ROOM = 7

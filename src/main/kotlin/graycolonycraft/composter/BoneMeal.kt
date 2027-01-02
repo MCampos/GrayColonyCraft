@@ -24,6 +24,7 @@ import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Player
+import org.bukkit.inventory.ItemStack
 
 /** As with a piece of bone meal in the hand of a player. False: it has done nothing there, or something has forbidden it. */
 internal fun fertilize(block: Block): Boolean = block.applyBoneMeal(BlockFace.UP)
@@ -59,6 +60,11 @@ internal class BoneMeal(private val shared: Shared, private val type: String, pr
 
     /** One piece on [block]. The caller takes it out of the hands. False: it was of no use, or something has forbidden it. */
     fun giveTo(block: Block): Boolean = gives(block).also { if (it) block.world.playEffect(block.location, Effect.BONE_MEAL_USE, 15) }
+
+    /** A piece that was of no use falls to the ground at [block]: whoever heard of it has ended the work, and its hands are put away already. */
+    fun leaveAt(block: Block) {
+        block.world.dropItem(block.location.add(0.5, 0.5, 0.5), ItemStack.of(ITEM))
+    }
 
     /** The button with the switch. */
     fun entry(hut: Building): MenuEntry {

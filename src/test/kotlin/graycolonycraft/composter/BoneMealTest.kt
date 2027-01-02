@@ -13,10 +13,13 @@ import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.block.Block
 import org.bukkit.block.data.Ageable
+import org.bukkit.entity.Item
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 private val MEAL = Material.BONE_MEAL
 
@@ -218,5 +221,60 @@ internal class BoneMealTest : HutsWorld() {
         until("twelve are used") { given.size >= 13 }
         assertTrue(given.all { it in square })
         assertEquals(12, given.count { it == given.first() })
+    }
+
+    @Test
+    fun `beside the saplings of somebody else no thick tree is made, whichever square the game would choose`() {
+        newLodge()
+        val own = listOf(25 to 40, 26 to 40, 25 to 41, 26 to 41).map { (x, z) -> sapling(x, z, Material.SPRUCE_SAPLING) }
+        val others = listOf(27 to 40, 27 to 41).map { (x, z) -> sapling(x, z, Material.SPRUCE_SAPLING, planted = false) }
+        begin()
+        set(Settings.BONE_MEAL, 1, lodge)
+        put(lodge, MEAL, 64)
+        until("some is used") { given.size >= 6 }
+        // The two in the middle belong to both squares.
+        assertTrue(given.all { it == own[0] || it == own[2] }, "$given")
+        others.forEach { it.type = Material.AIR }
+        until("now the others get some too") { given.any { it == own[1] || it == own[3] } }
+    }
+
+    // ---- Whoever hears of it may end the work
+
+    private fun lying() = world.entities.filterIsInstance<Item>().filter { it.itemStack.type == MEAL }.sumOf { it.itemStack.amount }
+
+    private fun endsWhileItIsGiven(hut: Building, does: Boolean) {
+        put(hut, MEAL, 20)
+        var times = 0
+        gives = {
+            times++
+            ends()
+            does
+        }
+        until("a piece is given") { times == 1 }
+        service.close()
+        gives = { false }
+        begin()
+        // What was in the hands comes back at the first look.
+        ticks(200)
+        assertEquals(if (does) 19 else 20, all(MEAL) + carried(hut) + lying())
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `no piece of the farmer is lost or doubled when the work ends while he gives it`(does: Boolean) {
+        newFarm()
+        begin()
+        set(Settings.BONE_MEAL, 1, farm)
+        endsWhileItIsGiven(farm, does)
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `no piece of the lumberjack is lost or doubled when the work ends while he gives it`(does: Boolean) {
+        newLodge()
+        sapling(20, 40)
+        begin()
+        set(Settings.BONE_MEAL, 1, lodge)
+        endsWhileItIsGiven(lodge, does)
     }
 }
