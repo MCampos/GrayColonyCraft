@@ -6,6 +6,7 @@ import graycolonycraft.building.blockAt
 import graycolonycraft.building.putSafely
 import graycolonycraft.colony.BlockPosition
 import org.bukkit.Location
+import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.World
 import org.bukkit.util.Vector
@@ -23,6 +24,13 @@ internal class Rungs(private val world: World, private val at: (Int) -> BlockPos
             world.isRoom(from) && world.isRoom(to)
     }
 
+    /** Nobody has put anything there since, neither where the feet are in [place] nor the head. */
+    fun isFree(place: Location): Boolean {
+        val (x, y, z) = Triple(place.blockX, floor(place.y + SUNK).toInt(), place.blockZ)
+        if (x == to.x && z == to.z) return world.isRoom(to)
+        return (y..y + 1).map { world.getBlockAt(x, it, z) }.none { it.type.isSolid && !Tag.CLIMBABLE.isTagged(it.type) || it.type == Material.LAVA || Tag.FIRE.isTagged(it.type) }
+    }
+
     fun holdsAt(y: Int) = Tag.CLIMBABLE.isTagged(world.blockAt(at(y)).type)
 
     fun beside(place: BlockPosition): Location = middle(place, place.y.toDouble())
@@ -30,13 +38,18 @@ internal class Rungs(private val world: World, private val at: (Int) -> BlockPos
     /** On the ladder, with the eyes on it. */
     fun on(y: Double): Location = middle(at(floor(y).toInt()), y)
 
+    private companion object {
+        /** On a path the feet are in the block under the place. */
+        const val SUNK = 0.1
+    }
+
     private fun middle(place: BlockPosition, y: Double) = Location(world, place.x + 0.5, y, place.z + 0.5).setDirection(towards)
 }
 
 /**
  * [body] on a ladder, at the speed of a player: onto it, up or down, and off it. The game's pathfinder knows no ladders, so it is put a little further at each
- * step. It costs the move and a look at one block. When the ladder breaks above, it climbs down again; when it breaks below, nothing is left but to put the
- * body down there. Nobody falls.
+ * step. It costs the move and a look at a few blocks. When the ladder breaks above or something is put in the way there, it climbs
+ * down again; when that is so below, nothing is left but to put the body down there. Nobody falls.
  */
 internal class Climb(private val body: Body, private val rungs: Rungs, here: Location, private var to: BlockPosition) {
     /** Where it was put last: the game lets it sink between two steps. */
@@ -63,7 +76,8 @@ internal class Climb(private val body: Body, private val rungs: Rungs, here: Loc
         val place = if (isThere) next.clone() else next.clone().apply { x = last.x; y = last.y; z = last.z }.add(way.multiply(STEP / way.length()))
         // Level with the ends nobody needs a rung.
         val rung = floor(place.y).toInt()
-        if (abs(place.y - last.y) > 0.01 && place.y < max(rungs.from.y, rungs.to.y) && !rungs.holdsAt(rung)) return breaksOff(here, place.y > last.y)
+        val isOnRungs = abs(place.y - last.y) > 0.01 && place.y < max(rungs.from.y, rungs.to.y)
+        if (isOnRungs && !rungs.holdsAt(rung) || !rungs.isFree(place)) return breaksOff(here, goesUp = to.y > min(rungs.from.y, rungs.to.y))
         last = place
         body.putAt(place)
         if (isThere) points.removeFirst()

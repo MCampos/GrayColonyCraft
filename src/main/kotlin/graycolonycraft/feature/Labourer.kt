@@ -370,10 +370,10 @@ internal abstract class Labourer(protected val at: Workshop) {
     // ---- Its tool
 
     /**
-     * Asked at each look before it walks to its chest for a tool. False: it does one step out of a place that nobody can walk out of, such as a
+     * Asked at each look before it walks to a chest [of] a building for a tool. False: it does one step out of a place that nobody can walk out of, such as a
      * shaft with a ladder.
      */
-    protected open fun canWalkToChest(world: World): Boolean = true
+    protected open fun canWalkToChest(world: World, of: Building): Boolean = true
 
     /** Which tools of this [kind] who works here now may use. */
     protected fun limitFor(kind: Tool): ToolLimit = at.whoIs()?.let { at.colonies.skills.toolLimitOf(it, kind) } ?: ToolLimit.NONE
@@ -424,7 +424,7 @@ internal abstract class Labourer(protected val at: Workshop) {
         }
         // First home with the old one, when the better one is somewhere else. In its own hut one takes the place of the other.
         val place = if (better == null || better.building.id != home && back?.building?.id == home) back!! else better
-        if (!canWalkToChest(world) || !isAt(world, place)) return true
+        if (!canWalkToChest(world, place.building) || !isAt(world, place)) return true
         swingAt(world, place.chest)
         shownOn = null
         hands.tool = if (place === better) place.takeTool(kind, limit.level) else null

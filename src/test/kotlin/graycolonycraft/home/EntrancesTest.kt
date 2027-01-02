@@ -538,6 +538,45 @@ internal class EntrancesTest {
     }
 
     @Test
+    fun `he does not climb into what somebody puts in the way`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        val place = middle(entrances.standFor(world, box, ware, null, body)!!.place)
+        val over = ladderOf(ware).last().getRelative(0, 1, 0)
+        body.walkTo(place)
+        repeat(1000) { if (!isOnLadder(walker)) server.scheduler.performOneTick() }
+        over.type = Material.STONE
+        var highest = 0.0
+        repeat(300) {
+            server.scheduler.performOneTick()
+            highest = maxOf(highest, walker.at.y)
+        }
+        assertTrue(highest + 1 < over.y + 0.1, "$highest under ${over.y}")
+        assertTrue(!isOnLadder(walker) && !body.walking, "${walker.at}")
+        assertEquals(0, walker.failed)
+    }
+
+    @Test
+    fun `who gets out of what hurts him on the ladder is not led back onto it`() {
+        val (ware, box) = upstairs("warehouse", 4)
+        begin(mill, ware)
+        val walker = walker(-25)
+        val body = entrances.guided(walker)
+        body.walkTo(middle(entrances.standFor(world, box, ware, null, body)!!.place))
+        repeat(1000) { if (!isOnLadder(walker)) server.scheduler.performOneTick() }
+        val puts = walker.puts
+        body.leaveTo(Location(world, -24.5, 70.0, -9.5))
+        server.scheduler.performTicks(40)
+        assertEquals(puts, walker.puts)
+        body.putAt(Location(world, -24.5, 70.0, -9.5))
+        server.scheduler.performTicks(40)
+        assertEquals(puts + 1, walker.puts)
+        assertFalse(body.walking)
+    }
+
+    @Test
     fun `who is spoken to on the ladder stays there, and climbs on afterwards`() {
         val (ware, box) = upstairs("warehouse", 4)
         begin(mill, ware)

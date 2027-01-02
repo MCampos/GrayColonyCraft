@@ -75,7 +75,7 @@ internal object Pump : Feature {
     private class Pumper(at: Workshop) : Labourer(at) {
         override val doing get() = "the pumper works"
         override val tool get() = Pump.tool
-        override fun canWalkToChest(world: World) = deep == 0 || --deep == 0
+        override fun canWalkToChest(world: World, of: Building) = deep == 0 || --deep == 0
 
         override fun work(world: World, owner: Player) {
             val store = store(world)

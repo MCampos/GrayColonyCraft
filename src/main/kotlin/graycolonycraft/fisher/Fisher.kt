@@ -1,6 +1,7 @@
 package graycolonycraft.fisher
 
 import graycolonycraft.building.Body
+import graycolonycraft.building.Building
 import graycolonycraft.building.Tool
 import graycolonycraft.building.blockAt
 import graycolonycraft.building.canStandAt
@@ -91,7 +92,7 @@ internal class Fisher(
     }
 
     /** From the water it goes home by the dry way before it walks anywhere else. */
-    override fun canWalkToChest(world: World): Boolean = comesHome(world)
+    override fun canWalkToChest(world: World, of: Building): Boolean = comesHome(world)
 
     override fun work(world: World, owner: Player) {
         val body = at.personOf()?.body

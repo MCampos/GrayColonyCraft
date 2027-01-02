@@ -293,7 +293,7 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         dressedUntil = 0
         now = Doing.DRESS
         try {
-            if (!canWalkToChest(world) || !isAt(world, goalOfArmour.place)) return true
+            if (!canWalkToChest(world, goalOfArmour.place.building) || !isAt(world, goalOfArmour.place)) return true
         } catch (_: Waits) {
             // It goes on guarding without that.
             dressedUntil = tick + NO_WAY_TICKS
@@ -419,9 +419,9 @@ internal class Guard(at: Workshop, private val shared: Shared, private val armou
         if (!goesOn) lookout.forget()
     }
 
-    override fun canWalkToChest(world: World): Boolean {
+    override fun canWalkToChest(world: World, of: Building): Boolean {
         // The chest may be upstairs in the tower itself.
-        if (worksInside) return true
+        if (worksInside && of.id == building.id) return true
         val body = at.personOf()?.body ?: return true
         return tower()?.let { leavesTower(world, it, body) } ?: true
     }

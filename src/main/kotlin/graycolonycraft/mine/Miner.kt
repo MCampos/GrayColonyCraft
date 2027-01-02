@@ -85,7 +85,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
     }
 
     /** Nobody finds a way up a ladder: it climbs out first. */
-    override fun canWalkToChest(world: World): Boolean = comesUp(world, shaftIn(world))
+    override fun canWalkToChest(world: World, of: Building): Boolean = comesUp(world, shaftIn(world))
 
     private fun shaftIn(world: World) = Shaft(world, at.building.site) { at.colonies.all().flatMap(at.colonies::buildingsOf).filter { it.type == MineFeature.TYPE } }
 
