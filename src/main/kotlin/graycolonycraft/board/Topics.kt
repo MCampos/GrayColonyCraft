@@ -166,7 +166,7 @@ internal class Topics(private val shared: Shared) {
     private fun titleOf(building: Building) = builds.title(building)
 
     /** What is taken down goes up to no level. */
-    private fun titleAndLevel(building: Building) = titleOf(building) + if (building.state == BuildingState.TAKEN_DOWN) "" else " ${building.level}"
+    private fun titleAndLevel(building: Building) = titleOf(building) + if (building.state == BuildingState.TAKEN_DOWN || building.isRoad) "" else " ${building.level}"
 
     private fun buildingNow(colony: Colony): SignText {
         val (held, waiting) = builds.progress(colony).partition { it.post != null }
@@ -209,7 +209,7 @@ internal class Topics(private val shared: Shared) {
         val waiting = all.filter { it.post == null }.drop(if (all.none { it.post != null }) 1 else 0).map { it.building }
         if (waiting.isEmpty()) return SignText("Next", Mood.WELL, Entry("Nothing else is ordered"))
         return SignText("Next", Mood.WELL, waiting.map {
-            if (it.state == BuildingState.UNDER_REPAIR) Entry("${titleOf(it)}, a repair", "Repair ${titleOf(it)}", titleOf(it)) else if (it.state == BuildingState.TAKEN_DOWN) Entry(titleOf(it)) else Entry("${titleOf(it)}, level ${it.level}", "${titleOf(it)} ${it.level}")
+            if (it.state == BuildingState.UNDER_REPAIR) Entry("${titleOf(it)}, a repair", "Repair ${titleOf(it)}", titleOf(it)) else if (it.state == BuildingState.TAKEN_DOWN || it.isRoad) Entry(titleOf(it)) else Entry("${titleOf(it)}, level ${it.level}", "${titleOf(it)} ${it.level}")
         })
     }
 

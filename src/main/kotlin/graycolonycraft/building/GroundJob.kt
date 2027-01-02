@@ -1,6 +1,7 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.feature.plainest
 import graycolonycraft.lumber.isLoadedAround
 import graycolonycraft.skill.Act
 import graycolonycraft.skill.TOP_LEVEL
@@ -30,6 +31,7 @@ private const val MOST_DIRT = 1024
 private const val TOOL_TICKS = 100
 
 private const val DIRT = "dirt"
+private const val PATH = "dirt_path"
 private val dirtStep = Step(mapOf(Cell(0, 0, 0) to Part(DIRT)), DIRT, BELOW)
 
 /** No reason to wait: this place is not to be done, or not any more. */
@@ -40,11 +42,37 @@ private const val NOT_LISTED = ""
  * fallen in since. Its measure of progress is the world, as for the building itself. A [BuildJob] asks it for the [next] piece and lets it [work]
  * on that, until nothing is left. Then the list is gone from the data of the world, and what a player puts there later is not looked at any more.
  */
-internal class GroundJob(private val id: UUID, private val site: Site, private val blueprint: Blueprint, private val keepTools: () -> Unit) {
+internal class GroundJob(
+    private val id: UUID,
+    private val site: Site,
+    private val blueprint: Blueprint,
+    private val keepTools: () -> Unit,
+    /** The ground of a road. Null: that of a building. */
+    private val bed: Bed? = null,
+) {
+    /**
+     * The ground of something for which no list is in the data of the world, because nothing of a player's is ever taken there: it is looked at anew as often as the
+     * last list is done. The place is loaded.
+     */
+    internal interface Bed {
+        fun look(world: World): Groundwork
+
+        /** What is made out of the ground with a shovel, and into what. */
+        fun toShape(world: World): Map<Block, Part>
+
+        /** Why nothing can be done to it just now, or null. */
+        fun whyNot(world: World): String?
+
+        /** Whether the same builder goes on with the next part, and keeps his tool for that. */
+        val goesOn: Boolean
+    }
+
     /** What to do next. */
     internal sealed interface Piece {
         class Clear(val block: Block) : Piece
         class Fill(val block: Block) : Piece
+        class Shape(val block: Block, val into: Part) : Piece
+        class Waits(val reason: String) : Piece
 
         /** All is ready, and only the tool has to go back. */
         data object Tidy : Piece
@@ -67,11 +95,22 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     /** What the builder has no tool for in the rest of the ground, up to which level he may use one, and what is to be said of those that are there. */
     var lacking: Map<Tool, Pair<Int, String>> = emptyMap()
         private set
-        get() = if (left?.clear.isNullOrEmpty()) emptyMap() else field
+        get() = if (left?.clear.isNullOrEmpty() && !shapes) emptyMap() else field
+
+    /** There is something for a shovel to do that nobody does by hand. */
+    private var shapes = false
     private var lookedFor: Int? = null
 
     /** The world has the list: it is read once. Null: there is none, or it is done. */
     fun read(world: World): Groundwork? {
+        if (bed != null) {
+            if (left?.isEmpty != false && world.hasLoaded(site, blueprint)) {
+                left = bed.look(world)
+                allToClear = left!!.clear.size
+                allToFill = left!!.fill.size
+            }
+            return left
+        }
         if (!isRead) {
             isRead = true
             left = Groundwork.readFrom(world, id)
@@ -106,21 +145,22 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     /** Something else came to [block], maybe of the same kind. It was not confirmed, so it is not taken. */
     fun changed(block: Block) {
         if (block.world.key.toString() != site.at(Cell(0, 0, 0)).world) return
-        if (read(block.world)?.cameIn(block) == true) save(block.world)
+        if ((if (bed != null) left else read(block.world))?.cameIn(block) == true) save(block.world)
     }
 
     /** What is still to be done is in the data of the world after this. */
     fun save(world: World) {
-        left?.writeTo(world, id)
+        if (bed == null) left?.writeTo(world, id)
     }
 
     private fun World.reaches(at: BlockPosition) = isLoadedAround(at.x, at.z, EDGE)
 
     /** Null when the ground is ready. The place of the building must be loaded. */
     fun next(world: World, hands: Hands?): Piece? {
+        bed?.whyNot(world)?.let { return Piece.Waits(it) }
         val now = read(world) ?: return null
         if (now.clear.entries.removeIf { (at, taken) -> world.reaches(at) && !isStill(world.blockAt(at), taken) }) save(world)
-        if (now.clear.isEmpty() && !now.hasGap) fallenIn(world).forEach {
+        if (bed == null && now.clear.isEmpty() && !now.hasGap) fallenIn(world).forEach {
             PlacedGround.confirm(it)
             now.clear[it.at()] = Taken(it.type, yours = false)
             allToClear++
@@ -128,6 +168,12 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         if (now.clear.isNotEmpty()) return nextToClear(world, now, hands)?.let(Piece::Clear) ?: Piece.Unloaded
         now.fill.removeIf { world.reaches(it) && world.blockAt(it).type.isSolid }
         if (now.fill.isNotEmpty()) return now.fill.filter { world.reaches(it) }.minByOrNull { it.y }?.let { Piece.Fill(world.blockAt(it)) } ?: Piece.Unloaded
+        if (bed != null) {
+            val open = bed.toShape(world)
+            shapes = open.isNotEmpty()
+            open.entries.firstOrNull()?.let { (block, into) -> return Piece.Shape(block, into) }
+            return if (hands?.tool != null && !bed.goesOn) Piece.Tidy else null
+        }
         if (hands?.tool != null) return Piece.Tidy
         left = null
         // With the blocks, in one go: after a crash neither is older than the other.
@@ -198,7 +244,8 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         lookedFor = now
         val hands = job.builder?.hands
         val limit = limitOf(job)
-        lacking = if (hands == null) emptyMap() else left?.clear?.values.orEmpty().mapNotNullTo(LinkedHashSet()) { kindFor(it.type) }
+        val kinds = left?.clear?.values.orEmpty().mapNotNullTo(LinkedHashSet()) { kindFor(it.type) }.also { if (shapes) it += Tool.SHOVEL }
+        lacking = if (hands == null) emptyMap() else kinds
             .filter { kind -> hands.tool?.let { kind.fits(it, TOP_LEVEL) } != true && store.bestTool(kind, limit.level) == null }
             .associateWith { kind -> limit.level to whyNone(limit, kind, store) }
     }
@@ -211,10 +258,12 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
     fun work(job: BuildJob, piece: Piece, from: Supply.From) {
         val store = from.store
         looksForTools(job, store)
-        job.builder?.run { hold(if (piece is Piece.Clear) toolFor(piece.block, hands) else null) }
+        job.builder?.run { hold(if (piece is Piece.Clear) toolFor(piece.block, hands) else if (piece is Piece.Shape) hands?.tool else null) }
         when (piece) {
             is Piece.Clear -> clear(job, piece.block, store)
             is Piece.Fill -> fill(job, piece.block, from)
+            is Piece.Shape -> shape(job, piece, store)
+            is Piece.Waits -> job.waitFor(piece.reason)
             Piece.Tidy -> tidy(job, store)
             Piece.Unloaded -> job.waitFor("nobody is near and the place is not loaded")
         }
@@ -332,7 +381,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
                 lacks -= kind
                 keepTools()
             }
-            hands.exchange(place, keptDirt(hands))
+            hands.exchange(place, kept(job, hands))
         }
         return true
     }
@@ -346,14 +395,16 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         job.tellOwner(text("The builder has no $name and digs by hand, which is slow.$why Put ${limitOf(job).one} into the chest of the Builder's Hut.", NamedTextColor.YELLOW))
     }
 
-    /** What he has of the dirt that is needed here. The rest he does not carry about. */
-    private fun keptDirt(hands: Hands): List<String> =
-        List(minOf(left?.fill?.size ?: 0, hands.count(Material.DIRT), MOST_DIRT)) { DIRT }
+    /** What he has of the dirt that is needed here. The rest he does not carry about, but for a stack on a road, whose next part may need it. */
+    private fun kept(job: BuildJob, hands: Hands): List<String> =
+        List(minOf(dirtToHave(), hands.count(Material.DIRT), MOST_DIRT)) { DIRT } + job.keeps()
+
+    private fun dirtToHave(): Int = (left?.fill?.size ?: 0).let { if (bed?.goesOn == true) maxOf(it, 64) else it }
 
     private fun unload(job: BuildJob, hands: Hands, store: Store) {
-        val over = hands.beyond(keptDirt(hands))
+        val over = hands.beyond(kept(job, hands))
         val place = store.into.find { over.any(it::hasRoom) } ?: return job.waitForRoom(store)
-        goTo(job, place, store) { hands.exchange(place, keptDirt(hands)) }
+        goTo(job, place, store) { hands.exchange(place, kept(job, hands)) }
     }
 
     /** At [place], one container of [store], he does [what]. */
@@ -375,6 +426,39 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
         }
     }
 
+    // ---- A path
+
+    /** It takes no material, but a shovel. Without hands nobody asks for one. */
+    private fun shape(job: BuildJob, piece: Piece.Shape, store: Store) {
+        val block = piece.block
+        val hands = job.builder?.hands
+        // Earth again is no work for a tool.
+        val isWork = piece.into.block == PATH
+        if (isWork && hands != null) {
+            if (changesTool(job, hands, Tool.SHOVEL, store, null)) return
+            if (hands.tool?.let { it.isUsable && Tool.SHOVEL.all.isTagged(it.type) } != true) {
+                return job.waitForItem(plainest(Tool.SHOVEL), 1, "the builder needs a shovel to make the path.${whyNone(limitOf(job), Tool.SHOVEL, store)}".removeSuffix("."))
+            }
+        }
+        job.send({ goTo(block.at(), it) }) { world, player, there ->
+            if (!there) return@send job.waitFor("the builder cannot get to ${block.place()}")
+            if (bed?.toShape(world)?.containsKey(block) != true) return@send job.nextTryIn(1)
+            val step = Step(mapOf(Cell(0, 0, 0) to piece.into), DIRT, BELOW)
+            world.livingIn(Site(block.at(), Look.SOUTH), step)?.let { (being, at) ->
+                return@send if (job.makesWay(being)) job.nextTryIn(1) else job.waitFor("${if (being == player) "you are" else "${being.describe()} is"} in the way at $at")
+            }
+            val wasPlaced = block in PlacedGround
+            val failure = world.place(Site(block.at(), Look.SOUTH), step, player)
+            if (!wasPlaced) PlacedGround.forget(block)
+            if (failure == null && isWork) hands?.tool?.let { wear(job, block, hands, it) }
+            if (job.isOver) return@send
+            if (failure != null) return@send job.waitFor(failure, SLOW_TICKS)
+            job.wentWell()
+            teach(job, block)
+            job.nextTryIn((FILL_TICKS / (job.builder?.diggingSpeed ?: 1.0)).roundToInt())
+        }
+    }
+
     // ---- Dirt
 
     private fun fill(job: BuildJob, block: Block, from: Supply.From) {
@@ -385,7 +469,7 @@ internal class GroundJob(private val id: UUID, private val site: Site, private v
             // Without hands he pays out of what is there.
             if ((there == null || hands != null) && job.isBrought(from, there, DIRT)) return
             val place = there ?: return (left?.fill?.size ?: 0).let { job.waitForItem(DIRT, it, "${store.name} has no dirt, and the ground needs $it") }
-            if (hands != null) return goTo(job, place, store) { hands.exchange(place, List(minOf(left?.fill?.size ?: 0, MOST_DIRT)) { DIRT }) }
+            if (hands != null) return goTo(job, place, store) { hands.exchange(place, List(minOf(dirtToHave(), MOST_DIRT)) { DIRT } + job.keeps()) }
         }
         job.send({ goTo(block.at(), it) }) { world, player, there ->
             if (!there) return@send job.waitFor("the builder cannot get to ${block.place()}")

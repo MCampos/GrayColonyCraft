@@ -23,6 +23,14 @@ import graycolonycraft.colony.Settings
 import graycolonycraft.colony.TowerLand
 import graycolonycraft.colony.UnusableStorageException
 import graycolonycraft.colony.WonLand
+import graycolonycraft.road.Road
+import graycolonycraft.road.RoadKind
+import graycolonycraft.road.RoadPart
+import graycolonycraft.road.RoadPoint
+import graycolonycraft.road.RoadState
+import graycolonycraft.road.Spot
+import graycolonycraft.road.StoredRoads
+import graycolonycraft.road.areACourse
 import graycolonycraft.skill.Skill
 import graycolonycraft.skill.Skills
 import org.sqlite.SQLiteDataSource
@@ -429,6 +437,60 @@ class SqliteColonyStorage internal constructor(
         }
     }
 
+    @Synchronized
+    override fun loadRoads(): StoredRoads {
+        val points = HashMap<String, MutableList<RoadPoint?>>()
+        connection.prepareStatement("SELECT * FROM road_point ORDER BY road_id, number").use { statement ->
+            statement.executeQuery().use { rows ->
+                while (rows.next()) {
+                    val part = RoadPart.of(rows.getString("part"))
+                    points.getOrPut(rows.getString("road_id")) { mutableListOf() } += part?.let { RoadPoint(Spot(rows.getInt("x"), rows.getInt("y"), rows.getInt("z")), it) }
+                }
+            }
+        }
+        val all = load("road") { toRoad(points[getString("id")].orEmpty()) }
+        return StoredRoads(all.filterNotNull(), all.count { it == null })
+    }
+
+    /** Null: something in it is not known to this version, or is not a road. A colony must not be lost for that. */
+    private fun ResultSet.toRoad(points: List<RoadPoint?>): Road? {
+        val built = getString("built_kind")
+        return Road(
+            id = UUID.fromString(getString("id")),
+            colony = UUID.fromString(getString("colony_id")),
+            world = getString("world"),
+            kind = RoadKind.of(getString("kind")) ?: return null,
+            builtKind = built?.let { RoadKind.of(it) ?: return null },
+            width = getInt("width").takeIf { it in Road.WIDTHS } ?: return null,
+            state = getString("state").let { name -> RoadState.entries.find { it.name == name } } ?: return null,
+            points = if (null in points) return null else points.filterNotNull().takeIf { it.areACourse() } ?: return null,
+            createdAt = Instant.ofEpochMilli(getLong("created_at")),
+            orderedAt = Instant.EPOCH.plus(getLong("ordered_at"), ChronoUnit.MICROS),
+        )
+    }
+
+    @Synchronized
+    override fun add(road: Road) = write {
+        val sql = "INSERT INTO road (id, colony_id, world, kind, built_kind, width, state, created_at, ordered_at) VALUES (?, ?, ?, ?, nullif(?, ''), ?, ?, ?, ?)"
+        road.run { change(sql, id, colony, world, kind.id, builtKind?.id ?: "", width, state, createdAt.toEpochMilli(), microsOf(orderedAt)) }
+        road.points.forEachIndexed { number, (at, part) ->
+            change("INSERT INTO road_point (road_id, number, x, y, z, part) VALUES (?, ?, ?, ?, ?, ?)", road.id, number, at.x, at.y, at.z, part.id)
+        }
+    }
+
+    @Synchronized
+    override fun update(road: Road) = write {
+        road.run { change("UPDATE road SET kind = ?, built_kind = nullif(?, ''), state = ?, ordered_at = ? WHERE id = ?", kind.id, builtKind?.id ?: "", state, microsOf(orderedAt), id) }
+        Unit
+    }
+
+    @Synchronized
+    override fun remove(road: Road) = write {
+        change("DELETE FROM road_point WHERE road_id = ?", road.id)
+        change("DELETE FROM road WHERE id = ?", road.id)
+        Unit
+    }
+
     private fun microsOf(time: Instant) = ChronoUnit.MICROS.between(Instant.EPOCH, time)
 
     /** [values] are numbers, or stored as the text that they print. The answer is the number of rows. */
@@ -550,6 +612,7 @@ class SqliteColonyStorage internal constructor(
         loadPlayerSettings()
         loadMembers()
         loadRights()
+        loadRoads()
     }
 
     /** 0 for a new file. Throws when this plugin must not write to the file. Call it before the transaction's first write. */

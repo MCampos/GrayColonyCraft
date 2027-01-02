@@ -34,11 +34,18 @@ data class Building(
      * left at the old place. It is never in use itself, and has no number. Null for every ordinary building.
      */
     val replaces: UUID? = null,
+    /** What is built here when it is no building but a part of a road, see [graycolonycraft.road.Roadworks]. Such a one is never stored, and is in no list of buildings. */
+    val own: Blueprint? = null,
 ) {
     val site: Site get() = Site(corner, look)
 
     /** The design of this type, level and style. Null: this version of the plugin does not know it. */
-    val blueprint: Blueprint? get() = Blueprints.of(type, level, style)
+    val blueprint: Blueprint? get() = own ?: Blueprints.of(type, level, style)
+
+    val isRoad: Boolean get() = own != null
+
+    /** Somebody has to bring the material for it. Only the oldest buildings, which have no core, are free. */
+    val isPaid: Boolean get() = isRoad || blueprint?.core != null
 
     /**
      * What to go by for its place: [blueprint], or the [lowest] level when this version does not know this one. While it goes up it is the higher

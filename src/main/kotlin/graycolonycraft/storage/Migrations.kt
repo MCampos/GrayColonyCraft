@@ -222,7 +222,8 @@ internal val MIGRATIONS: List<List<String>> = listOf(
             ordered_at INTEGER
         ) STRICT
         """,
-        // The start, the bends and the end of a road, in this order.
+        // The course of a road in this order: its start, each bend, each change of the slope, each end of a bridge, and its end. part says what lies from a point to the
+        // next one, 'way' or 'bridge'. After them come the torches beside it, with the part 'torch': those are no points of the course.
         """
         CREATE TABLE road_point (
             road_id TEXT    NOT NULL REFERENCES road (id) ON DELETE CASCADE,
@@ -230,6 +231,7 @@ internal val MIGRATIONS: List<List<String>> = listOf(
             x       INTEGER NOT NULL,
             y       INTEGER NOT NULL,
             z       INTEGER NOT NULL,
+            part    TEXT    NOT NULL,
             PRIMARY KEY (road_id, number)
         ) STRICT
         """,

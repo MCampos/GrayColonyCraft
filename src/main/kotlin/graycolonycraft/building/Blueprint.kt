@@ -24,6 +24,8 @@ data class Part(
     val facing: Side? = null,
     val sides: Set<Side> = emptySet(),
     val alsoFine: Set<String> = emptySet(),
+    /** Not empty: it comes only where one of these is, and whatever else is there counts as this one. */
+    val insteadOf: Set<String> = emptySet(),
 )
 
 /**
@@ -35,6 +37,9 @@ class Piece(val parts: Map<Cell, Part>, val heldBy: Cell? = null, val item: Stri
     constructor(part: Part, heldBy: Cell? = null, item: String = part.block) :
         this(mapOf(Cell(0, 0, 0) to part), heldBy, item)
 }
+
+/** The blocks of something that is no design but is made for its place, as a part of a road is: the [cells] that belong to it, out of a box, and its [steps] in their order. */
+class OwnPlan(val cells: List<Cell>, val steps: List<Step>, val width: Int, val height: Int, val depth: Int)
 
 /**
  * A design, without any type of the server. [layers] go from the floor up, their rows from front to back, their
@@ -60,13 +65,19 @@ class Blueprint(
      * chests of a colony leaves it out, see [commonBuildingsOf]. It is not repaired, has no other level and does not move.
      */
     val isOwnersBox: Boolean = false,
+    private val own: OwnPlan? = null,
 ) {
-    val width = layers.first().first().length
-    val height = layers.size
-    val depth = layers.first().size
+    constructor(name: String, own: OwnPlan, title: String) : this(name, emptyList(), emptyMap(), title, own = own)
 
-    /** The whole box, empty cells too. */
-    val cells: List<Cell> =
+    val width = own?.width ?: layers.first().first().length
+    val height = own?.height ?: layers.size
+    val depth = own?.depth ?: layers.first().size
+
+    /** It is laid on the land and not in a box: who builds it stands on it too. */
+    val isOnLand: Boolean get() = own != null
+
+    /** The whole box, empty cells too; of what [isOnLand] only what belongs to it. */
+    val cells: List<Cell> = own?.cells ?:
         (0 until height).flatMap { y -> (0 until depth).flatMap { z -> (0 until width).map { x -> Cell(x, y, z) } } }
 
     /** What lies right beside the box: a ring at each height, corners too, and the layer on top. Not the ground. */
@@ -101,18 +112,24 @@ class Blueprint(
     val core: Step?
 
     init {
-        require(layers.all { rows -> rows.size == depth && rows.all { it.length == width } }) { "$name is not a box" }
-        val pieces = cells.filter { layers[it.y][it.z][it.x] != '.' }.associateWith { cell ->
-            val key = layers[cell.y][cell.z][cell.x]
-            requireNotNull(legend[key]) { "$name uses '$key', which its legend does not have" }
+        if (own != null) {
+            steps = own.steps
+            parts = steps.flatMap { it.parts.entries }.associate { it.key to it.value }
+            this.core = null
+        } else {
+            require(layers.all { rows -> rows.size == depth && rows.all { it.length == width } }) { "$name is not a box" }
+            val pieces = cells.filter { layers[it.y][it.z][it.x] != '.' }.associateWith { cell ->
+                val key = layers[cell.y][cell.z][cell.x]
+                requireNotNull(legend[key]) { "$name uses '$key', which its legend does not have" }
+            }
+            val filled = pieces.flatMap { (cell, piece) -> piece.parts.keys.map { cell + it } }
+            require(filled.size == filled.toSet().size) { "$name has two blocks in one place" }
+            require(cells.containsAll(filled)) { "$name has a block outside its box" }
+            steps = planSteps(name, pieces)
+            parts = steps.flatMap { it.parts.entries }.associate { it.key to it.value }
+            this.core = core?.let { key -> steps.single { layers[it.cell.y][it.cell.z][it.cell.x] == key } }
+            require(!isOwnersBox || steps.singleOrNull() != null && steps.single() === this.core) { "$name is more than a box" }
         }
-        val filled = pieces.flatMap { (cell, piece) -> piece.parts.keys.map { cell + it } }
-        require(filled.size == filled.toSet().size) { "$name has two blocks in one place" }
-        require(cells.containsAll(filled)) { "$name has a block outside its box" }
-        steps = planSteps(name, pieces)
-        parts = steps.flatMap { it.parts.entries }.associate { it.key to it.value }
-        this.core = core?.let { key -> steps.single { layers[it.cell.y][it.cell.z][it.cell.x] == key } }
-        require(!isOwnersBox || steps.singleOrNull() != null && steps.single() === this.core) { "$name is more than a box" }
     }
 
     companion object {

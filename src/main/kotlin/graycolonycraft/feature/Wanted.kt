@@ -228,8 +228,8 @@ internal class Wanted(private val shared: Shared) {
         val building = order.building
         val design = building.blueprint ?: return emptyList()
         // One without a core is free.
-        if (design.core == null) return emptyList()
-        val title = "the ${shared.builds.title(building)}"
+        if (!building.isPaid) return emptyList()
+        val title = shared.builds.named(building)
         val world = worldOf(building)
         if (world == null || !world.hasLoaded(building.site, design)) {
             unknown += "$title: its place is not loaded, because nobody is near"
