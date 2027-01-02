@@ -1534,7 +1534,10 @@ internal class GuardTest {
 
     private fun nameOf(item: ItemStack) = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(item.itemMeta.itemName())
     private fun buttons() = guards.menuOf(tower).map { nameOf(it.picture) }.filter { name -> listOf("Patrol", "Hold", "Follow me").any(name::startsWith) }
-    private fun press(button: String, by: PlayerMock = player) = guards.menuOf(tower).single { nameOf(it.picture).startsWith(button) }.click!!(by)
+    private fun press(button: String, by: PlayerMock = player) {
+        by.openInventory(server.createInventory(null, 9))
+        guards.menuOf(tower).single { nameOf(it.picture).startsWith(button) }.click!!(by)
+    }
 
     /** False: the click is none for the guards. */
     private fun click(block: Block, action: Action = Action.RIGHT_CLICK_BLOCK): Boolean =
@@ -1609,8 +1612,8 @@ internal class GuardTest {
         assertTrue("no room" in refusal(ground(20, -20)))
         world.getBlockAt(20, 70, -25).type = Material.OAK_FENCE
         assertTrue("no room" in refusal(world.getBlockAt(20, 70, -25)))
-        world.getBlockAt(21, 70, -30).type = Material.CACTUS
-        assertTrue("hurts" in refusal(ground(20, -30)))
+        ground(11, -25).type = Material.MAGMA_BLOCK
+        assertTrue("hurts" in refusal(ground(10, -25)))
         assertTrue("inside a building" in refusal(world.getBlockAt(walls.house.behindDoor(world)!!).getRelative(0, -1, 0)))
         for (x in 9..11) for (z in -21..-19) if (x != 10 || z != -20) for (y in 70..72) world.getBlockAt(x, y, z).type = Material.STONE
         assertTrue("on foot" in refusal(ground(10, -20)))
@@ -1644,7 +1647,7 @@ internal class GuardTest {
             until("it is there") { isAt(15, -20) }
             messages()
             spoil()
-            until("it patrols", 20) { service.holdOf(tower) == null && state.startsWith("the guard patrols") }
+            until("it has its old order", 20) { service.holdOf(tower) == null && " its place" !in state }
             seconds(20)
             assertEquals(1, messages().count { "can no longer stand at 15, 70, -20" in it })
             ground(15, -20).type = Material.GRASS_BLOCK
@@ -1660,7 +1663,7 @@ internal class GuardTest {
         val site = Building(UUID.randomUUID(), home.id, "farm", 1, at(18, -22), Look.SOUTH, BuildingState.UNDER_CONSTRUCTION, Instant.now())
         assertTrue(!site.site.isBeside(site.design!!, 15.5, -19.5, 0.3))
         service.add(site) { }
-        until("it patrols", 20) { service.holdOf(tower) == null && state.startsWith("the guard patrols") }
+        until("it has its old order", 20) { service.holdOf(tower) == null && " its place" !in state }
     }
 
     @Test

@@ -23,6 +23,7 @@ import graycolonycraft.feature.whyPaused
 import graycolonycraft.home.House
 import graycolonycraft.home.homeDesignOf
 import graycolonycraft.hutsign.KeepsNews
+import graycolonycraft.placing.Clickable
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
@@ -206,7 +207,8 @@ internal class Orders(private val shared: Shared) : Listener {
 
     private fun picks(player: Player, tower: Building) {
         picks[player.uniqueId] = Pick(tower.id, server.currentTick + PICK_TICKS)
-        player.closeInventory()
+        // The page is shown anew after the click, so it is shut a tick later.
+        server.scheduler.runTask(shared.plugin, Runnable { if (player.openInventory.topInventory.holder is Clickable) player.closeInventory() })
         tell(player, "Right-click the block where the guards shall stand, within ${PICK_TICKS / 20} seconds. Left-click or sneak to stop.")
     }
 

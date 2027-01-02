@@ -42,6 +42,7 @@ import org.bukkit.inventory.ItemStack
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockbukkit.mockbukkit.entity.PlayerMock
@@ -508,6 +509,43 @@ internal class HutSignTest : ClaimTest() {
         look()
         open(signOf(mill)!!)
         assertTrue(pictures().any { (_, item) -> wordsOf(item) == "Recipe taught: stick" })
+    }
+
+    @Test
+    fun `the page of a Guard Tower gives the orders, the news tell them, and a place to hold outlives a restart`() {
+        stand(new("guard_tower"))
+        open(signOf(of("guard_tower"))!!)
+        assertEquals(listOf("Patrol (now)", "Hold", "Follow me"), pictures().map { nameOf(it.second) }.filter { name -> listOf("Patrol", "Hold", "Follow me").any(name::startsWith) })
+        val stranger = server.addPlayer()
+        open(signOf(of("guard_tower"))!!, stranger)
+        click("Hold", stranger)
+        assertTrue(messages(stranger).none { "Right-click" in it })
+        click("Hold")
+        tick(2)
+        assertTrue(player.openInventory.topInventory == null || player.openInventory.topInventory.holder !is Clickable)
+        val corner = of("guard_tower").corner
+        val at = corner.copy(x = corner.x + 4, z = corner.z + 12)
+        for (x in corner.x - 12..corner.x + 12) for (z in corner.z + 1..corner.z + 16) world.getBlockAt(x, at.y - 1, z).type = Material.GRASS_BLOCK
+        val ground = world.blockAt(at.copy(y = at.y - 1))
+        assertTrue(use(ground, BlockFace.UP).isCancelled)
+        for (i in 1..1000) if (newsOf(of("guard_tower")).isEmpty()) {
+            Thread.sleep(2)
+            tick(1)
+        }
+        assertEquals(at, colonies.holdOf(of("guard_tower"))) { "${messages()}" }
+        val news = "Order: hold at ${at.x}, ${at.y}, ${at.z}"
+        assertEquals(news, newsOf(of("guard_tower")).first())
+        restart()
+        assertEquals(at, colonies.holdOf(of("guard_tower"))) { "${messages()}" }
+        open(signOf(of("guard_tower"))!!)
+        assertTrue(pictures().any { nameOf(it.second) == "Hold (now)" })
+        click("Patrol")
+        for (i in 1..1000) if (colonies.holdOf(of("guard_tower")) != null || newsOf(of("guard_tower")).first() == news) {
+            Thread.sleep(2)
+            tick(1)
+        }
+        assertNull(colonies.holdOf(of("guard_tower")))
+        assertEquals("Order: patrol", newsOf(of("guard_tower")).first())
     }
 
     @Test
