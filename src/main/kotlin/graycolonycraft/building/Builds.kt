@@ -180,6 +180,10 @@ class Builds internal constructor(
     /** Whether the blocks of the finished [building] are on the disk for sure, and nothing is ordered for it just now. */
     internal fun isWritten(building: Building): Boolean = building.id !in rising && unwritten.keys.none { it.id == building.id }
 
+    /** In how many minutes the blocks of [building] are on the disk, see [isWritten]. Null: nothing of it waits for that. */
+    internal fun minutesUntilWritten(building: Building): Int? =
+        unwritten.entries.filter { (it, _) -> it.id == building.id }.maxOfOrNull { (_, ticks) -> (maxOf(ticks, 1L) + 20 * 60 - 1) / (20 * 60) }?.toInt()
+
     /** A building of [colony] is at another place. Its builders let go of what they are at, and ask anew where things are. */
     internal fun hasMoved(colony: Colony) {
         for (post in orders.postsOf(colony)) {

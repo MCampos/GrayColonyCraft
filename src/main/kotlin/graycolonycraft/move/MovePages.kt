@@ -32,6 +32,15 @@ internal interface PicksPlace {
     /** The building that [player] is looking for a place for, as it is now. Null: he is not. */
     fun pickedBy(player: Player): Building?
 
+    /** What he gets when [moving] goes where [design] is to stand. */
+    fun offer(moving: Building, design: Blueprint): MoveOffer
+
+    /** Whether [moving] goes up by itself already, from a move before this one. */
+    fun rises(moving: Building): Boolean
+
+    /** After its move [moving] goes up to this [level] by itself. Null: it does not. */
+    fun goesUp(moving: Building, level: Int?)
+
     /** He has found one, or does not want to any more. */
     fun isDone(player: Player)
 }
@@ -62,7 +71,7 @@ internal fun costOfMoving(building: Building): Map<String, Int> {
 }
 
 /** The question before a move, and the page with all buildings. Whoever says yes picks the place next. Server thread only. */
-internal class MovePages(private val shared: Shared) : PicksPlace {
+internal class MovePages(private val shared: Shared, private val raises: Raises) : PicksPlace {
     private val builds = shared.builds
     private val colonies = shared.colonies
     private val server = shared.plugin.server
@@ -77,7 +86,9 @@ internal class MovePages(private val shared: Shared) : PicksPlace {
         val lines = "Shows each building that can stand somewhere else, and what that costs.".inLines()
         return listOf(MenuEntry(picture(Material.ENDER_PEARL, "Move a building", lines)) { player ->
             val choice = Choice()
-            shared.open(player, ClickMenu(server, "Move a building", colony.owner) { all(colony).map { entry(colony, it, choice, builds.title(it)) } })
+            shared.open(player, ClickMenu(server, "Move a building", colony.owner) {
+                all(colony).map { entry(colony, it, choice, builds.title(it)) } + all(colony).mapNotNull { raises.entry(it, "${builds.title(it)}: ") }
+            })
         })
     }
 
@@ -85,11 +96,20 @@ internal class MovePages(private val shared: Shared) : PicksPlace {
         if (building.replaces != null || builds.coreOf(building) == null) return emptyList()
         val colony = builds.colonyOf(building)
         whyItStays(building.type)?.let { return listOf(MenuEntry(picture(Material.ENDER_PEARL, NAME, it.inLines()))) }
-        return listOf(MenuEntry(picture(Material.ENDER_PEARL, NAME, "Shows what happens then, and what it costs.".inLines())) { player ->
+        val about = colonies.otherPlaceOf(building)?.let { progressOf(it) } ?: "Shows what happens then, and what it costs."
+        return listOfNotNull(MenuEntry(picture(Material.ENDER_PEARL, NAME, about.inLines())) { player ->
             val choice = Choice()
             shared.open(player, ClickMenu(server, NAME, colony.owner) { listOfNotNull(now(colony, building.id)?.let { entry(colony, it, choice, builds.title(it)) }) })
-        })
+        }, raises.entry(building))
     }
+
+    private fun progressOf(other: Building) = (if (other.state == BuildingState.TAKEN_DOWN) "What is left at its other place: " else "It is moving. The new place: ") + builds.state(other) + "."
+
+    override fun offer(moving: Building, design: Blueprint) = offerOf(moving, design, maxOf(moving.workingLevel, raises.levelOf(moving) ?: 1))
+
+    override fun rises(moving: Building) = raises.levelOf(moving) != null
+
+    override fun goesUp(moving: Building, level: Int?) = raises.choose(moving, level)
 
     private fun all(colony: Colony) = colonies.buildingsOf(colony).filter { it.replaces == null && it.isInUse && builds.coreOf(it) != null }
 
@@ -107,7 +127,8 @@ internal class MovePages(private val shared: Shared) : PicksPlace {
         colonies.otherPlaceOf(building)?.let { return ends(building, it, icon, choice, name) }
         builds.whyNotMove(building)?.let { why -> return MenuEntry(picture(icon, name, why.inLines().map { it.color(NamedTextColor.RED) })) }
         val isChosen = choice.what == building.id
-        val lines = QUESTION.flatMap { it.inLines() } + costs(building) +
+        val gain = Blueprints.of(building.type, 1, building.style)?.let { offer(building, it) }
+        val lines = QUESTION.flatMap { it.inLines() } + gain?.lines.orEmpty().flatMap { it.inLines() } + costs(building) +
             (if (isChosen) line("Click again to choose the new place.", NamedTextColor.GREEN) else line("Click to move it.", NamedTextColor.YELLOW))
         return MenuEntry(picture(icon, name, lines)) { player ->
             confirmed(choice, building.id) {
@@ -124,11 +145,10 @@ internal class MovePages(private val shared: Shared) : PicksPlace {
     /** The move of [building] is under way, and [other] is its second place: the owner can end it. */
     private fun ends(building: Building, other: Building, icon: Material, choice: Choice, name: String): MenuEntry {
         val isGoing = other.state == BuildingState.TAKEN_DOWN
-        val what = if (isGoing) "What is left at its other place: " else "It is moving. The new place: "
         val offer = if (isGoing) "leave what is left there as ordinary blocks" else "call the move off. What stands at the new place is taken down then"
         val isChosen = choice.what == other
         val last = if (isChosen) line("Click again to do it.", NamedTextColor.GREEN) else line("You can end that.", NamedTextColor.YELLOW)
-        return MenuEntry(picture(icon, name, "$what${builds.state(other)}.".inLines() + "Click to $offer.".inLines() + last)) { player ->
+        return MenuEntry(picture(icon, name, progressOf(other).inLines() + "Click to $offer.".inLines() + last)) { player ->
             confirmed(choice, other) { builds.callOff(colonies.otherPlaceOf(building)?.takeIf { it.id == other.id } ?: other)?.let(player::refuse) }
         }
     }
@@ -146,7 +166,7 @@ internal class MovePages(private val shared: Shared) : PicksPlace {
     }
 
     private fun costs(building: Building) =
-        "It costs as much as a new one${if (building.workingLevel > 1) ", with all levels up to ${building.workingLevel}" else ""}. In its style that is:".inLines() +
+        (if (building.workingLevel > 1) "Level 1 costs as much as a new one. All levels up to ${building.workingLevel} together cost:" else "It costs as much as a new one. In its style that is:").inLines() +
             costOfMoving(building).entries.sortedByDescending { it.value }.map { (item, count) -> line(counted(count, item)) }
 
     override fun pickedBy(player: Player): Building? {

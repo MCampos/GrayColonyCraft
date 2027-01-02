@@ -13,6 +13,9 @@ import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.needs
 import graycolonycraft.building.withDirt
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.move.MoveOffer
+import graycolonycraft.move.RAISE_ICON
+import graycolonycraft.move.raiseTitle
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Location
@@ -86,6 +89,12 @@ internal class Outline(
     /** Whether it stays after the yes until the building is done, see [Ghosts]. */
     var stays = true
 
+    /** What he gets at the new place. Null: it is no move. */
+    var offer: MoveOffer? = null
+
+    /** The building goes up again by itself after the move, up to the level in the [offer]. */
+    var rises = false
+
     /** A click waits for the next tick. Until then no other one counts. */
     var clicked = false
 
@@ -154,7 +163,7 @@ internal class Outline(
                     "Below is what it costs, paid from the chest of your Builder's Hut."
                 }
                 val explanation = if (moves == null) "${colony}This uses up one ${blueprint.title}. $cost"
-                else "Your ${blueprint.title} moves here. It begins at level 1, and the next levels are ordered by themselves. Below is what level 1 costs, paid from the chest of your Builder's Hut."
+                else "Your ${blueprint.title} moves here. ${offer?.lines.orEmpty().joinToString(" ")} The old one stays until everything has been carried over. Below is what level 1 costs, paid from the chest of your Builder's Hut."
                 val more = listOfNotNull(warning, ground?.warning).flatMap { it.inLines() }.map { it.color(NamedTextColor.YELLOW) }
                 picture(Material.LIME_CONCRETE, "Build it here", explanation.inLines() + ground?.outlook.orEmpty().flatMap { it.inLines() } + more)
             } else {
@@ -166,6 +175,11 @@ internal class Outline(
         else "After your yes the outline goes away."
         val click = line(if (stays) "Click to turn it off" else "Click to turn it on", NamedTextColor.YELLOW)
         menu.setItem(SWITCH, picture(OUTLINE_ICON, outlineTitle(stays), after.inLines() + click))
+        menu.setItem(RISE, offer?.upTo?.let { level ->
+            val then = if (rises) "After the move the next levels are ordered one after another, each when its material is in store. You can turn that off at any time."
+            else "After the move it stays as it is at its new place. You can order its upgrades yourself."
+            picture(RAISE_ICON, raiseTitle(level, rises), then.inLines() + line(if (rises) "Click to turn it off" else "Click to turn it on", NamedTextColor.YELLOW))
+        })
         Styles.of(blueprint.name).take(NEEDS - STYLES).forEachIndexed { i, style -> menu.setItem(STYLES + i, picture(style, default)) }
         val world = player.world
         val needs = if (world.hasLoaded(site, blueprint)) withDirt(world.needs(site, blueprint, null), ground?.dirtNeeded ?: 0, null) else emptyList()
@@ -195,6 +209,9 @@ internal class Outline(
         /** Whether the outline stays. */
         const val SWITCH = 3
         const val CONFIRM = 5
+
+        /** Of a move: whether the building goes up again by itself. */
+        const val RISE = 6
         const val CANCEL = 7
 
         /** From here on one picture for each style, and in the rows after it the material. */
