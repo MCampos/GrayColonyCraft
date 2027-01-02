@@ -1,15 +1,15 @@
 package graycolonycraft.feature
 
+import graycolonycraft.board.BoardFeature
 import graycolonycraft.border.BorderFeature
 import graycolonycraft.border.LandNewsFeature
-import graycolonycraft.board.BoardFeature
 import graycolonycraft.building.Blueprint
 import graycolonycraft.building.BuilderFeature
 import graycolonycraft.building.Job
 import graycolonycraft.building.Styles
 import graycolonycraft.building.Workplace
-import graycolonycraft.cook.CookFeature
 import graycolonycraft.composter.ComposterFeature
+import graycolonycraft.cook.CookFeature
 import graycolonycraft.courier.CourierFeature
 import graycolonycraft.craft.SawmillFeature
 import graycolonycraft.craft.StonemasonFeature
@@ -17,6 +17,7 @@ import graycolonycraft.crusher.CrusherFeature
 import graycolonycraft.farm.FarmFeature
 import graycolonycraft.fisher.FisherFeature
 import graycolonycraft.food.FoodFeature
+import graycolonycraft.friends.FriendsFeature
 import graycolonycraft.growth.GrowthFeature
 import graycolonycraft.guard.GuardFeature
 import graycolonycraft.herd.HerdFeature
@@ -47,7 +48,7 @@ internal object Features {
         StayLoaded, BorderFeature, PickUpFeature, GuardFeature, FisherFeature, CookFeature, BoardFeature, CourierFeature,
         RepairFeature, SawmillFeature, StonemasonFeature, SmeltFeature, SmithFeature, CrusherFeature, ComposterFeature, SchoolFeature, HerdFeature, WorkFeature,
         SkillFeature,
-        HutSignFeature, LandNewsFeature, MoveFeature, PostboxFeature,
+        HutSignFeature, FriendsFeature, LandNewsFeature, MoveFeature, PostboxFeature,
     )
 
     var all: List<Feature> = emptyList()

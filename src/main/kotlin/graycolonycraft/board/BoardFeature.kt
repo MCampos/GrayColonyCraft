@@ -13,6 +13,8 @@ import graycolonycraft.building.hasLoaded
 import graycolonycraft.building.isOf
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
+import graycolonycraft.colony.restsWithout
 import graycolonycraft.feature.CoreRecipe
 import graycolonycraft.feature.Feature
 import graycolonycraft.feature.Running
@@ -135,7 +137,7 @@ internal class Boards(private val shared: Shared) : Running, Listener {
 
     /** Whether anybody works in [colony] now, wherever: as the workers decide it themselves. */
     private fun isAtWork(colony: Colony) =
-        shared.colonies.buildingsOf(colony).any { it.type != STATUS_BOARD && plugin.server.whyPaused(colony, it) == null }
+        shared.colonies.buildingsOf(colony).any { it.type != STATUS_BOARD && plugin.server.whyPaused(shared.colonies, colony, it) == null }
 
     /** With [stops] nobody works any more in a moment. With [some] it asks only for that part of the signs, unless all of them say something else now. */
     private fun look(colony: Colony, stops: Boolean = false, some: Int? = null) {
@@ -144,7 +146,7 @@ internal class Boards(private val shared: Shared) : Running, Listener {
             val world = shared.worldOf(colony) ?: return@guarded
             val boards = boardsOf(colony)
             // Another player may keep the land loaded, and then they work on.
-            val goes = colony.id in letGo && watchers(colony).also { if (colony.owner in it) letGo -= colony.id }.isEmpty()
+            val goes = colony.id in letGo && watchers(colony).also { if (it.any { one -> shared.colonies.friends.runs(one, colony) }) letGo -= colony.id }.isEmpty()
             val works = !stops && !goes && isAtWork(colony)
             val now = Instant.now().toEpochMilli()
             // Also without a board: what has happened before it stood is on it at once.
@@ -240,11 +242,11 @@ internal class Boards(private val shared: Shared) : Running, Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     fun on(event: PlayerQuitEvent) {
         strangers.forget(event.player)
-        shared.colonies.ownedBy(event.player.uniqueId)?.let { look(it, stops = true) }
+        shared.colonies.all().filter { shared.colonies.restsWithout(event.player, it) }.forEach { look(it, stops = true) }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun on(event: PlayerJoinEvent) = soon { it.owner == event.player.uniqueId }
+    fun on(event: PlayerJoinEvent) = soon { shared.colonies.friends.runs(event.player.uniqueId, it) }
 
     /** What stands on its signs is as old as the chunk. */
     @EventHandler(priority = EventPriority.MONITOR)
@@ -270,7 +272,7 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         if (event.useInteractedBlock() == Event.Result.DENY) return
         val board = at(block)?.let { (board) -> board } ?: return
         event.isCancelled = true
-        if (event.hand != EquipmentSlot.HAND || player.uniqueId != board.colony.owner) return
+        if (event.hand != EquipmentSlot.HAND || !shared.colonies.friends.may(player.uniqueId, Right.MANAGE, board.colony)) return
         val index = (board.front + board.back).indexOfFirst { board.block(it) == block }
         // While it goes up it has signs of the new level that say nothing yet.
         val text = shown[board.colony.id]?.of(board)?.getOrNull(index) ?: return
@@ -286,7 +288,7 @@ internal class Boards(private val shared: Shared) : Running, Listener {
         if (strangers.mayRead(event.player, board.colony)) refuse(event.player, board.building)
     }
 
-    private val strangers = Strangers(plugin)
+    private val strangers = Strangers(plugin, shared.colonies)
 
     private fun refuse(player: Player, board: Building) = shared.builds.title(board).let { title ->
         player.sendMessage(SignText(title, Mood.NEEDS_OWNER, Entry("This belongs to the $title and cannot be broken.")).inFull)

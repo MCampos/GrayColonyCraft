@@ -227,7 +227,7 @@ class TownHallTest : HallTest() {
         tick(STEP * 2)
         assertEquals(NO_HUT, hallWaits())
         assertEquals(
-            "Building the Town Hall stopped after 1 of 223 steps: you cancelled it. The blocks that are already placed stay there. Break its " +
+            "Building the Town Hall stopped after 1 of 223 steps: it was cancelled. The blocks that are already placed stay there. Break its " +
                 "lectern to get the Town Hall back.",
             reply("colony build cancel"),
         )
@@ -248,7 +248,7 @@ class TownHallTest : HallTest() {
             assertTrue("but that could not be saved" in answer())
         }
         tick(STEP * 3)
-        assertEquals("the Builder's Hut is not finished: you cancelled it, but that could not be saved", hallWaits())
+        assertEquals("the Builder's Hut is not finished: it was cancelled, but that could not be saved", hallWaits())
         // Again, as the owner is told: the hut, not the Town Hall.
         player.performCommand("colony build cancel")
         assertTrue(answer().startsWith("Building the Builder's Hut stopped"))

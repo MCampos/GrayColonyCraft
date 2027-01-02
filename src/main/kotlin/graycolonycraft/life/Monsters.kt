@@ -4,6 +4,7 @@ import graycolonycraft.building.canStandAt
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.runnerOf
 import graycolonycraft.feature.Day
 import graycolonycraft.feature.Shared
 import graycolonycraft.home.House
@@ -81,7 +82,7 @@ internal class Monsters(private val shared: Shared, private val doorOf: (Colonis
         threats.values.removeIf { server.currentTick - it.seen >= CALM_TICKS }
         stays.keys.removeIf { server.getEntity(it) == null }
         for (colony in shared.colonies.all()) {
-            if (server.getPlayer(colony.owner) == null) continue
+            if (shared.colonies.runnerOf(colony, server) == null) continue
             for (who in shared.colonies.colonistsOf(colony)) {
                 try {
                     look(who, colony)

@@ -239,7 +239,7 @@ internal class Courier(at: Workshop, private val shared: Shared, private val all
             if (isGoal) hasBrought(errand, tool.type, 1)
             if (!tool.isUsable) {
                 val message = "The courier has brought the ${nameOf(tool.type)} of the ${title(errand.from)} to the ${title(chest.building)}: it is almost broken. Please repair it."
-                owner.sendMessage(text(message, NamedTextColor.YELLOW))
+                at.says(text(message, NamedTextColor.YELLOW))
             }
         }
         if (hands.isEmpty && hands.tool == null) finish()

@@ -5,7 +5,10 @@ import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.feature.Features
+import graycolonycraft.protection.OwnWork
 import graycolonycraft.repair.damageOf
 import graycolonycraft.repair.stepsLeft
 import graycolonycraft.repair.wordsOfOthers
@@ -509,7 +512,7 @@ class Builds internal constructor(
         val job = newJob(building, colony, blueprint)
         job.prepare(owner.world)
         if (blueprint.core != null && moves == null) {
-            owner.world.putCoreDown(site, blueprint, owner)?.let {
+            OwnWork.of(colony.id) { owner.world.putCoreDown(site, blueprint, owner) }?.let {
                 job.stop()
                 Groundwork.forget(owner.world, building.id)
                 return refused(it)
@@ -554,7 +557,7 @@ class Builds internal constructor(
     internal fun putDown(owner: Player, colony: Colony, blueprint: Blueprint, site: Site, refused: (String) -> Unit, done: (Building) -> Unit) {
         require(blueprint.isOwnersBox) { blueprint.name }
         refusal(owner.world, site, blueprint, colony)?.let { return refused(it) }
-        owner.world.putCoreDown(site, blueprint, owner)?.let { return refused(it) }
+        OwnWork.of(colony.id) { owner.world.putCoreDown(site, blueprint, owner) }?.let { return refused(it) }
         // The player first, as for every building: after a crash he must not have the item as well. Then the block, before the database has the building: in between lie
         // only the two saves of this very tick, and a crash right there takes the item.
         owner.saveData()
@@ -668,27 +671,27 @@ class Builds internal constructor(
      * with its contents too: nothing moves between the world and a player, which the server saves at different times. The answer
      * is the reason when nothing can be cancelled, otherwise null.
      */
-    fun cancel(colony: Colony): String? = cancel(colony, null)
+    fun cancel(colony: Colony): String? = cancel(colony, null, colony.owner)
 
     /**
-     * When a builder may have gone to another building a moment ago, the owner has to say which one: [number] is that of the last list that he has read.
+     * When a builder may have gone to another building a moment ago, the player [by] has to say which one: [number] is that of the last list that he has read.
      * So nothing else is ever cancelled because a building was left or finished meanwhile. The answer is the list when it takes one.
      */
-    internal fun cancel(colony: Colony, number: Int?): String? {
+    internal fun cancel(colony: Colony, number: Int?, by: UUID): String? {
         // A new place that is finished but has not taken over is no order any more, and can still be given up.
         val ready = colonies.buildingsOf(colony).filter { it.replaces != null && it.state == BuildingState.FINISHED }.map { Order(it, null) }
         val all = (orders.of(colony) + ready).ifEmpty { return "Nothing is being built in your colony." }
         val building = if (number == null) {
-            if (all.size > 1 && !orders.isByTheList(colony)) return list(colony, all)
+            if (all.size > 1 && !orders.isByTheList(colony)) return list(colony, all, by)
             // One that is just being cancelled, or could not be, is at nobody's any more. It is still the first: nobody ends the next one by asking twice.
             inTurn(colony).firstOrNull() ?: all.first().building
         } else {
-            val shown = listed[colony.id] ?: return list(colony, all)
-            all.find { it.building.id == shown.getOrNull(number - 1) }?.building ?: return "There is no number $number any more, so nothing was cancelled. ${list(colony, all)}"
+            val shown = listed[colony.id to by] ?: return list(colony, all, by)
+            all.find { it.building.id == shown.getOrNull(number - 1) }?.building ?: return "There is no number $number any more, so nothing was cancelled. ${list(colony, all, by)}"
         }
         if (building.replaces != null) return callOff(building)
         if (building.isInUse) {
-            stayAsItIs(building, colony)
+            stayAsItIs(building, colony, by)
             orders.look(colony)
             return null
         }
@@ -707,33 +710,33 @@ class Builds internal constructor(
             if (result == StoreResult.STORED) {
                 idle.remove(building.id)
                 worldOf(building)?.let { Groundwork.forget(it, building.id) }
-                plugin.logger.info("${name(building, colony)} $stopped: its owner cancelled it")
+                plugin.logger.info("${name(building, colony)} $stopped: it was cancelled")
                 val back = Blueprints.all[building.type]?.let(::howToGetBack).orEmpty()
-                tell(colony, "Building the $title $stopped: you cancelled it.$rest$back", NamedTextColor.RED)
+                tell(colony, "Building the $title $stopped: it was cancelled.$rest$back", NamedTextColor.RED, by)
             } else if (result == StoreResult.SWITCHED_OFF) {
                 // Nobody knows whether it is in the database: the removal may have taken effect, or the order may not.
-                idle[building.id] = "you cancelled it, but the colony database cannot be used"
+                idle[building.id] = "it was cancelled, but the colony database cannot be used"
                 plugin.logger.warning("${name(building, colony)} $stopped, but may go on after the next start")
                 val message = "Building the $title $stopped, but the colony database cannot be used: it may go on after " +
                     "the next server restart. Please tell an administrator.$rest"
-                tell(colony, message, NamedTextColor.RED)
+                tell(colony, message, NamedTextColor.RED, by)
             } else {
-                idle[building.id] = "you cancelled it, but that could not be saved"
+                idle[building.id] = "it was cancelled, but that could not be saved"
                 plugin.logger.warning("${name(building, colony)} $stopped, but goes on after the next start")
                 val message = "Building the $title $stopped, but that could not be saved: it goes on after the next " +
                     "server restart. Cancel it again to end it for good.$rest"
-                tell(colony, message, NamedTextColor.RED)
+                tell(colony, message, NamedTextColor.RED, by)
             }
         }
         orders.look(colony)
         return null
     }
 
-    /** What the owner has read last, by the id of the colony: the ids of the buildings. */
-    private val listed = HashMap<UUID, List<UUID>>()
+    /** What a player has read last, by the ids of the colony and of him: the ids of the buildings. */
+    private val listed = HashMap<Pair<UUID, UUID>, List<UUID>>()
 
-    private fun list(colony: Colony, all: List<Order>): String {
-        listed[colony.id] = all.map { it.building.id }
+    private fun list(colony: Colony, all: List<Order>, by: UUID): String {
+        listed[colony.id to by] = all.map { it.building.id }
         val lines = all.mapIndexed { i, (building, post) -> "${i + 1}: ${title(building)}" + post?.worker?.let { " (${it.name} is there)" }.orEmpty() }
         return "Type /colony build cancel and the number of the building: ${lines.inOneList()}."
     }
@@ -743,20 +746,20 @@ class Builds internal constructor(
      * upgrade the database hears only when these are on the disk, see [unwritten]: until then the next start goes on with the work, so that no hole
      * stays. Of a repair it hears at once: a hole that a crash brings back is damage again, and the owner has ended the order.
      */
-    private fun stayAsItIs(building: Building, colony: Colony) {
+    private fun stayAsItIs(building: Building, colony: Colony, by: UUID) {
         jobs.remove(building.id)?.stop()
         idle.remove(building.id)
         val now = if (building.isUpgraded) building.copy(level = building.level - 1) else building
         if (building.isUpgraded) rememberHigher(building)
         colonies.finish(now)
         val (work, doing) = if (building.isUpgraded) "upgrade" to "Building" else "repair" to "Repairing"
-        plugin.logger.info("${name(building, colony)} stays at level ${now.level}: its owner cancelled the $work")
-        val message = "$doing the ${title(building)} stopped: you cancelled it. The blocks that are already placed stay there. It stays at level ${now.level}."
+        plugin.logger.info("${name(building, colony)} stays at level ${now.level}: the $work was cancelled")
+        val message = "$doing the ${title(building)} stopped: it was cancelled. The blocks that are already placed stay there. It stays at level ${now.level}."
         // Also for a repair, and before its answer: an order that comes in between takes it out, see [order], so nothing old is stored after that.
         unwritten[now] = ticksUntilWritten()
         fun tellIt() {
             val until = unwritten[now]?.let { " If the server stops in the next ${it / (20 * 60) + 1} minutes, the work goes on; then cancel it again." }
-            tell(colony, message + until.orEmpty(), NamedTextColor.RED)
+            tell(colony, message + until.orEmpty(), NamedTextColor.RED, by)
         }
         if (building.isUpgraded) return tellIt()
         colonies.replace(now.copy(state = BuildingState.FINISHED)) {
@@ -849,7 +852,7 @@ class Builds internal constructor(
     private fun lacking(post: BuildPost, building: Building): Set<Material>? {
         val world = worldOf(building) ?: return null
         val blueprint = building.blueprint ?: return null
-        if (plugin.server.getPlayer(post.colony.owner) == null || !world.hasLoaded(building.site, blueprint)) return null
+        if (colonies.runnerOf(post.colony, plugin.server) == null || !world.hasLoaded(building.site, blueprint)) return null
         val store = when (val from = payerOf(world, building, post)) {
             is Supply.None -> return null
             is Supply.Free -> return emptySet()
@@ -943,7 +946,7 @@ class Builds internal constructor(
     }
 
     private fun newJob(building: Building, colony: Colony, blueprint: Blueprint) = BuildJob(
-        plugin, colony.owner, blueprint, building.site, { supplyOf(it, building) },
+        plugin, Runs(colony.id, { colonies.runnerOf(colony, plugin.server) }, { colonies.tell(colony, plugin.server, it) }), blueprint, building.site, { supplyOf(it, building) },
         { world, site, design -> builderOf(world, site, design, orders.holderOf(building, colony) ?: orders.manned(colony).first()) },
         waits = { reason ->
             plugin.logger.info("${name(building, colony)} waits. The owner was told: $reason")
@@ -989,13 +992,13 @@ class Builds internal constructor(
         return listOfNotNull(others, fell).joinToString("") { " $it" }
     }
 
-    private fun tell(colony: Colony, message: String, colour: NamedTextColor) {
-        plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, colour))
+    private fun tell(colony: Colony, message: String, colour: NamedTextColor, also: UUID? = null) {
+        colonies.tell(colony, plugin.server, text(message, colour), also?.let(plugin.server::getPlayer))
     }
 
     private fun name(building: Building, colony: Colony) = building.corner.run {
         // It may have another name by now.
-        val now = colonies.ownedBy(colony.owner) ?: colony
+        val now = colonies.now(colony)
         "The ${title(building)} of the colony \"${now.name}\" (${now.owner}) at $x, $y, $z in $world"
     }
 

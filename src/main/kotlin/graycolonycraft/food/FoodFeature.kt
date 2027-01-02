@@ -10,6 +10,8 @@ import graycolonycraft.building.placesToReach
 import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.cook.COOKHOUSE
 import graycolonycraft.feature.Activity
 import graycolonycraft.feature.Arrival
@@ -58,7 +60,7 @@ private class Needs(private val shared: Shared) : Running {
 
     /** Hunger and happiness change once a minute, so that not every look is a write to the database. */
     private fun look(colony: Colony) {
-        if (shared.plugin.server.getPlayer(colony.owner) == null) return
+        if (colonies.runnerOf(colony, shared.plugin.server) == null) return
         val world = shared.worldOf(colony) ?: return
         val people = colonies.colonistsOf(colony)
         people.forEach { who ->
@@ -96,7 +98,7 @@ private class Needs(private val shared: Shared) : Running {
         } else {
             "Your colonists are hungry and working more slowly: there is no food, such as bread, in ${store.name}."
         }
-        shared.plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
+        colonies.tell(colony, shared.plugin.server, text(message, NamedTextColor.YELLOW))
     }
 
     override fun menu(colony: Colony): List<MenuEntry> = listOf(menu.entry(colony))
@@ -165,7 +167,7 @@ private class Eating(private val shared: Shared) : Activity {
     override fun wants(who: Colonist, colony: Colony, world: World): Boolean {
         val life = shared.colonies.lifeOf(who)
         if (life.food > HUNGRY && (who.id !in seats || life.food >= SATED)) return false
-        return shared.plugin.server.getPlayer(colony.owner) != null && shared.nextBite(world, colony, life) != null
+        return shared.colonies.runnerOf(colony, shared.plugin.server) != null && shared.nextBite(world, colony, life) != null
     }
 
     override fun look(who: Colonist, body: Body?, world: World): Boolean {

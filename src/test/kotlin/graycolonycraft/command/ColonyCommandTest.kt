@@ -61,12 +61,12 @@ class ColonyCommandTest {
 
     @Test
     fun `an unknown subcommand is named and the known ones are listed`() {
-        assertEquals("Unknown subcommand \"fly\". Usage: /colony <border|build|create|hello|info|rename>", replyTo("colony fly"))
+        assertEquals("Unknown subcommand \"fly\". Usage: /colony <border|build|create|friends|hello|info|rename>", replyTo("colony fly"))
     }
 
     @Test
     fun `no subcommand shows the usage`() {
-        assertEquals("Usage: /colony <border|build|create|hello|info|rename>", replyTo("colony"))
+        assertEquals("Usage: /colony <border|build|create|friends|hello|info|rename>", replyTo("colony"))
     }
 
     @Test
@@ -78,7 +78,7 @@ class ColonyCommandTest {
 
     @Test
     fun `without any permission no subcommand is offered`() {
-        listOf("border", "build", "create", "hello", "info", "rename").forEach {
+        listOf("border", "build", "create", "friends", "hello", "info", "rename").forEach {
             player.addAttachment(plugin, "graycolonycraft.command.$it", false)
         }
 

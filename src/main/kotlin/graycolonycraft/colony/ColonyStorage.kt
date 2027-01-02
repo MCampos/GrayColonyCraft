@@ -139,4 +139,16 @@ interface ColonyStorage : AutoCloseable {
 
     /** Null: it is as at first again. Throws like [create]. */
     fun setForPlayer(player: UUID, name: String, value: Int?)
+
+    /** Who has a rank in each colony: by the id of the colony, and then by that of the player. */
+    fun loadMembers(): Map<UUID, Map<UUID, Member>>
+
+    /** Null: the [player] is as everybody else in the [colony] with this id. The colony must be stored. Throws like [create]. */
+    fun setMember(colony: UUID, player: UUID, member: Member?)
+
+    /** What the owner of each colony has switched, by the id of the colony. */
+    fun loadRights(): Map<UUID, Map<RightOfRank, Boolean>>
+
+    /** Null: it is as at first again. The [colony] with this id must be stored. Throws like [create]. */
+    fun setRight(colony: UUID, of: RightOfRank, allowed: Boolean?)
 }

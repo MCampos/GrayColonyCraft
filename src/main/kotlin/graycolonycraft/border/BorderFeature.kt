@@ -95,7 +95,7 @@ internal class Borders(private val shared: Shared) : Running {
         // From time to time for one who stands still too: land was loaded or dug away, or another plugin has cleared displays away.
         if (isSame && now - view.drawn < AGAIN_TICKS) return
         val bars = lands.flatMap { colony ->
-            world.border(colony.claim, colony.centre, here).map { (away, bar) -> away to (bar to (colony.owner == view.player.uniqueId)) }
+            world.border(colony.claim, colony.centre, here).map { (away, bar) -> away to (bar to shared.colonies.friends.runs(view.player.uniqueId, colony)) }
         }.sortedBy { it.first }.take(MOST).map { it.second }.toSet()
         view.shown.entries.removeIf { (bar, display) ->
             val goes = bar !in bars || !display.isValid || display.world != world

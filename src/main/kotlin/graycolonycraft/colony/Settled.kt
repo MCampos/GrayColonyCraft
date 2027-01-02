@@ -62,6 +62,9 @@ internal class Settled<V : Any>(stored: Map<UUID, Map<String, V>>) {
         fun after(all: Map<String, V>): Map<String, V> = if (value == null) all - name else all + (name to value)
     }
 
+    /** Everybody of whom something is stored. */
+    val owners: Set<UUID> get() = stored.keys.toSet()
+
     fun of(owner: UUID): Map<String, V> {
         val all = stored[owner].orEmpty()
         return if (underWay.isEmpty()) all else underWay.filter { it.owner == owner }.fold(all) { before, change -> change.after(before) }

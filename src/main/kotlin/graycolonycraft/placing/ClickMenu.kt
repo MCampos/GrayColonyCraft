@@ -2,6 +2,8 @@ package graycolonycraft.placing
 
 import graycolonycraft.board.widthOf
 import graycolonycraft.building.shortened
+import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.feature.MenuEntry
 import net.kyori.adventure.text.Component.text
 import net.kyori.adventure.text.format.NamedTextColor
@@ -10,14 +12,16 @@ import org.bukkit.Server
 import org.bukkit.entity.Player
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemStack
-import java.util.UUID
 
-/** A menu with pictures that the [owner] can click on. Others only look. [Placing] hears the clicks. */
+/** A menu of a [colony] with pictures that whoever has the right there can click on. Others only look. [Placing] hears the clicks, and asks who may. */
 internal interface Clickable : LookOnly {
-    val owner: UUID
+    val colony: Colony
 
     /** What a click on this slot does, or null. */
     fun at(slot: Int): ((Player) -> Unit)?
+
+    /** What somebody has to be allowed for the click on this slot. */
+    fun rightAt(slot: Int): Right = Right.MANAGE
 
     /** What a click on [item] in the own inventory does, below the menu, or null. It is a copy: nothing leaves the inventory. */
     fun atOwn(item: ItemStack): ((Player) -> Unit)? = null
@@ -55,7 +59,7 @@ internal fun turnPage(page: Int, pages: Int, turn: (Int) -> Unit): MenuEntry {
 internal class ClickMenu(
     private val server: Server,
     val title: String,
-    override val owner: UUID,
+    override val colony: Colony,
     private val own: (ItemStack) -> ((Player) -> Unit)? = { null },
     private val entries: () -> List<MenuEntry>,
 ) : Clickable {
@@ -68,9 +72,11 @@ internal class ClickMenu(
 
     override fun at(slot: Int) = shown.getOrNull(slot)?.click
 
+    override fun rightAt(slot: Int) = shown.getOrNull(slot)?.right ?: Right.MANAGE
+
     override fun atOwn(item: ItemStack) = own(item)
 
-    override fun again() = ClickMenu(server, title, owner, own, entries)
+    override fun again() = ClickMenu(server, title, colony, own, entries)
 
     override fun getInventory(): Inventory = menu
 

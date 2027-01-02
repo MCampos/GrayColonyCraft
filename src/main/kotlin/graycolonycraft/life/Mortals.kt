@@ -7,6 +7,8 @@ import graycolonycraft.building.jobsOf
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.StoreResult
+import graycolonycraft.colony.runnerOf
+import graycolonycraft.colony.tell
 import graycolonycraft.feature.Activity
 import graycolonycraft.feature.LeftBehind
 import graycolonycraft.feature.Running
@@ -117,7 +119,7 @@ internal class Mortals(private val shared: Shared) : Running, Listener, Activity
     }
 
     /** Only while the owner is there, and not in the first moments after it came, was put somewhere or got another body. */
-    private fun mayBeHurt(colony: Colony, body: Body, condition: Condition) = server.getPlayer(colony.owner) != null && !condition.isDying &&
+    private fun mayBeHurt(colony: Colony, body: Body, condition: Condition) = shared.colonies.runnerOf(colony, server) != null && !condition.isDying &&
         body.settledFor >= SAFE_TICKS && server.currentTick >= condition.sparedUntil
 
     private fun conditionOf(who: Colonist, being: LivingEntity): Condition {
@@ -253,7 +255,7 @@ internal class Mortals(private val shared: Shared) : Running, Listener, Activity
     private fun gone(colony: Colony, who: Colonist, place: Location, message: String) {
         shared.people.forget(who)
         plugin.logger.info("The colonist ${who.name} of the colony ${colony.id} is dead. The owner was told: $message")
-        server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.RED))
+        shared.colonies.tell(colony, server, text(message, NamedTextColor.RED))
         if (!place.isWorldLoaded || !place.world.isChunkLoaded(place.blockX shr 4, place.blockZ shr 4)) return
         place.world.playSound(place, Sound.ENTITY_PLAYER_DEATH, 1f, 1f)
         place.world.spawnParticle(Particle.POOF, place.clone().add(0.0, 1.0, 0.0), 20, 0.3, 0.6, 0.3, 0.02)

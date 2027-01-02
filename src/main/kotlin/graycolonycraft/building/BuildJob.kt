@@ -1,6 +1,7 @@
 package graycolonycraft.building
 
 import graycolonycraft.colony.BlockPosition
+import graycolonycraft.protection.OwnWork
 import graycolonycraft.repair.isGap
 import graycolonycraft.repair.stepsLeft
 import graycolonycraft.skill.Act
@@ -43,6 +44,9 @@ private const val MOST_TIMES = 3
 
 private const val ERROR = "there was an error, please tell an administrator"
 
+/** For which [colony] something is built, by its id, in the name of which [player] just now, and who reads what there is to say. Null: nobody of it is on the server. */
+internal class Runs(val colony: UUID, val player: () -> Player?, val tell: (Component) -> Unit = { player()?.sendMessage(it) })
+
 /**
  * One building going up, on the server thread. What stands in the world is its only measure of progress: the next step is always
  * the first one of the plan that does not stand. So it can begin on a half-built site, and builds again what has been lost.
@@ -57,7 +61,7 @@ private const val ERROR = "there was an error, please tell an administrator"
  */
 class BuildJob internal constructor(
     private val plugin: Plugin,
-    private val owner: UUID,
+    private val whose: Runs,
     val blueprint: Blueprint,
     val site: Site,
     private val supply: (World) -> Supply,
@@ -294,7 +298,7 @@ class BuildJob internal constructor(
     internal fun makesWay(being: LivingEntity): Boolean = ++crowded >= CROWDED && builder?.putsAside(being) == true
 
     internal fun tellOwner(message: Component) {
-        server.getPlayer(owner)?.sendMessage(message)
+        whose.tell(message)
     }
 
     private fun builderIn(world: World): Builder = builder ?: newBuilder(world, site, blueprint).also { builder = it }
@@ -544,7 +548,7 @@ class BuildJob internal constructor(
         val world = world()
         // It belongs to the world that is gone.
         if (world == null) releaseBuilder()
-        val player = server.getPlayer(owner)
+        val player = whose.player()
         when {
             player == null -> waitFor("you are away")
             world == null -> waitFor("its world is not loaded")
@@ -583,10 +587,10 @@ class BuildJob internal constructor(
 
     private fun guarded(work: () -> Unit) {
         try {
-            work()
+            OwnWork.of(whose.colony, work)
         } catch (e: Throwable) {
             openRequest = null
-            if (ERROR !in told) plugin.logger.log(Level.SEVERE, "A step of building the ${blueprint.name} of $owner failed", e)
+            if (ERROR !in told) plugin.logger.log(Level.SEVERE, "A step of building the ${blueprint.name} of the colony ${whose.colony} failed", e)
             if (!over) waitFor(ERROR, SLOW_TICKS)
         }
     }

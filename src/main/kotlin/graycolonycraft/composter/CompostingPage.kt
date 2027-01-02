@@ -54,7 +54,7 @@ internal class CompostingPage(private val shared: Shared, private val composting
         // The order stays as it is now, so that nothing moves away under the hand.
         val pages = COMPOSTED.sortedByDescending { there[it] ?: 0 }.chunked(A_PAGE)
         var shown = 0
-        shared.open(player, ClickMenu(player.server, kindsTitle(shared.builds.title(hut)), colony.owner) {
+        shared.open(player, ClickMenu(player.server, kindsTitle(shared.builds.title(hut)), colony) {
             val now = open(hut)
             val head = "Click on a kind to leave it alone, or to use it again. No food is ever used.".inLines()
             listOf(MenuEntry(picture(Material.COMPOSTER, "What becomes bone meal", head)) { open(it, hut) }) + pages[shown].map { kind(hut, it, now) } + turnPage(shown, pages.size) { shown = it }

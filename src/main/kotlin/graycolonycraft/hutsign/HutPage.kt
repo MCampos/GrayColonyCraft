@@ -35,19 +35,19 @@ import org.bukkit.Material
 import org.bukkit.entity.Player
 
 /**
- * The page of one building: who works there, or what lies in a Warehouse, what is lacking, what can be set, and the news. Everybody can read it, and only the owner's clicks do
+ * The page of one building: who works there, or what lies in a Warehouse, what is lacking, what can be set, and the news. Everybody can read it, and only the clicks of who may do that
  * something. Everything is asked anew when it is drawn. Server thread only.
  */
 internal class HutPage(private val shared: Shared) {
     private val colonies = shared.colonies
 
     fun open(player: Player, colony: Colony, building: Building) =
-        shared.open(player, PageMenu(player.server, shared.builds.title(building), colony.owner) { page(colony, building) })
+        shared.open(player, PageMenu(player.server, shared.builds.title(building), colony) { page(player, colony, building) })
 
-    private fun page(colony: Colony, old: Building): Map<Int, MenuEntry> {
+    private fun page(player: Player, colony: Colony, old: Building): Map<Int, MenuEntry> {
         val building = colonies.buildingsOf(colony).find { it.id == old.id } ?: return mapOf(0 to MenuEntry(picture(Material.PAPER, "This building is no longer there", emptyList())))
         val workers = colonies.workersOf(building)
-        val paused = shared.plugin.server.whyPaused(colony, building)
+        val paused = shared.plugin.server.whyPaused(colonies, colony, building)
         // Nobody works in a Warehouse. What lies there has this place.
         val people = if (building.type == WAREHOUSE) shared.running.firstNotNullOfOrNull { it as? KnowsRoom }?.contentsOf(building).orEmpty()
         else workers.map { worker(colony, building, it, paused) } + List(maxOf(0, building.posts - workers.size)) { nobody(colony) }
@@ -55,7 +55,7 @@ internal class HutPage(private val shared: Shared) {
         val rows = listOf(
             listOf(summary(building, matters.size, paused)) + people.take(ROW - 1),
             if (matters.size <= ROW) matters else matters.take(ROW - 1) + MenuEntry(picture(Material.PAPER, "and ${matters.size - ROW + 1} more", emptyList())),
-            shared.running.flatMap { it.menuOf(building) }.take(ROW),
+            shared.running.flatMap { it.menuOf(building) + it.menuFor(building, player) }.take(ROW),
         ).filter { it.isNotEmpty() }
         val top = rows.flatMapIndexed { row, entries -> entries.mapIndexed { i, entry -> row * ROW + i to entry } }
         return (top + news(colony, building).mapIndexed { i, entry -> rows.size * ROW + i to entry }).toMap()
@@ -107,7 +107,7 @@ internal class HutPage(private val shared: Shared) {
         val hint = if (one.nobody > 0) shared.running.firstNotNullOfOrNull { it.hintFor(colony, one.request) } else null
         val lines = parts + any + todo + hint?.words?.inLines().orEmpty().map { it.color(NamedTextColor.YELLOW) }
         val type = Material.matchMaterial(item)?.takeIf { it.isItem } ?: Material.CHEST
-        return MenuEntry(picture(type, "Missing: ${counted(one.request.count, item)}", lines), hint?.click)
+        return MenuEntry(picture(type, "Missing: ${counted(one.request.count, item)}", lines), click = hint?.click)
     }
 
     // ---- News

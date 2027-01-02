@@ -222,7 +222,7 @@ internal class GrowthTest {
     private fun answers(): List<MenuEntry> {
         click(growth.menu(colony).single())
         val menu = opened!!
-        return (0 until 3).map { slot -> MenuEntry(menu.getInventory().getItem(slot)!!, menu.at(slot)) }
+        return (0 until 3).map { slot -> MenuEntry(menu.getInventory().getItem(slot)!!, click = menu.at(slot)) }
     }
 
     // ---- Children

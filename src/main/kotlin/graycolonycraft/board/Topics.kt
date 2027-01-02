@@ -427,7 +427,7 @@ internal class Topics(private val shared: Shared) {
         val name = nameOf(who, job).let { if (best?.first?.id == who.id && !colonies.skills.isBeginner(who, shared.neededNowBy(who)!!) && fits("$it $STAR")) "$it $STAR" else it }
         val more = listOfNotNull(best?.second)
         val place = colonies.buildingsOf(colony).find { it.id == life.workplace }
-        if (place != null && shared.plugin.server.whyPaused(colony, place) != null) {
+        if (place != null && shared.plugin.server.whyPaused(shared.colonies, colony, place) != null) {
             return SignText(name, Mood.PAUSED, Entry("Paused, because nobody is near the hut", "Paused: nobody is near"))
         }
         val work = workOf(who)

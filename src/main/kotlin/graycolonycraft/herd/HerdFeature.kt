@@ -6,6 +6,7 @@ import graycolonycraft.building.Workplace
 import graycolonycraft.building.letGo
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
 import graycolonycraft.command.refuse
@@ -26,11 +27,11 @@ import graycolonycraft.placing.Clickable
 import graycolonycraft.placing.inLines
 import graycolonycraft.placing.line
 import graycolonycraft.placing.picture
-import java.util.UUID
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Material
 import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
+import java.util.UUID
 
 /** The four huts with animals, each with one herder. */
 internal object HerdFeature : Feature {
@@ -101,7 +102,7 @@ private class Herders(private val shared: Shared, private val crews: List<Runnin
     }
 
     /** The huts after the first [skipped] ones. When there are more than a page has places, its last picture opens the next one. */
-    private fun page(colony: Colony, skipped: Int = 0): ClickMenu = ClickMenu(shared.plugin.server, PAGE, colony.owner) {
+    private fun page(colony: Colony, skipped: Int = 0): ClickMenu = ClickMenu(shared.plugin.server, PAGE, colony) {
         val huts = hutsOf(colony).drop(skipped)
         if (huts.size <= PLACES) huts.flatMap(::menuOf)
         else huts.take(PLACES - 1).flatMap(::menuOf) + MenuEntry(picture(Material.ARROW, "More huts", "Shows the next ones.".inLines())) { player -> shared.open(player, page(colony, skipped + PLACES - 1)) }
@@ -125,10 +126,10 @@ private class Herders(private val shared: Shared, private val crews: List<Runnin
 
     /** To what the picture has offered, whatever has been clicked since. */
     private fun switch(player: Player, hut: Building, on: Boolean) {
-        val colony = shared.colonies.ownedBy(player.uniqueId) ?: return player.refuse("This is no longer your colony.")
+        val colony = shared.colonies.where(player.uniqueId, Right.MANAGE, hut.colony) ?: return player.refuse("This is no longer your colony.")
         if (hutsOf(colony).none { it.id == hut.id }) return player.refuse("This hut is no longer there.")
         shared.colonies.letSlaughter(hut, on) { result ->
-            val now = shared.plugin.server.getPlayer(colony.owner) ?: return@letSlaughter
+            val now = shared.plugin.server.getPlayer(player.uniqueId) ?: return@letSlaughter
             if (result != StoreResult.STORED) now.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be saved, so nothing has changed for the ${shared.builds.title(hut)}. Please try again later.")
             (now.openInventory.topInventory.holder as? Clickable)?.takeIf { it !is ClickMenu || it.title == PAGE }?.let { shared.open(now, it.again()) }
         }

@@ -12,6 +12,7 @@ import graycolonycraft.colony.BlockPosition
 import graycolonycraft.colony.Colonist
 import graycolonycraft.colony.Colony
 import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.tell
 import graycolonycraft.composter.BoneMeal
 import graycolonycraft.feature.Carried
 import graycolonycraft.feature.Hint
@@ -210,7 +211,7 @@ internal class Lumberjacks(
         val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }, { colonies.workerOf(hut) }, entrances) { reason ->
             plugin.logger.info("The lumberjack of the colony ${colony.id} waits. The owner was told: $reason")
             val message = "The lumberjack waits: $reason. Work goes on by itself as soon as possible."
-            plugin.server.getPlayer(colony.owner)?.sendMessage(text(message, NamedTextColor.YELLOW))
+            colonies.tell(colony, plugin.server, text(message, NamedTextColor.YELLOW))
         }
         val taken = { all.values.filter { it.hut.id != hut.id }.flatMap { it.load.roots } }
         return Work(colony, hut, load, hands, Lumberjack(place, load, bees, { leavesLacking(colony) }, boneMeal, taken).also { begins(hut, it) }).also { all[hut.id] = it }

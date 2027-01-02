@@ -6,6 +6,7 @@ import graycolonycraft.building.Job
 import graycolonycraft.building.Workplace
 import graycolonycraft.building.designs.styledLevelsOf
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.Right
 import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
@@ -82,10 +83,10 @@ internal object LumberFeature : Feature {
 
     /** To what the picture has offered, whatever has been clicked since. */
     private fun switchNests(shared: Shared, player: Player, hut: Building, on: Boolean) {
-        val colony = shared.colonies.ownedBy(player.uniqueId)?.takeIf { it.id == hut.colony } ?: return player.refuse("This is no longer your colony.")
+        val colony = shared.colonies.where(player.uniqueId, Right.MANAGE, hut.colony) ?: return player.refuse("This is no longer your colony.")
         if (shared.colonies.buildingsOf(colony).none { it.id == hut.id }) return player.refuse("This hut is no longer there.")
         shared.colonies.setIn(hut, Settings.CUT_BEE_NESTS, if (on) 1 else 0) { result ->
-            val now = shared.plugin.server.getPlayer(colony.owner) ?: return@setIn
+            val now = shared.plugin.server.getPlayer(player.uniqueId) ?: return@setIn
             if (result != StoreResult.STORED) now.refuse(if (result == StoreResult.SWITCHED_OFF) SWITCHED_OFF else "That could not be saved, so nothing has changed. Please try again later.")
             (now.openInventory.topInventory.holder as? Clickable)?.takeIf { it !is ClickMenu }?.let { shared.open(now, it.again()) }
         }

@@ -217,7 +217,7 @@ internal class FuelPageTest {
     @Test
     fun `only the owner changes it, and not in a building that is gone`() {
         open(smeltery)
-        assertEquals(player.uniqueId, page!!.owner)
+        assertEquals(player.uniqueId, page!!.colony.owner)
         val stranger = server.addPlayer()
         click(slotOf(Material.COAL), stranger)
         assertEquals("This is no longer your colony.", plain(stranger.nextComponentMessage()!!))
