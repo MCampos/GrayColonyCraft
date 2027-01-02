@@ -734,7 +734,7 @@ internal class DeathTest {
         val data = world.persistentDataContainer
         val hands = org.bukkit.NamespacedKey("graycolonycraft", "hands_${who.id}")
         val text = data.get(hands, org.bukkit.persistence.PersistentDataType.STRING)!!
-        data.set(hands, org.bukkit.persistence.PersistentDataType.STRING, "NO_SUCH_THING=1")
+        data.set(hands, org.bukkit.persistence.PersistentDataType.STRING, "DIRT=many")
         seconds(61)
         assertEquals(0 to 0, lying(Material.DIRT) to lying(Material.STONE_SHOVEL))
         assertEquals(setOf("hands_${who.id}", "tool_${who.id}", "place_${who.id}"), data.keys.map { it.key }.toSet())

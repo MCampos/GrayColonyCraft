@@ -202,6 +202,8 @@ internal class Loads(
         } catch (e: RuntimeException) {
             plugin.logger.log(Level.WARNING, "What the builder of the colony ${load.colony.id} had in its hands cannot be read, and is lost", e)
             true
+        } finally {
+            load.hands.isCarriedFor(world, load.key)
         }
     }
 

@@ -323,8 +323,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val fuels:
     private fun make(design: Blueprint, dish: Dish, times: Int, things: Map<Material, Int>, isForStore: Boolean = false): Errand {
         val table = design.parts.entries.first { it.value.block == "crafting_table" }.key
         return Errand("makes ${manyOf(dish.product.item)}", things, at.building.site.at(table), dish.product, makes = dish.makes * times, isForStore = isForStore) {
-            things.forEach { (type, count) -> check(hands.take(type, count)) }
-            hands.add(dish.product, dish.makes * times)
+            check(hands.make(things, dish.product, dish.makes * times))
             learns(Act.MEAL_COOKED, times)
         }
     }
@@ -346,7 +345,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val fuels:
             if (oven.raw == null) oven.takeBucket(hands)
             val food = oven.done ?: oven.raw?.takeIf { !oven.burns && !rules.mayMake(Dish.ofRaw.getValue(it.type).product, listOf(it.type)) } ?: return@let
             if (oven.done != null) oven.inventory.result = null else oven.inventory.smelting = null
-            hands.add(food.type, food.amount)
+            hands.add(food.type, food.amount, place, inOneGo = true)
             if (oven.done != null) learns(Act.MEAL_COOKED, food.amount)
         }
     }
@@ -369,7 +368,7 @@ internal class Cook(at: Workshop, private val shared: Shared, private val fuels:
         val count = minOf(all, left ?: rules.burns.first { it.type == fuel!!.first }.makes(fuel!!.second))
         return Errand("cooks ${manyOf(dish.product.item)}", listOfNotNull(raw to count, fuel).toMap(), oven.place, dish.product, fuel?.first, makes = count, isForStore = isForStore) {
             val now = ovenAt(world, oven.place)
-            if (now?.isFree == true && hands.take(raw, count)) {
+            if (now?.isFree == true && hands.take(raw, count, oven.place, inOneGo = true)) {
                 now.holds = raw.item
                 now.inventory.smelting = ItemStack.of(raw, count)
                 fuel?.let { (type, pieces) -> now.putFuel(hands, type, pieces) }

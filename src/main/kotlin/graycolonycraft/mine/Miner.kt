@@ -334,7 +334,7 @@ internal class Miner(at: Workshop, private val random: Random = Random) : Digger
         val block = (listOf(shaft.ladder(depth + 1)) + shaft.walls(depth)).find(shaft::isRock) ?: shaft.holder(depth)
         if (!breaks(block)) return
         findsLeft--
-        hands.add(Finds.one(at.building.workingLevel, random), 1)
+        hands.add(Finds.one(at.building.workingLevel, random), 1, block.position(), isNew = true)
         learns(Act.ROCK_SEARCHED)
         wear(block)
         pause(FIND_TICKS)

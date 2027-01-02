@@ -140,7 +140,7 @@ internal fun World.place(site: Site, step: Step, owner: Player, payer: Payer? = 
         }
         // All is as it was before, but for what a listener has done elsewhere.
         whyNot()?.let { return it }
-        if (payer?.take(step.item) == false) return ITEM_GONE
+        if ((if (payer is Hands) payer.pay(step.item, 1, new[0].first.at()) else payer?.take(step.item)) == false) return ITEM_GONE
     } catch (e: Throwable) {
         takeBackOurs()
         throw e

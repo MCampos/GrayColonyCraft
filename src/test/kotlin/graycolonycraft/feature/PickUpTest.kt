@@ -435,7 +435,7 @@ internal class PickUpTest {
         assertEquals(2, kept.size)
         saves.clear()
         until("it is in the store") { chestOf(hut).count(Material.APPLE) == 3 }
-        assertTrue(saves.first().none { it in kept })
+        assertTrue(saves.first().none { it in kept && !it.startsWith("tool_") })
         assertEquals(worn(), chestOf(hut).contents.filterNotNull().single { it.type == Material.IRON_PICKAXE })
         restart()
         seconds(40)
@@ -470,7 +470,7 @@ internal class PickUpTest {
         assertEquals(2, kept.size)
         saves.clear()
         assertEquals(mapOf(Material.APPLE to 3), running.last().lost(idle)!!.contents)
-        assertTrue(saves.first().none { it in kept })
+        assertTrue(saves.first().none { it in kept && !it.startsWith("tool_") })
         assertEquals(1, lying(Material.IRON_PICKAXE))
         saves.clear()
         assertTrue(running.last().lost(idle)!!.isEmpty)

@@ -198,9 +198,15 @@ internal class Lumberjacks(
             }
         }
         load.keepOwed(world, hut.id)
+        val wood = LeftBehind.takeUp(plugin, world, Load.woodOf(hut.id))?.also { toSave += world } ?: Hands()
         val hands = LeftBehind.takeUp(plugin, world, hut.id, keepsTool = true)?.also { toSave += world }
             ?: read { Hands.takeFrom(world, handsOf(colony))?.also { LeftBehind.keepTool(world, hut.id, hut.corner, it) } } ?: Hands()
-        atWork += hut.id
+        // After a crash the tree may be another one than the logs are of.
+        if (!load.takeWood(wood)) hands.addAll(wood)
+        load.wood.brought = { type, count -> stores.brought(colony.id, type, count) }
+        hands.isCarriedFor(world, hut.id) { LeftBehind.keepPlace(world, hut.id, hut.corner, hands) }
+        load.wood.isCarriedFor(world, Load.woodOf(hut.id)) { LeftBehind.keepPlace(world, Load.woodOf(hut.id), hut.corner, load.wood) }
+        atWork += listOf(hut.id, Load.woodOf(hut.id))
         val place = Workshop(plugin, colonies, stores, colony, hut, hands, { personOf(hut) }, { colonies.workerOf(hut) }, entrances) { reason ->
             plugin.logger.info("The lumberjack of the colony ${colony.id} waits. The owner was told: $reason")
             val message = "The lumberjack waits: $reason. Work goes on by itself as soon as possible."
@@ -243,8 +249,7 @@ internal class Lumberjacks(
         letGo(plugin, work.lumberjack::release)
         return Hands().apply {
             addAll(work.hands)
-            add(work.load.kind.log, work.load.count)
-            work.load.count = 0
+            addAll(work.load.wood)
         }
     }
 
@@ -264,30 +269,31 @@ internal class Lumberjacks(
         val ending = all.values.filter(some)
         ending.forEach { work ->
             letGo(plugin, work.lumberjack::release)
-            atWork -= work.hut.id
+            atWork -= setOf(work.hut.id, Load.woodOf(work.hut.id))
             worldOf(work.colony)?.let {
                 work.load.writeTo(it, work.hut.id)
-                save(it, work)
+                save(it, Load.woodOf(work.hut.id), work.hut, work.load.wood)
+                save(it, work.hut.id, work.hut, work.hands)
             }
         }
         all.values.removeAll(ending.toSet())
     }
 
-    private fun save(world: World, work: Work) {
+    private fun save(world: World, whose: UUID, hut: Building, hands: Hands) {
+        if (!hands.isBare) return LeftBehind.leave(world, whose, hut.corner, hands)
         // What is written may be older.
-        if (work.hands.isEmpty && work.hands.tool == null) {
-            LeftBehind.keepTool(world, work.hut.id, work.hut.corner, work.hands)
-        } else {
-            LeftBehind.leave(world, work.hut.id, work.hut.corner, work.hands)
-        }
+        hands.saveTo(world, whose)
+        LeftBehind.keepPlace(world, whose, hut.corner, hands)
     }
 
     /** The hut of [work] is gone. When it was the last of its colony the next one gets what was in the hands; else that lies where the hut stood. */
     private fun leave(work: Work) {
         letGo(plugin, work.lumberjack::release)
         all -= work.hut.id
-        atWork -= work.hut.id
+        atWork -= setOf(work.hut.id, Load.woodOf(work.hut.id))
         val world = worldOf(work.colony) ?: return
+        work.hands.addAll(work.load.wood)
+        save(world, Load.woodOf(work.hut.id), work.hut, work.load.wood)
         // The copy of its tool.
         LeftBehind.keepTool(world, work.hut.id, work.hut.corner, Hands())
         Load().keepOwed(world, work.hut.id)
@@ -295,8 +301,6 @@ internal class Lumberjacks(
             work.load.writeTo(world, work.colony.id)
             work.hands.saveTo(world, handsOf(work.colony))
         } else {
-            work.hands.add(work.load.kind.log, work.load.count)
-            work.load.count = 0
             work.load.saplings(world).forEach(work.hands::add)
             LeftBehind.leave(world, work.hut.id, work.hut.corner, work.hands)
         }

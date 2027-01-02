@@ -351,7 +351,7 @@ class BuildJob internal constructor(
         val failure = world.place(site, step, player, (from as? Supply.From)?.let { builder?.hands ?: it.store })
         if (failure == null) {
             done = done?.plus(1)
-            worth.forEach { giveBack(world, from, it) }
+            replaced.zip(worth).forEach { (cell, name) -> giveBack(world, from, name, cell) }
             // A crash had lost it, or a command has taken it away.
             if (step === blueprint.core) BuildingItem.markBlock(world.blockAt(site.at(step.cell)), blueprint)
         }
@@ -387,7 +387,7 @@ class BuildJob internal constructor(
         val failure = if (down != null) down.take(world, step, player) else takeDown(there.map { world.blockAt(site.at(it)) }, player)
         val back = there.find { world.blockAt(site.at(it)).isOf(step.parts[it]) }
         // The core was worth a building item, and the other place has got its core for that.
-        if (failure == null && (down == null || step !== blueprint.core)) there.forEach { if (it != back) giveBack(world, from, worth[it]) }
+        if (failure == null && (down == null || step !== blueprint.core)) there.forEach { if (it != back) giveBack(world, from, worth[it], it) }
         if (over) return
         if (failure != null) return waitFor(failure, SLOW_TICKS)
         if (back != null) return waitFor("the block at ${world.blockAt(site.at(back)).place()} did not go away", SLOW_TICKS)
@@ -412,7 +412,7 @@ class BuildJob internal constructor(
         blocks.find { it !in ours }?.let { return waitFor("${it.describe()} reaches out of the building") }
         val worth = blocks.first().type.key.key
         val failure = takeDown(blocks, player)
-        if (failure == null) giveBack(world, from, worth)
+        if (failure == null) giveBack(world, from, worth, cell)
         if (over) return
         if (failure != null) waitFor(failure, SLOW_TICKS) else nextTryIn(untilNextStep(builder?.diggingSpeed))
     }
@@ -425,10 +425,10 @@ class BuildJob internal constructor(
      * What was worth [name] is gone. That goes into the hands of the builder, who brings it to the chest later or uses it
      * again. When they are full or there are none it goes to who pays, and drops at the core when it does not fit.
      */
-    private fun giveBack(world: World, to: Supply, name: String?) {
+    private fun giveBack(world: World, to: Supply, name: String?, cell: Cell) {
         val item = name?.let(::plain) ?: return
         // A listener of the event may have stopped the job. Then there is no builder any more.
-        builder?.hands?.takeIf { it.hasRoom(item.type) }?.let { return it.addKnown(item.type, 1) }
+        builder?.hands?.takeIf { it.hasRoom(item.type) }?.let { return it.addKnown(item.type, 1, site.at(cell)) }
         val left = if (to is Supply.From) to.store.put(item.type, 1) else 1
         if (left > 0) world.dropItemNaturally(world.blockAt(site.at((blueprint.core ?: blueprint.steps.first()).cell)).location.add(0.5, 1.0, 0.5), item)
     }

@@ -1,5 +1,6 @@
 package graycolonycraft.lumber
 
+import graycolonycraft.building.Hands
 import graycolonycraft.colony.BlockPosition
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -21,7 +22,9 @@ internal class Owed(val kind: TreeKind, val roots: List<BlockPosition>) {
  * are [left], from the bottom up. It has [begun] once the first log is broken. No [roots]: it is at no tree.
  */
 internal class Load(var kind: TreeKind = TreeKind.OAK) {
-    var count = 0
+    /** The logs, apart from all else that the lumberjack carries. */
+    val wood = Hands()
+    val count: Int get() = wood.count(kind.log)
     var roots: List<BlockPosition> = emptyList()
     val left = ArrayDeque<BlockPosition>()
     var begun = false
@@ -99,14 +102,14 @@ internal class Load(var kind: TreeKind = TreeKind.OAK) {
 
     /**
      * Writes it into the data of [world], which the server saves after it has stopped the plugins. A tree that is not begun is not worth it: it
-     * is found again.
+     * is found again. The [wood] is by itself, see [woodOf].
      */
     fun writeTo(world: World, colony: UUID) {
         keepOwed(world, colony, withThis = false)
-        if (count == 0 && !begun) return
-        // A jar from before reads the first four parts only.
-        val text = if (begun) "${write(roots)};${write(left)};${write(listOfNotNull(placing))}" else ";"
-        world.persistentDataContainer.set(keyOf(colony), PersistentDataType.STRING, "$kind;$count;$text")
+        if (!begun) return
+        // The number was that of the logs once.
+        val text = "${write(roots)};${write(left)};${write(listOfNotNull(placing))}"
+        world.persistentDataContainer.set(keyOf(colony), PersistentDataType.STRING, "$kind;0;$text")
     }
 
     /** Takes over what [keepOwed] has put into the data of [world] for [whose]. A world without it owes nothing. */
@@ -121,7 +124,7 @@ internal class Load(var kind: TreeKind = TreeKind.OAK) {
                 owed += Owed(of, at)
             } else {
                 // After a crash it goes on with that tree, as after a stop.
-                check(count == 0 && roots.isEmpty()) { "it is still at a tree" }
+                check(wood.isEmpty && roots.isEmpty()) { "it is still at a tree" }
                 kind = of
                 roots = at
                 left += read(world, places[1])
@@ -130,7 +133,21 @@ internal class Load(var kind: TreeKind = TreeKind.OAK) {
         }
     }
 
+    /** Takes over the logs [others]. False: they are not of this [kind], and it has or fells such a tree. */
+    fun takeWood(others: Hands): Boolean {
+        val type = others.contents.keys.singleOrNull() ?: return others.isEmpty
+        if (type != kind.log) {
+            if (!wood.isEmpty || roots.isNotEmpty()) return false
+            kind = TreeKind.entries.find { it.log == type } ?: return false
+        }
+        wood.addAll(others)
+        return true
+    }
+
     companion object {
+        /** By this id the logs of the lumberjack of a hut, [whose], are in the data of the world, as [Hands]. Worlds have it: never change it. */
+        fun woodOf(whose: UUID): UUID = UUID.nameUUIDFromBytes("logs $whose".toByteArray())
+
         private fun owedKeyOf(whose: UUID) = NamespacedKey("graycolonycraft", "owed_trees_$whose")
 
         private fun write(places: Iterable<BlockPosition>) = places.joinToString(" ") { "${it.x},${it.y},${it.z}" }
@@ -148,7 +165,7 @@ internal class Load(var kind: TreeKind = TreeKind.OAK) {
             val parts = text.split(';')
             val (kind, count, roots, left) = parts
             return Load(TreeKind.valueOf(kind)).also {
-                it.count = count.toInt()
+                it.wood.add(it.kind.log, count.toInt())
                 it.roots = read(world, roots)
                 it.left += read(world, left)
                 it.begun = it.roots.isNotEmpty()

@@ -126,7 +126,7 @@ internal class Ovens(
         // What is there to be burnt does not go in to be smelted.
         val some = listOf(count, hands.count(raw) - toBurn(raw), raw.maxStackSize, fuel.makes(most(fuel))).min()
         if (some <= 0) return 0
-        check(hands.take(raw, some))
+        check(hands.take(raw, some, place, inOneGo = true))
         // The mark first: without it the things would be somebody else's.
         oven.holds = raw.item
         oven.inventory.smelting = ItemStack.of(raw, some)
@@ -163,8 +163,8 @@ internal class Ovens(
         if (takesRaw) oven.inventory.smelting = null
         oven.takeBucket(hands)
         // The colony has had both before, as raw things.
-        done?.let { hands.addKnown(it.type, it.amount) }
-        if (takesRaw) hands.addKnown(raw.type, raw.amount)
+        done?.let { hands.addKnown(it.type, it.amount, place, inOneGo = true) }
+        if (takesRaw) hands.addKnown(raw.type, raw.amount, place, inOneGo = true)
         val left = if (raw == null || takesRaw) 0 else raw.amount
         remember(place, raw?.let { SMELTS.makes.getValue(it.type) }, left)
         return done?.amount ?: 0
