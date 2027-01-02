@@ -45,6 +45,24 @@ abstract class HallTest : PlacingTest() {
      */
     protected fun answer(): String = generateSequence { next(player) }.first { !it.startsWith("The Town Hall waits: ") }
 
+    /**
+     * The message with [words], the answer to what he has just done. How long the storage takes is different each time, and what he is told by itself
+     * meanwhile, such as that somebody is hungry, may come before it.
+     */
+    protected fun answerWith(words: String): String {
+        val heard = mutableListOf<String>()
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (heard.none { words in it }) {
+            said()?.let(heard::add) ?: run {
+                check(System.nanoTime() < deadline) { "no answer with \"$words\", but $heard" }
+                tick(1)
+                // As in [next].
+                Thread.sleep(2)
+            }
+        }
+        return heard.last()
+    }
+
     /** Why the Town Hall waits now, or null. It has just drained the messages. */
     protected fun hallWaits(): String? {
         drain()

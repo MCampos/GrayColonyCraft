@@ -1,8 +1,12 @@
 package graycolonycraft.placing
 
+import graycolonycraft.building.Blueprints
+import graycolonycraft.building.Building
 import graycolonycraft.building.Style
 import graycolonycraft.building.Styles
 import graycolonycraft.colony.Colony
+import graycolonycraft.colony.ColonyService
+import graycolonycraft.colony.Settings
 import graycolonycraft.colony.StoreResult
 import graycolonycraft.command.SWITCHED_OFF
 import graycolonycraft.command.refuse
@@ -22,12 +26,31 @@ internal object StyleFeature : Feature {
     override fun start(shared: Shared): Running = StylePage(shared)
 }
 
+/** Turns the outlines of unfinished buildings on or off for [player]. They come and go within a second. */
+internal fun ColonyService.switchOutlines(player: Player) {
+    val isOn = !seesOutlines(player.uniqueId)
+    setFor(player.uniqueId, Settings.OUTLINE, if (isOn) 1 else 0) { result ->
+        if (result == StoreResult.STORED) return@setFor
+        player.refuse(if (result == StoreResult.FAILED) "This could not be saved, so nothing has changed. Please try again later." else SWITCHED_OFF)
+    }
+}
+
 private class StylePage(private val shared: Shared) : Running {
     private val colonies = shared.colonies
 
     override fun menu(colony: Colony): List<MenuEntry> {
         val lines = listOf(line("Now: ${Styles.titleOf(colonies.styleOf(colony))}")) + "Changes the style in which new buildings are shown first.".inLines()
         return listOf(MenuEntry(picture(Material.PAINTING, PAGE, lines)) { player -> shared.open(player, page(colony)) })
+    }
+
+    /** On the page of a Builder's Hut: whether its owner sees what is still to be built. */
+    override fun menuOf(building: Building): List<MenuEntry> {
+        if (building.type != Blueprints.BUILDERS_HUT.name || building.replaces != null) return emptyList()
+        val owner = shared.builds.colonyOf(building).owner
+        val isOn = colonies.seesOutlines(owner)
+        val lines = "Near your unfinished buildings you see the blocks that are still to come. Nobody else sees them.".inLines() +
+            line(if (isOn) "Click to turn it off" else "Click to turn it on", NamedTextColor.YELLOW)
+        return listOf(MenuEntry(picture(OUTLINE_ICON, outlineTitle(isOn), lines)) { player -> if (player.uniqueId == owner) colonies.switchOutlines(player) })
     }
 
     private fun page(colony: Colony) = ClickMenu(shared.plugin.server, PAGE, colony.owner) { Styles.offered().map { entry(colony, it) } }

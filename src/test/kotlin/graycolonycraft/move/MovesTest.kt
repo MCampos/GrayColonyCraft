@@ -1,6 +1,7 @@
 package graycolonycraft.move
 
 import graycolonycraft.GrayColonyCraftPlugin
+import graycolonycraft.board.fits
 import graycolonycraft.building.Blueprint
 import graycolonycraft.building.BuildJob
 import graycolonycraft.building.Builder
@@ -116,12 +117,23 @@ class MovesTest : HallTest() {
     private fun add(vararg buildings: Building) = restart { SqliteColonyStorage(file).use { storage -> buildings.forEach(storage::add) } }
 
     private fun until(what: String, isSo: () -> Boolean) {
-        repeat(4000) {
-            if (isSo()) return
-            tick(5)
+        if (comesIn(20_000, 5, isSo)) return
+        error("never: $what. ${colonies.buildingsOf(colony).map(builds::describe)} ${log.takeLast(8).map { it.message to it.thrown }}")
+    }
+
+    /**
+     * Whether it comes to that within so many [ticks], [each] at a time. The storage needs its time whatever the server does, and the ticks of a test go by
+     * much faster than in the game: so it has 20 seconds too before this gives up.
+     */
+    private fun comesIn(ticks: Int, each: Long, isSo: () -> Boolean): Boolean {
+        val last = server.currentTick + ticks
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!isSo()) {
+            if (server.currentTick >= last && System.nanoTime() >= deadline) return false
+            tick(each)
             Thread.sleep(1)
         }
-        error("never: $what. ${colonies.buildingsOf(colony).map(builds::describe)} ${log.takeLast(8).map { it.message to it.thrown }}")
+        return true
     }
 
     private fun hasMoved(old: Building) = row(old.id)!!.corner != old.corner
@@ -378,11 +390,7 @@ class MovesTest : HallTest() {
     private fun standing(building: Building) = building.blueprint!!.parts.count { (cell, part) -> blockAt(building, cell).isOf(part) }
 
     private fun untilGone(row: Building) {
-        repeat(1000) {
-            if (row(row.id) == null) return
-            tick(STEP)
-            Thread.sleep(1)
-        }
+        if (comesIn(40_000, STEP) { row(row.id) == null }) return
         error("still there: ${row(row.id)?.let(builds::describe)}, ${standing(row)} blocks. ${drain()}")
     }
 
@@ -652,10 +660,12 @@ class MovesTest : HallTest() {
         assertTrue(said()!!.startsWith("Right-click the ground with an empty hand where the Warehouse shall stand."))
         assertTrue(point(there).isCancelled)
         assertTrue(menuIsOpen())
-        assertTrue("Your Warehouse moves here. It begins at level 1" in confirmSays(), confirmSays())
+        assertTrue("Your Warehouse moves here. Today: level 1, " in confirmSays() && "New place: level 1, " in confirmSays(), confirmSays())
+        // At level 1 there is nothing to go up to again.
+        assertNull(player.openInventory.topInventory.getItem(Outline.RISE))
         assertTrue(shown().isNotEmpty())
         press(Outline.CONFIRM)
-        assertTrue(next(player).startsWith("The Warehouse gets a new place at "))
+        answerWith("The Warehouse gets a new place at ")
         assertFalse(menuIsOpen())
         val new = colonies.otherPlaceOf(old)!!
         assertEquals(old.id, new.replaces)
@@ -1493,5 +1503,156 @@ class MovesTest : HallTest() {
         tick(200)
         assertNull(colonies.buildingsOf(colony).single().replaces)
         assertFalse("place" in reply("colony info").substringAfter("Buildings:"))
+    }
+
+    // ---- What he gets, and how long it takes
+
+    private fun moves() = (GrayColonyCraftPlugin::class.java.getDeclaredField("running").apply { isAccessible = true }.get(plugin) as List<*>).filterIsInstance<Moves>().single()
+
+    @Test
+    fun `he reads what the new place has beside what he has today`() {
+        begin()
+        val two = building(design(HOUSE, 2), spot)
+        val large = design(HOUSE, 1, Styles.largeOf(Blueprint.STYLE))
+        for (design in listOf(two.blueprint!!, large)) {
+            val boxes = design.parts.values.count { it.block == "chest" || it.block == "barrel" }
+            assertTrue(roomOf(design).startsWith("level ${design.level}, ") && roomOf(design).endsWith("with room for ${boxes * 27} stacks"), roomOf(design))
+        }
+        val offer = offerOf(two, large)
+        assertEquals("Today: ${roomOf(two.blueprint!!)}." to "New place: ${roomOf(large)}.", offer.lines[0] to offer.lines[1])
+        assertEquals(2, offer.upTo)
+        // Where somebody works it goes up before it takes over, so there is nothing to choose.
+        val sawmill = offerOf(building(design("sawmill", 2), spot), design("sawmill", 1))
+        assertEquals("The builder takes it up to level 2 before it takes over.", sawmill.lines.last())
+        assertNull(sawmill.upTo)
+        assertTrue("1 worker" in sawmill.lines[0], sawmill.lines[0])
+        val house = offerOf(building(design("residence", 2), spot), design("residence", 1))
+        assertTrue("bed" in house.lines[0] && "bed" in house.lines[1], "${house.lines}")
+    }
+
+    @Test
+    fun `when the builder is done he reads once how long it takes, and the page and the sign say it too`() {
+        begin()
+        val old = building(design(HOUSE, 1), spot)
+        val new = building(design(HOUSE, 1), there, old.id, BuildingState.UNDER_CONSTRUCTION)
+        bothStand(old, new)
+        add(old, new)
+        assertNull(builds.minutesUntilWritten(new))
+        drain()
+        until("finished") { row(new.id)!!.state == BuildingState.FINISHED }
+        tick(40)
+        assertEquals(11, builds.minutesUntilWritten(row(new.id)!!))
+        assertNull(builds.minutesUntilWritten(old))
+        tick(1200)
+        assertEquals(10, builds.minutesUntilWritten(row(new.id)!!))
+        val said = drain().filter { it.startsWith("The new place of the Warehouse is ready.") }
+        assertEquals(1, said.size, "$said")
+        assertTrue("in about 11 minutes" in said.single() && "Both places have to be loaded" in said.single(), said.single())
+        assertTrue("waits: the server saves the new place first, and then it moves in about 10 minutes" in builds.state(row(new.id)!!), builds.state(row(new.id)!!))
+        val call = moves().callsOf(row(old.id)!!).single()
+        assertEquals("Warehouse: Moves in 10 min" to false, call.brief to call.stops)
+        assertTrue(fits("Moves in 10 min") && fits("Go to new place"))
+        assertTrue(moves().calls(colony).isEmpty())
+        // No time runs while nothing is saved, so he reads none.
+        world.isAutoSave = false
+        tick(40)
+        assertTrue("its automatic saving is off" in builds.state(row(new.id)!!), builds.state(row(new.id)!!))
+        world.isAutoSave = true
+        tick(9 * 1200)
+        val (x, z) = blockAt(new, Cell(0, 0, 0)).let { (it.x shr 4) to (it.z shr 4) }
+        world.unloadChunk(x, z)
+        tick(1500)
+        assertTrue("nobody is near the new place" in builds.state(row(new.id)!!), builds.state(row(new.id)!!))
+        assertEquals("Warehouse: Go to new place" to true, moves().callsOf(row(old.id)!!).single().run { brief to stops })
+        world.loadChunk(x, z)
+        until("moved") { hasMoved(old) }
+        assertTrue(moves().callsOf(row(old.id)!!).isEmpty())
+    }
+
+    /** A Warehouse of level 2 that has just moved to one of level 1, and goes up by itself. Nothing for that is in store. */
+    private fun rises(): Pair<Building, Building> {
+        begin()
+        val old = building(design(HOUSE, 2), spot)
+        val new = building(design(HOUSE, 1), there, old.id)
+        setDown(old)
+        setDown(new)
+        // No building may be higher than these two.
+        add(old, new, building(design("town_hall", 2), world.getBlockAt(76, 70, 4)), building(design("builders_hut", 2), world.getBlockAt(100, 70, 4)))
+        moves().goesUp(row(old.id)!!, 2)
+        until("moved") { hasMoved(old) }
+        return old to new
+    }
+
+    private fun bring() = builds.needs(world, row(colonies.buildingsOf(colony).single { it.type == HOUSE && it.replaces == null }.id)!!.copy(level = 2, state = BuildingState.UNDER_CONSTRUCTION))!!
+        .filter { it.missing > 0 }.forEach { need -> repeat((need.missing + 63) / 64) { hutChest().addItem(ItemStack.of(need.picture().type, 64)) } }
+
+    @Test
+    fun `the next level is ordered when its material is there, and it ends at the old level`() {
+        val (old, _) = rises()
+        tick(400)
+        assertEquals(1 to BuildingState.FINISHED, row(old.id)!!.run { level to state })
+        val entry = moves().menuOf(row(old.id)!!).last().picture
+        assertEquals("Go up to level 2 again by itself: on", PlainTextComponentSerializer.plainText().serialize(entry.itemMeta.itemName()))
+        assertTrue("not in store yet" in plain(entry).joinToString(" "), "${plain(entry)}")
+        // The choice is kept over a stop.
+        restart()
+        tick(400)
+        assertEquals(1, row(old.id)!!.level)
+        bring()
+        until("ordered") { row(old.id)!!.isUpgraded }
+        assertEquals(old.id, builds.inTurn(colony).last().id)
+        assertEquals(2, moves().run { colonies.settingIn(row(old.id)!!, "goes_up_to") })
+        setDown(row(old.id)!!)
+        until("level 2") { row(old.id)!!.run { level == 2 && state == BuildingState.FINISHED } }
+        until("over") { colonies.settingIn(row(old.id)!!, "goes_up_to") == null }
+        assertEquals(1, moves().menuOf(row(old.id)!!).size)
+    }
+
+    @Test
+    fun `he takes it back by a click, or by cancelling the upgrade, and then it is not ordered again`() {
+        val (old, new) = rises()
+        bring()
+        until("ordered") { row(old.id)!!.isUpgraded }
+        // The rest of the old place is left as it is, so the upgrade is the only order.
+        builds.callOff(row(new.id)!!)
+        // The answer may be the list: he then says which one.
+        if (builds.cancel(colony) != null) assertNull(builds.cancel(colony, builds.inTurn(colony).indexOfFirst { it.id == old.id } + 1))
+        until("cancelled") { row(old.id)!!.state == BuildingState.FINISHED }
+        tick(600)
+        assertEquals(1 to BuildingState.FINISHED, row(old.id)!!.run { level to state })
+        assertNull(colonies.settingIn(row(old.id)!!, "goes_up_to"))
+        assertTrue(drain().any { it == "The Warehouse no longer goes up by itself, because you cancelled its upgrade." })
+
+        moves().goesUp(row(old.id)!!, 2)
+        moves().menuOf(row(old.id)!!).last().click!!(player)
+        tick(600)
+        assertEquals(1, row(old.id)!!.level)
+        assertNull(colonies.settingIn(row(old.id)!!, "goes_up_to"))
+    }
+
+    @Test
+    fun `he chooses it before the yes, off at first, and it is stored with the order`() {
+        begin()
+        val old = building(design(HOUSE, 2), spot)
+        setDown(old)
+        add(old)
+        openPage()
+        click("Warehouse")
+        tick(10)
+        click("Warehouse")
+        tick(1)
+        point(there)
+        fun name() = PlainTextComponentSerializer.plainText().serialize(player.openInventory.topInventory.getItem(Outline.RISE)!!.itemMeta.itemName())
+        assertEquals("Go up to level 2 again by itself: off", name())
+        press(Outline.RISE)
+        assertEquals("Go up to level 2 again by itself: on", name())
+        drain()
+        press(Outline.CONFIRM)
+        assertTrue("After that it goes up to level 2 again by itself." in answerWith("The Warehouse gets a new place at "))
+        assertEquals(2, colonies.settingIn(row(old.id)!!, "goes_up_to"))
+        // Called off, the building is as it was, and there is nothing left to do.
+        builds.callOff(colonies.otherPlaceOf(old)!!)
+        until("forgotten") { colonies.settingIn(row(old.id)!!, "goes_up_to") == null }
+        assertEquals(2, row(old.id)!!.level)
     }
 }

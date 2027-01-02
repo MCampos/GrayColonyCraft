@@ -69,6 +69,7 @@ internal class Placing(
     private val features: () -> List<Running> = { emptyList() },
 ) : Listener {
     private val outlines = mutableMapOf<UUID, Outline>()
+    private val ghosts = colonies?.let { Ghosts(plugin, it) }
 
     /** The last list or Town Hall menu that each player has opened, for [close]. */
     private val lists = mutableMapOf<UUID, LookOnly>()
@@ -204,7 +205,10 @@ internal class Placing(
             if (place == null) return player.sendActionBar(text("Use the ${blueprint.title} on the ground", NamedTextColor.YELLOW))
             end(player)
             val first = if (moves != null) blueprint else Blueprints.toOrder(blueprint.name, defaultStyle(player)) ?: blueprint
-            Outline(plugin, player, first, place, moves).also { outlines[player.uniqueId] = it }
+            Outline(plugin, player, first, place, moves).also {
+                it.rises = moves != null && picks()?.rises(moves) == true
+                outlines[player.uniqueId] = it
+            }
         }
         outline.drawIfGone()
         restartTimer(outline)
@@ -252,6 +256,8 @@ internal class Placing(
         val colony = colonyFor(outline)
         val (refusal, ground) = look(outline, colony)
         val warning = if (refusal == null) warning(outline, colony) else null
+        outline.stays = colonies!!.seesOutlines(outline.player.uniqueId)
+        outline.offer = outline.moves?.let { picks()?.offer(it, outline.blueprint) }
         outline.fillMenu(refusal, defaultStyle(outline.player), colony?.takeUnless(::isFounded)?.name, warning, ground.takeIf { refusal == null }, colony?.let { builds!!.hasHut(it) } == true)
     }
 
@@ -281,7 +287,7 @@ internal class Placing(
         val outline = holder as? Outline ?: return
         if (outline.clicked) return
         val button = event.rawSlot
-        if (button !in listOf(Outline.TURN_LEFT, Outline.TURN_RIGHT, Outline.CONFIRM, Outline.CANCEL) && outline.styleAt(button) == null) return
+        if (button !in listOf(Outline.TURN_LEFT, Outline.TURN_RIGHT, Outline.SWITCH, Outline.RISE, Outline.CONFIRM, Outline.CANCEL) && outline.styleAt(button) == null) return
         outline.clicked = true
         // Inside this event no inventory may be opened, closed or changed.
         plugin.server.scheduler.runTask(
@@ -318,6 +324,8 @@ internal class Placing(
             Outline.CANCEL -> return end(outline.player)
             Outline.TURN_LEFT -> outline.turn(Side.LEFT)
             Outline.TURN_RIGHT -> outline.turn(Side.RIGHT)
+            Outline.RISE -> outline.rises = !outline.rises
+            Outline.SWITCH -> colonies!!.switchOutlines(outline.player)
             else -> outline.styleAt(button)?.let(outline::pick)
         }
         restartTimer(outline)
@@ -329,7 +337,7 @@ internal class Placing(
         val colony = colonyFor(outline)
         val refusal = whyNot(player) ?: when {
             colony == null -> NO_COLONY
-            isFounded(colony) -> place(player, colony, outline.blueprint, outline.site, outline.ground, outline.moves)
+            isFounded(colony) -> place(player, colony, outline.blueprint, outline.site, outline.ground, outline.moves, outline.offer?.upTo?.takeIf { outline.rises })
             // All that can be known before, so that no colony is founded for nothing.
             else -> (look(outline, colony).first ?: player.world.whyNoCore(outline.site, outline.blueprint, player))
                 .also { if (it == null) found(colony, outline.blueprint, outline.site, outline.ground) }
@@ -342,9 +350,9 @@ internal class Placing(
 
     /**
      * Puts the block down and orders the building. The answer is why not, and then nothing has changed. After null the player may
-     * still read later that the order could not be stored.
+     * still read later that the order could not be stored. After a move the building goes [upTo] this level by itself.
      */
-    private fun place(player: Player, colony: Colony, blueprint: Blueprint, site: Site, shown: Groundwork?, moves: Building? = null): String? {
+    private fun place(player: Player, colony: Colony, blueprint: Blueprint, site: Site, shown: Groundwork?, moves: Building? = null, upTo: Int? = null): String? {
         var refusal: String? = null
         var atOnce = true
         if (blueprint.isOwnersBox) {
@@ -356,10 +364,13 @@ internal class Placing(
             return refusal
         }
         builds!!.start(player, colony, blueprint, site, shown, { if (atOnce) refusal = it else player.refuse(it) }, moves) { job ->
+            ghosts?.look(player)
             val core = blueprint.core!!
             if (moves != null) {
+                picks()?.goesUp(moves, upTo)
+                val after = if (upTo == null) "" else " After that it goes up to level $upTo again by itself."
                 val words = "The ${builds!!.title(moves)} gets a new place at ${site.at(core.cell).describe()}: ${job.outlook()} The material comes from your Builder's Hut. " +
-                    "It stays in use where it is until the new place is ready, and then everything goes over by itself. /colony build cancel stops it."
+                    "It stays in use where it is until the new place is ready, and then everything goes over by itself.$after /colony build cancel stops it."
                 return@start player.sendMessage(text(words, NamedTextColor.GREEN))
             }
             val hasHut = builds!!.hasHut(colony)
@@ -427,6 +438,7 @@ internal class Placing(
     /** For the end of the plugin. A menu that stayed open would be a chest full of real items. */
     fun close() {
         outlines.values.map { it.player }.forEach(::end)
+        ghosts?.close()
         lists.values.forEach { it.inventory.close() }
         lists.clear()
     }

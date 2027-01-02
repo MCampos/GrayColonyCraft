@@ -247,7 +247,7 @@ class OutlineTest : PlacingTest() {
         val outline = shown().toSet()
         val plain = setOf(ClickType.LEFT, ClickType.RIGHT)
         // The other two styles. The first is picked already, so a click there changes nothing.
-        val buttons = setOf(BUTTON_LEFT, BUTTON_RIGHT, BUTTON_CONFIRM, BUTTON_CANCEL, BUTTON_STYLES + 1, BUTTON_STYLES + 2)
+        val buttons = setOf(BUTTON_LEFT, BUTTON_RIGHT, Outline.SWITCH, BUTTON_CONFIRM, BUTTON_CANCEL, BUTTON_STYLES + 1, BUTTON_STYLES + 2)
         for (click in ClickType.entries - setOf(ClickType.CREATIVE)) {
             for (slot in 0 until view.topInventory.size + 36) {
                 if (click in plain && slot in buttons) continue
